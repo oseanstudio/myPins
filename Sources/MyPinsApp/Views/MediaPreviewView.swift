@@ -1,0 +1,276 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import AppKit
+import AVFoundation
+import AVKit
+import MyPinsCore
+import SwiftUI
+
+enum MediaDisplayMode {
+    case fill
+    case fit
+}
+
+/// Renders either an image, an animated GIF, or a playable/looping video from raw bytes.
+struct RawMediaPreviewView: View {
+    @ObservedObject var store: ClipStore
+    let data: Data
+    let mimeType: String
+    let kind: MediaKind
+    let cacheKey: String
+    var displayMode: MediaDisplayMode = .fill
+    var showVideoControls: Bool = false
+
+    @State private var isMuted: Bool = true
+    @State private var checkedVideoURL: URL?
+    @State private var isPlayable = false
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.08)
+
+            if kind == .video || mimeType.lowercased().hasPrefix("video/") {
+                if let fileURL = store.tempMediaURL(for: data, mimeType: mimeType, cacheKey: cacheKey) {
+                    Group {
+                        if checkedVideoURL != fileURL {
+                            ProgressView().controlSize(.small)
+                        } else if isPlayable {
+                            VideoPlayerContainer(
+                                url: fileURL,
+                                showControls: showVideoControls,
+                                isMuted: isMuted,
+                                displayMode: displayMode
+                            )
+                            .overlay(alignment: .bottomTrailing) {
+                                if !showVideoControls {
+                                    videoOverlayControls
+                                }
+                            }
+                        } else {
+                            Label("Playback unavailable", systemImage: "video.slash")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .task(id: fileURL) {
+                        let playable = (try? await AVURLAsset(url: fileURL).load(.isPlayable)) ?? false
+                        guard !Task.isCancelled else { return }
+                        isPlayable = playable
+                        checkedVideoURL = fileURL
+                    }
+                } else {
+                    Image(systemName: "video.slash")
+                        .foregroundStyle(.secondary)
+                }
+            } else if mimeType.lowercased() == "image/gif" {
+                AnimatedGIFView(data: data)
+                    .overlay(alignment: .topLeading) {
+                        badgePill("GIF")
+                    }
+            } else if let nsImage = NSImage(data: data) {
+                if displayMode == .fill {
+                    Image(nsImage: nsImage)
+                        .resizable()
+                        .scaledToFill()
+                } else {
+                    Image(nsImage: nsImage)
+                        .resizable()
+                        .scaledToFit()
+                }
+            } else {
+                Image(systemName: "photo")
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var videoOverlayControls: some View {
+        HStack(spacing: 4) {
+            badgePill("VIDEO")
+            Button {
+                isMuted.toggle()
+            } label: {
+                Image(systemName: isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                    .font(.caption2)
+                    .padding(5)
+                    .background(.ultraThinMaterial)
+                    .clipShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .help(isMuted ? "Unmute preview" : "Mute preview")
+        }
+        .padding(6)
+    }
+
+    private func badgePill(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 9, weight: .bold))
+            .padding(.horizontal, 5)
+            .padding(.vertical, 2)
+            .background(.ultraThinMaterial)
+            .clipShape(Capsule())
+            .padding(6)
+    }
+}
+
+/// Decrypts an `ArchivedMedia` item from the E2EE vault and displays it as image, animated GIF, or video.
+struct VaultMediaPreviewView: View {
+    @ObservedObject var store: ClipStore
+    let media: ArchivedMedia
+    var displayMode: MediaDisplayMode = .fill
+    var showVideoControls: Bool = false
+
+    @State private var bytes: Data?
+    @State private var loadFailed = false
+    @State private var retryCount = 0
+
+    var body: some View {
+        ZStack {
+            Color.secondary.opacity(0.08)
+            if let bytes {
+                RawMediaPreviewView(
+                    store: store,
+                    data: bytes,
+                    mimeType: media.mimeType,
+                    kind: media.kind,
+                    cacheKey: media.sha256,
+                    displayMode: displayMode,
+                    showVideoControls: showVideoControls
+                )
+            } else if loadFailed {
+                Button("Retry media") { retryCount += 1 }
+                    .controlSize(.small)
+            } else {
+                ProgressView()
+                    .controlSize(.small)
+            }
+        }
+        .task(id: "\(media.sha256)-\(retryCount)") {
+            bytes = nil
+            loadFailed = false
+            let result = try? await store.loadDecryptedMediaBytes(for: media)
+            guard !Task.isCancelled else { return }
+            bytes = result
+            loadFailed = result == nil
+        }
+    }
+}
+
+/// Plays animated GIFs continuously using AppKit's `NSImageView.animates = true`.
+struct AnimatedGIFView: NSViewRepresentable {
+    let data: Data
+
+    func makeNSView(context: Context) -> NSImageView {
+        let imageView = NSImageView()
+        imageView.animates = true
+        imageView.imageScaling = .scaleProportionallyUpOrDown
+        imageView.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        imageView.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
+        imageView.image = NSImage(data: data)
+        return imageView
+    }
+
+    func updateNSView(_ nsView: NSImageView, context: Context) {
+        nsView.animates = true
+        if nsView.image == nil {
+            nsView.image = NSImage(data: data)
+        }
+    }
+}
+
+private struct VideoPlayerContainer: NSViewRepresentable {
+    let url: URL
+    let showControls: Bool
+    let isMuted: Bool
+    let displayMode: MediaDisplayMode
+
+    final class Coordinator {
+        var queuePlayer: AVQueuePlayer?
+        var looper: AVPlayerLooper?
+        var standardPlayer: AVPlayer?
+        var currentURL: URL?
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
+    func makeNSView(context: Context) -> NSView {
+        if showControls {
+            let view = AVPlayerView()
+            view.controlsStyle = .inline
+            let player = AVPlayer(url: url)
+            player.isMuted = false
+            view.player = player
+            context.coordinator.standardPlayer = player
+            context.coordinator.currentURL = url
+            return view
+        } else {
+            let hostView = LoopingLayerView(frame: .zero)
+            configureLoopingPlayer(on: hostView, coordinator: context.coordinator)
+            return hostView
+        }
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        if showControls, let playerView = nsView as? AVPlayerView {
+            if context.coordinator.currentURL != url {
+                context.coordinator.standardPlayer?.pause()
+                let player = AVPlayer(url: url)
+                playerView.player = player
+                context.coordinator.standardPlayer = player
+                context.coordinator.currentURL = url
+            }
+        } else if let hostView = nsView as? LoopingLayerView {
+            if context.coordinator.currentURL != url {
+                configureLoopingPlayer(on: hostView, coordinator: context.coordinator)
+            }
+            context.coordinator.queuePlayer?.isMuted = isMuted
+        }
+    }
+
+    static func dismantleNSView(_ nsView: NSView, coordinator: Coordinator) {
+        coordinator.queuePlayer?.pause()
+        coordinator.looper?.disableLooping()
+        coordinator.queuePlayer?.removeAllItems()
+        coordinator.looper = nil
+        coordinator.queuePlayer = nil
+        coordinator.standardPlayer?.pause()
+        coordinator.standardPlayer = nil
+    }
+
+    private func configureLoopingPlayer(on hostView: LoopingLayerView, coordinator: Coordinator) {
+        coordinator.queuePlayer?.pause()
+        coordinator.looper?.disableLooping()
+        let item = AVPlayerItem(url: url)
+        let queuePlayer = AVQueuePlayer()
+        queuePlayer.isMuted = isMuted
+        let looper = AVPlayerLooper(player: queuePlayer, templateItem: item)
+        hostView.playerLayer.player = queuePlayer
+        hostView.playerLayer.videoGravity = displayMode == .fill ? .resizeAspectFill : .resizeAspect
+        coordinator.queuePlayer = queuePlayer
+        coordinator.looper = looper
+        coordinator.currentURL = url
+        queuePlayer.play()
+    }
+}
+
+private final class LoopingLayerView: NSView {
+    let playerLayer = AVPlayerLayer()
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layer?.addSublayer(playerLayer)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func layout() {
+        super.layout()
+        playerLayer.frame = bounds
+    }
+}

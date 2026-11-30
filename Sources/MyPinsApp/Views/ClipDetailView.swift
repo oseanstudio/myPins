@@ -1,0 +1,261 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import AppKit
+import MyPinsCore
+import SwiftUI
+
+struct ClipDetailView: View {
+    @ObservedObject var store: ClipStore
+    @State private var editableClip: Clip
+    @State private var tagsText: String
+    @State private var handleText: String
+    @State private var showFullArchiveText: Bool = false
+
+    let onBack: () -> Void
+    let onFilterByHandle: (String) -> Void
+
+    init(
+        store: ClipStore,
+        clip: Clip,
+        onBack: @escaping () -> Void,
+        onFilterByHandle: @escaping (String) -> Void
+    ) {
+        self.store = store
+        self._editableClip = State(initialValue: clip)
+        self._tagsText = State(initialValue: clip.tags.joined(separator: ", "))
+        self._handleText = State(initialValue: clip.uploaderHandle ?? "")
+        self.onBack = onBack
+        self.onFilterByHandle = onFilterByHandle
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Button(action: onBack) {
+                    Label("Back", systemImage: "chevron.left")
+                }
+                .buttonStyle(.plain)
+
+                Spacer()
+
+                Button {
+                    Task {
+                        editableClip.isFavorite.toggle()
+                        await saveEdits()
+                    }
+                } label: {
+                    Image(systemName: editableClip.isFavorite ? "heart.fill" : "heart")
+                        .foregroundStyle(editableClip.isFavorite ? .red : .secondary)
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    Task {
+                        editableClip.isArchived.toggle()
+                        await saveEdits()
+                    }
+                } label: {
+                    Image(systemName: editableClip.isArchived ? "tray.and.arrow.up.fill" : "archivebox")
+                }
+                .buttonStyle(.plain)
+                .help(editableClip.isArchived ? "Unarchive" : "Archive")
+
+                Button(role: .destructive) {
+                    Task {
+                        await store.deleteClip(editableClip)
+                        onBack()
+                    }
+                } label: {
+                    Image(systemName: "trash")
+                        .foregroundStyle(.red)
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+
+            Divider()
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    if !editableClip.media.isEmpty {
+                        VStack(alignment: .leading, spacing: 8) {
+                            ForEach(editableClip.media) { item in
+                                ArchivedMediaDetailCard(store: store, media: item)
+                            }
+                        }
+                    }
+
+                    HStack(spacing: 6) {
+                        if let handle = editableClip.uploaderHandle {
+                            Button {
+                                onFilterByHandle(handle)
+                            } label: {
+                                Text(handle)
+                                    .font(.caption.weight(.semibold))
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3)
+                                    .background(Color.accentColor.opacity(0.15))
+                                    .foregroundStyle(Color.accentColor)
+                                    .clipShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        if let displayName = editableClip.uploaderDisplayName, !displayName.isEmpty {
+                            Text(displayName)
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Text(editableClip.platform)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Text(editableClip.displayTitle)
+                        .font(.headline)
+                        .textSelection(.enabled)
+
+                    if !editableClip.postText.isEmpty {
+                        Text(editableClip.postText)
+                            .font(.body)
+                            .textSelection(.enabled)
+                    }
+
+                    HStack(spacing: 8) {
+                        if let url = URL(string: editableClip.url) {
+                            Button {
+                                NSWorkspace.shared.open(url)
+                            } label: {
+                                Label("Open Original", systemImage: "safari")
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
+                        Button {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(editableClip.url, forType: .string)
+                        } label: {
+                            Label("Copy Link", systemImage: "link")
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
+
+                    GroupBox("Metadata & Notes") {
+                        VStack(alignment: .leading, spacing: 8) {
+                            TextField("@username", text: $handleText)
+                                .textFieldStyle(.roundedBorder)
+                            TextField("Tags (comma-separated)", text: $tagsText)
+                                .textFieldStyle(.roundedBorder)
+                            TextField("Personal notes…", text: $editableClip.notes, axis: .vertical)
+                                .lineLimit(2...5)
+                                .textFieldStyle(.roundedBorder)
+
+                            Button("Save Changes") {
+                                Task { await saveEdits() }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.small)
+                        }
+                        .padding(4)
+                    }
+
+                    if !editableClip.rawExtractedText.isEmpty {
+                        DisclosureGroup("Full Offline Text Snapshot", isExpanded: $showFullArchiveText) {
+                            Text(editableClip.rawExtractedText)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .textSelection(.enabled)
+                                .padding(.top, 4)
+                        }
+                        .font(.caption.weight(.semibold))
+                    }
+                }
+                .padding(12)
+            }
+        }
+    }
+
+    private func saveEdits() async {
+        editableClip.uploaderHandle = Clip.normalizeHandle(handleText)
+        editableClip.tags = tagsText
+            .split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        await store.updateClip(editableClip)
+    }
+}
+
+private struct ArchivedMediaDetailCard: View {
+    @ObservedObject var store: ClipStore
+    let media: ArchivedMedia
+    @State private var image: NSImage?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            VaultMediaPreviewView(
+                store: store,
+                media: media,
+                displayMode: .fit,
+                showVideoControls: media.kind == .video
+            )
+            .frame(maxWidth: .infinity)
+            .frame(minHeight: media.kind == .video ? 220 : 140, maxHeight: 280)
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+
+            HStack {
+                Text(media.mimeType)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                Text("• \(ByteCountFormatter.string(fromByteCount: Int64(media.byteSize), countStyle: .file))")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                if media.kind == .image, let image {
+                    Button("Copy Image") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.writeObjects([image])
+                    }
+                    .font(.caption2)
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                }
+                Button("Save Copy…") {
+                    exportDecryptedMedia()
+                }
+                .font(.caption2)
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+            }
+        }
+        .padding(8)
+        .background(Color(nsColor: .controlBackgroundColor))
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .task(id: media.sha256) {
+            if media.kind == .image {
+                image = await store.loadDecryptedImage(for: media)
+            }
+        }
+    }
+
+    private func exportDecryptedMedia() {
+        Task {
+            guard let data = try? await store.loadDecryptedMediaBytes(for: media) else { return }
+            let panel = NSSavePanel()
+            let ext: String
+            switch media.mimeType.lowercased() {
+            case "video/mp4": ext = "mp4"
+            case "video/quicktime": ext = "mov"
+            case "video/webm": ext = "webm"
+            case "video/x-matroska": ext = "mkv"
+            default:
+                ext = media.mimeType.split(separator: "/").last.map(String.init) ?? "png"
+            }
+            panel.nameFieldStringValue = "mypins-\(media.sha256.prefix(8)).\(ext)"
+            if panel.runModal() == .OK, let dest = panel.url {
+                try? data.write(to: dest)
+            }
+        }
+    }
+}

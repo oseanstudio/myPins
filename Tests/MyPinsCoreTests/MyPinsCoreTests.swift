@@ -1,0 +1,561 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import CryptoKit
+import Foundation
+import SQLite3
+import XCTest
+@testable import MyPinsCore
+
+final class MockHTTPClient: HTTPClient, @unchecked Sendable {
+    var responses: [String: HTTPResponseData] = [:]
+
+    func get(_ url: URL, headers: [String: String]) async throws -> HTTPResponseData {
+        if let hit = responses[url.absoluteString] {
+            return hit
+        }
+        return HTTPResponseData(data: Data(), statusCode: 404, mimeType: nil, finalURL: url)
+    }
+}
+
+final class MyPinsCoreTests: XCTestCase {
+    private func makeTempDir() throws -> URL {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("mypins-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        addTeardownBlock {
+            try? FileManager.default.removeItem(at: dir)
+        }
+        return dir
+    }
+
+    func testVaultCryptoSealAndOpenRoundTrip() throws {
+        let key = VaultCrypto.generateMasterKey()
+        let secret = Data("secret post + @username + media bytes".utf8)
+        let sealed = try VaultCrypto.seal(secret, using: key)
+
+        XCTAssertNotEqual(sealed, secret)
+        XCTAssertTrue(sealed.starts(with: Data("MYPINS".utf8)))
+
+        let opened = try VaultCrypto.open(sealed, using: key)
+        XCTAssertEqual(opened, secret)
+
+        let wrongKey = VaultCrypto.generateMasterKey()
+        XCTAssertThrowsError(try VaultCrypto.open(sealed, using: wrongKey))
+    }
+
+    func testEncryptedVaultSyncPassphraseCrossDeviceUnlock() async throws {
+        let dir = try makeTempDir()
+        let store1 = MemoryKeyStore()
+        let vault1 = try EncryptedVault(vaultURL: dir, locationKind: .customFolder, keyStore: store1)
+        try await vault1.configureSyncPassphrase("correct-horse-battery-staple")
+
+        let pngHeader = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00])
+        let archivedMedia = try await vault1.storeMedia(
+            data: pngHeader,
+            originalURL: "https://example.com/pic.png",
+            mimeType: "image/png"
+        )
+        let clip = Clip(
+            url: "https://x.com/basicappleguy/status/123456",
+            title: "Wallpaper Drop",
+            postText: "New Mac wallpaper pack",
+            uploaderHandle: "basicappleguy",
+            platform: "x.com",
+            media: [archivedMedia]
+        )
+        try await vault1.saveClip(clip)
+
+        // Verify disk files are actually encrypted (no plaintext handle or URL in .clip.enc)
+        let clipFile = dir.appendingPathComponent("clips/\(clip.id.uuidString).clip.enc")
+        let onDisk = try Data(contentsOf: clipFile)
+        XCTAssertFalse(String(decoding: onDisk, as: UTF8.self).contains("basicappleguy"))
+
+        // Simulate second Mac with empty Keychain opening the same synced vault folder
+        let store2 = MemoryKeyStore()
+        let vault2 = try EncryptedVault(vaultURL: dir, locationKind: .customFolder, keyStore: store2)
+        let lockedInitially = await vault2.isUnlocked
+        XCTAssertFalse(lockedInitially)
+
+        do {
+            let wrongKey = VaultCrypto.exportKeyBase64(VaultCrypto.generateMasterKey())
+            try await vault2.unlockWithRecoveryKey(wrongKey)
+            XCTFail("Expected wrongRecoveryKey")
+        } catch EncryptedVaultError.wrongRecoveryKey {
+            XCTAssertNil(try store2.loadKey())
+        }
+
+        do {
+            try await vault2.unlockWithSyncPassphrase("wrong-pass")
+            XCTFail("Expected wrongSyncPassphrase")
+        } catch EncryptedVaultError.wrongSyncPassphrase {
+            // expected
+        }
+
+        try await vault2.unlockWithSyncPassphrase("correct-horse-battery-staple")
+        let unlockedAfter = await vault2.isUnlocked
+        XCTAssertTrue(unlockedAfter)
+
+        let loadedClips = try await vault2.loadAllClips()
+        XCTAssertEqual(loadedClips.count, 1)
+        XCTAssertEqual(loadedClips.first?.uploaderHandle, "@basicappleguy")
+
+        let loadedMedia = try await vault2.loadMediaData(for: archivedMedia)
+        XCTAssertEqual(loadedMedia, pngHeader)
+    }
+
+    func testSearchIndexFTS5HandlesAtUsernamesAndDeadLinks() async throws {
+        let dir = try makeTempDir()
+        let index = try SearchIndex(databaseURL: dir.appendingPathComponent("index.sqlite"))
+
+        let clip1 = Clip(
+            url: "https://x.com/asciimoo/status/999",
+            title: "Nogon local search engine",
+            postText: "Released a new version of nogon with full text search",
+            rawExtractedText: "Offline archived paragraph about self-hosted knowledge bases",
+            uploaderHandle: "@asciimoo",
+            platform: "x.com",
+            tags: ["search", "agpl"]
+        )
+        let clip2 = Clip(
+            url: "https://basicappleguy.com/basicappleblog/basicclips",
+            title: "BasicClips",
+            postText: "Bookmarking app for Mac",
+            uploaderHandle: "@basicappleguy",
+            platform: "basicappleguy.com",
+            isFavorite: true
+        )
+
+        try await index.upsert(clip1)
+        try await index.upsert(clip2)
+
+        let byHandle = try await index.search(query: "@asciimoo")
+        XCTAssertEqual(byHandle.map(\.id), [clip1.id])
+
+        let byBody = try await index.search(query: "knowledge")
+        XCTAssertEqual(byBody.map(\.id), [clip1.id])
+
+        let favorites = try await index.search(query: "", filter: .favorites)
+        XCTAssertEqual(favorites.map(\.id), [clip2.id])
+    }
+
+    func testHTMLMetadataParserExtractsOpenGraphImagesAndHandle() {
+        let html = """
+        <!doctype html>
+        <html>
+        <head>
+          <title>Cool Setup (@alex_dev)</title>
+          <meta property="og:title" content="Cool Desk Setup &amp; Notes" />
+          <meta property="og:description" content="Minimalist desk setup photo" />
+          <meta property="og:image" content="/images/desk-hero.jpg" />
+          <meta name="twitter:creator" content="@alex_dev" />
+        </head>
+        <body>
+          <article>
+            <p>Here is the full post body preserved offline.</p>
+            <img src="https://cdn.example.com/photo2.png" />
+            <img src="/favicon.ico" />
+          </article>
+        </body>
+        </html>
+        """
+        let baseURL = URL(string: "https://example.com/posts/42")!
+        let parsed = HTMLMetadataParser.parse(html: html, baseURL: baseURL)
+
+        XCTAssertEqual(parsed.title, "Cool Desk Setup & Notes")
+        XCTAssertEqual(parsed.uploaderHandle, "@alex_dev")
+        XCTAssertEqual(parsed.imageURLs, [
+            "https://example.com/images/desk-hero.jpg",
+            "https://cdn.example.com/photo2.png"
+        ])
+        XCTAssertTrue(parsed.bodyText.contains("full post body preserved offline"))
+    }
+
+    func testPostExtractorDownloadsAndEncryptsImages() async throws {
+        let dir = try makeTempDir()
+        let vault = try EncryptedVault(vaultURL: dir, locationKind: .customFolder, keyStore: MemoryKeyStore())
+
+        let mockHTTP = MockHTTPClient()
+        let postURL = URL(string: "https://mastodon.social/@gargron/112233")!
+        let apiURL = URL(string: "https://mastodon.social/api/v1/statuses/112233")!
+        let imgURL = URL(string: "https://files.mastodon.social/media/photo.png")!
+
+        let statusJSON = """
+        {
+          "url": "https://mastodon.social/@gargron/112233",
+          "content": "<p>Archiving posts offline with myPins!</p>",
+          "account": { "acct": "gargron", "display_name": "Eugen" },
+          "media_attachments": [
+            { "type": "image", "url": "https://files.mastodon.social/media/photo.png", "description": "Screenshot" }
+          ]
+        }
+        """
+        mockHTTP.responses[apiURL.absoluteString] = HTTPResponseData(
+            data: Data(statusJSON.utf8),
+            statusCode: 200,
+            mimeType: "application/json",
+            finalURL: apiURL
+        )
+        let fakePNG = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x01, 0x02, 0x03])
+        mockHTTP.responses[imgURL.absoluteString] = HTTPResponseData(
+            data: fakePNG,
+            statusCode: 200,
+            mimeType: "image/png",
+            finalURL: imgURL
+        )
+
+        let extractor = PostExtractor(http: mockHTTP)
+        let draft = try await extractor.extractPost(from: postURL.absoluteString)
+        XCTAssertEqual(draft.uploaderHandle, "@gargron@mastodon.social")
+        XCTAssertEqual(draft.mediaCandidates.count, 1)
+
+        let savedMedia = await extractor.downloadAndEncryptMedia(candidates: draft.mediaCandidates, into: vault)
+        XCTAssertEqual(savedMedia.count, 1)
+        XCTAssertEqual(savedMedia.first?.altText, "Screenshot")
+
+        let decrypted = try await vault.loadMediaData(for: savedMedia[0])
+        XCTAssertEqual(decrypted, fakePNG)
+    }
+
+    func testPostExtractorParsesBlueskyAndYouTubeAndXHandles() async throws {
+        let mockHTTP = MockHTTPClient()
+
+        // Bluesky post
+        let bskyAPI = "https://public.api.bsky.app/xrpc/app.bsky.feed.getPostThread?uri=at://alice.bsky.social/app.bsky.feed.post/3k123&depth=0"
+        let bskyJSON = """
+        {
+          "thread": {
+            "post": {
+              "author": { "handle": "alice.bsky.social", "displayName": "Alice" },
+              "record": { "text": "Look at this cool macOS tool!" },
+              "embed": {
+                "images": [{ "fullsize": "https://cdn.bsky.app/img/feed_fullsize/1.jpg", "alt": "App preview" }]
+              }
+            }
+          }
+        }
+        """
+        mockHTTP.responses[bskyAPI] = HTTPResponseData(
+            data: Data(bskyJSON.utf8),
+            statusCode: 200,
+            mimeType: "application/json",
+            finalURL: URL(string: bskyAPI)!
+        )
+
+        // YouTube oEmbed
+        var ytComps = URLComponents(string: "https://www.youtube.com/oembed")!
+        ytComps.queryItems = [
+            URLQueryItem(name: "url", value: "https://www.youtube.com/watch?v=dQw4w9WgXcQ"),
+            URLQueryItem(name: "format", value: "json")
+        ]
+        let ytAPIURL = ytComps.url!
+        let ytJSON = """
+        {
+          "title": "SwiftUI Menu Bar Apps",
+          "author_name": "Code Channel",
+          "author_url": "https://www.youtube.com/@codechannel",
+          "thumbnail_url": "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg"
+        }
+        """
+        mockHTTP.responses[ytAPIURL.absoluteString] = HTTPResponseData(
+            data: Data(ytJSON.utf8),
+            statusCode: 200,
+            mimeType: "application/json",
+            finalURL: ytAPIURL
+        )
+
+        let extractor = PostExtractor(http: mockHTTP)
+        let bskyDraft = try await extractor.extractPost(from: "https://bsky.app/profile/alice.bsky.social/post/3k123")
+        XCTAssertEqual(bskyDraft.uploaderHandle, "@alice.bsky.social")
+        XCTAssertEqual(bskyDraft.postText, "Look at this cool macOS tool!")
+        XCTAssertEqual(bskyDraft.mediaCandidates.first?.url, "https://cdn.bsky.app/img/feed_fullsize/1.jpg")
+
+        let ytDraft = try await extractor.extractPost(from: "https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+        XCTAssertEqual(ytDraft.uploaderHandle, "@codechannel")
+        XCTAssertEqual(ytDraft.title, "SwiftUI Menu Bar Apps")
+        XCTAssertTrue(ytDraft.mediaCandidates.contains { $0.url.contains("maxresdefault.jpg") })
+
+        // Offline fallback when X fails to respond still captures @username from URL
+        let xDraft = try await extractor.extractPost(from: "https://x.com/basicappleguy/status/777888")
+        XCTAssertEqual(xDraft.uploaderHandle, "@basicappleguy")
+        XCTAssertEqual(xDraft.archiveStatus, .offlineLinkOnly)
+    }
+
+    @MainActor
+    func testClipStoreEndToEndSaveSearchAndDelete() async throws {
+        let dir = try makeTempDir()
+        let vaultDir = dir.appendingPathComponent("vault", isDirectory: true)
+        let indexURL = dir.appendingPathComponent("index.sqlite")
+
+        let store = try ClipStore(
+            vaultURL: vaultDir,
+            indexDatabaseURL: indexURL,
+            keyStore: MemoryKeyStore(),
+            httpClient: MockHTTPClient()
+        )
+        await store.refreshStateFromVault()
+
+        let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x01, 0x02])
+        let saved = await store.savePost(
+            rawURL: "https://x.com/someone_cool/status/555",
+            tags: ["inspiration", "ui"],
+            notes: "Great layout",
+            attachedImageData: png
+        )
+        XCTAssertNotNil(saved)
+        XCTAssertEqual(saved?.uploaderHandle, "@someone_cool")
+        XCTAssertEqual(saved?.media.count, 1)
+
+        store.searchQuery = "@someone_cool"
+        try await store.reloadSearchResults()
+        XCTAssertEqual(store.clips.count, 1)
+
+        if let saved {
+            let loadedBytes = try await store.loadDecryptedMediaBytes(for: saved.media[0])
+            XCTAssertEqual(loadedBytes, png)
+
+            await store.deleteClip(saved)
+            XCTAssertTrue(store.clips.isEmpty)
+        }
+    }
+
+    @MainActor
+    func testVideoAndGIFExtractionPreviewAndSave() async throws {
+        let dir = try makeTempDir()
+        let vaultDir = dir.appendingPathComponent("vault", isDirectory: true)
+        let indexURL = dir.appendingPathComponent("index.sqlite")
+
+        let mockHTTP = MockHTTPClient()
+        let tweetAPI = "https://api.fxtwitter.com/2/status/4242"
+        let mp4URL = "https://video.twimg.com/ext_tw_video/4242/pu/vid/sample.mp4"
+        let gifURL = "https://cdn.example.com/loop.gif"
+
+        let fxJSON = """
+        {
+          "status": {
+            "url": "https://x.com/motion_artist/status/4242",
+            "text": "Looping animation test",
+            "author": { "screen_name": "motion_artist", "name": "Motion Artist" },
+            "media": {
+              "photos": [{ "url": "\(gifURL)" }],
+              "videos": [{
+                "url": "https://video.twimg.com/manifest.m3u8",
+                "thumbnail_url": "\(gifURL)",
+                "formats": [{ "container": "mp4", "bitrate": 512000, "url": "\(mp4URL)" }]
+              }]
+            }
+          }
+        }
+        """
+        mockHTTP.responses[tweetAPI] = HTTPResponseData(
+            data: Data(fxJSON.utf8),
+            statusCode: 200,
+            mimeType: "application/json",
+            finalURL: URL(string: tweetAPI)!
+        )
+        // Minimal valid ISO BMFF `ftypisom` header for MP4 detection
+        let fakeMP4 = Data([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6F, 0x6D, 0x00, 0x00, 0x02, 0x00])
+        mockHTTP.responses[mp4URL] = HTTPResponseData(
+            data: fakeMP4,
+            statusCode: 200,
+            mimeType: "video/mp4",
+            finalURL: URL(string: mp4URL)!
+        )
+
+        let store = try ClipStore(
+            vaultURL: vaultDir,
+            indexDatabaseURL: indexURL,
+            keyStore: MemoryKeyStore(),
+            httpClient: mockHTTP
+        )
+        await store.refreshStateFromVault()
+
+        let inputURL = "https://twitter.com/motion_artist/status/4242"
+        store.loadPreview(for: inputURL)
+        // Wait briefly for preview task
+        for _ in 0..<30 where store.activePreview == nil {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertEqual(store.activePreview?.draft.uploaderHandle, "@motion_artist")
+        XCTAssertEqual(store.activePreview?.media.first?.kind, .video)
+        XCTAssertEqual(store.activePreview?.media.first?.mimeType, "video/mp4")
+
+        // The preview canonicalized the URL to x.com. Saving the original input should
+        // still reuse the preview after the mocked network responses are removed.
+        mockHTTP.responses.removeValue(forKey: tweetAPI)
+        mockHTTP.responses.removeValue(forKey: mp4URL)
+        let saved = await store.savePost(rawURL: inputURL)
+        XCTAssertEqual(saved?.url, "https://x.com/motion_artist/status/4242")
+        XCTAssertEqual(saved?.usedStructuredExtraction, true)
+        XCTAssertEqual(saved?.media.first?.kind, .video)
+        XCTAssertEqual(saved?.media.first?.mimeType, "video/mp4")
+
+        if let videoMedia = saved?.media.first {
+            let tempURL = await store.decryptedMediaTempURL(for: videoMedia)
+            XCTAssertNotNil(tempURL)
+            XCTAssertEqual(tempURL?.pathExtension, "mp4")
+        }
+        store.cleanupTempMediaFiles()
+
+        // Verify GIF HTML extraction & detection
+        let gifHTML = """
+        <html><head>
+          <meta property="og:title" content="Animated GIF Post" />
+          <meta property="og:image" content="\(gifURL)" />
+        </head><body></body></html>
+        """
+        let htmlPostURL = URL(string: "https://example.com/gif-post")!
+        mockHTTP.responses[htmlPostURL.absoluteString] = HTTPResponseData(
+            data: Data(gifHTML.utf8),
+            statusCode: 200,
+            mimeType: "text/html",
+            finalURL: htmlPostURL
+        )
+        let fakeGIF = Data("GIF89a\u{01}\u{00}\u{01}\u{00}\u{00}\u{00}\u{00};".utf8)
+        mockHTTP.responses[gifURL] = HTTPResponseData(
+            data: fakeGIF,
+            statusCode: 200,
+            mimeType: "image/gif",
+            finalURL: URL(string: gifURL)!
+        )
+        let gifSaved = await store.savePost(rawURL: htmlPostURL.absoluteString)
+        XCTAssertEqual(gifSaved?.media.first?.mimeType, "image/gif")
+        XCTAssertEqual(gifSaved?.media.first?.kind, .image)
+        XCTAssertEqual(gifSaved?.usedStructuredExtraction, false)
+    }
+
+    func testMediaPriorityAndBinaryDetection() async throws {
+        let pageURL = URL(string: "https://example.com/post")!
+        let html = """
+        <video src=/play?id></video>
+        <video><source src="/clip.mov" type="video/quicktime"></video>
+        <picture><source src="/still.webp" type="image/webp"></picture>
+        """
+        let parsed = HTMLMetadataParser.parse(html: html, baseURL: pageURL)
+        XCTAssertEqual(parsed.videoURLs, ["https://example.com/play?id", "https://example.com/clip.mov"])
+
+        let client = MockHTTPClient()
+        let fixtures: [(path: String, data: Data, mime: String)] = [
+            ("still.webp", Data("RIFF0000WEBP".utf8), "image/webp"),
+            ("loop.gif", Data("GIF89a".utf8), "image/gif"),
+            ("clip.mov", Data([0, 0, 0, 12]) + Data("ftypqt  ".utf8), "video/quicktime"),
+            ("another", Data([0x1A, 0x45, 0xDF, 0xA3, 0x42, 0x82, 0x84]) + Data("webm".utf8), "video/webm")
+        ]
+        let candidates = fixtures.enumerated().map { index, fixture in
+            let url = pageURL.deletingLastPathComponent().appendingPathComponent(fixture.path)
+            client.responses[url.absoluteString] = HTTPResponseData(
+                data: fixture.data, statusCode: 200, mimeType: "application/octet-stream", finalURL: url
+            )
+            return ExtractedPostDraft.MediaCandidate(url: url.absoluteString, kind: index >= 2 ? .video : .image)
+        }
+        let extractor = PostExtractor(http: client)
+        let limited = await extractor.downloadPreviewMedia(candidates: candidates, options: .init(maxImagesPerPost: 1))
+        XCTAssertEqual(limited.map(\.mimeType), ["video/quicktime"])
+        let full = await extractor.downloadPreviewMedia(candidates: candidates)
+        XCTAssertEqual(full.map(\.mimeType), [fixtures[2].mime, fixtures[3].mime, fixtures[1].mime, fixtures[0].mime])
+    }
+
+    func testSmartSortSurfacesVideoClipsFirst() async throws {
+        let dir = try makeTempDir()
+        let idx = try SearchIndex(databaseURL: dir.appendingPathComponent("idx.sqlite"))
+
+        // Clip A: no media (plain link)
+        let clipA = Clip(url: "https://example.com/a", title: "Plain Link", savedAt: Date(timeIntervalSinceNow: -100))
+        // Clip B: has an image
+        let imgMedia = ArchivedMedia(
+            originalURL: "https://example.com/img.png",
+            encryptedFilename: "img.enc",
+            mimeType: "image/png",
+            byteSize: 1024,
+            sha256: "aabbcc"
+        )
+        let clipB = Clip(url: "https://example.com/b", title: "Image Post",
+                         savedAt: Date(timeIntervalSinceNow: -50), media: [imgMedia, imgMedia])
+        // Clip C: a single video outranks two still images in Smart.
+        let vidMedia = ArchivedMedia(
+            originalURL: "https://example.com/vid.mp4",
+            encryptedFilename: "vid.enc",
+            mimeType: "video/mp4",
+            kind: .video,
+            byteSize: 2048,
+            sha256: "ddeeff"
+        )
+        let clipC = Clip(url: "https://example.com/c", title: "Video Post",
+                         savedAt: Date(timeIntervalSinceNow: -200), media: [vidMedia])
+
+        try await idx.upsert(clipA)
+        try await idx.upsert(clipB)
+        try await idx.upsert(clipC)
+
+        // Smart sort: video clip should come first even though it was saved earlier
+        let smartResults = try await idx.search(query: "", filter: .all, sort: .smart)
+        XCTAssertFalse(smartResults.isEmpty)
+        XCTAssertEqual(smartResults.first?.url, "https://example.com/c",
+                       "Video clip should rank first in smart sort")
+
+        // Newest sort: most recently saved (clipB) should be first
+        let newestResults = try await idx.search(query: "", filter: .all, sort: .newest)
+        XCTAssertEqual(newestResults.first?.url, "https://example.com/b",
+                       "Most recent clip should rank first in newest sort")
+
+        let byMediaCount = try await idx.search(query: " ", filter: .withMedia, sort: .mostMedia)
+        XCTAssertEqual(byMediaCount.map(\.id), [clipB.id, clipC.id])
+    }
+
+    func testSearchRelevanceWinsOverSmartScoreAndBreaksTies() async throws {
+        let dir = try makeTempDir()
+        let index = try SearchIndex(databaseURL: dir.appendingPathComponent("index.sqlite"))
+        let date = Date(timeIntervalSinceNow: -100)
+        let titleMatch = Clip(url: "https://example.com/a", title: "needle", savedAt: date, notes: "note")
+        let notesMatch = Clip(url: "https://example.com/b", title: "title", savedAt: date, notes: "needle", isFavorite: true)
+        let favoriteTitleMatch = Clip(
+            url: "https://example.com/c", title: "needle", savedAt: date, notes: "note", isFavorite: true
+        )
+        try await index.replaceAll(with: [titleMatch, notesMatch, favoriteTitleMatch])
+
+        let results = try await index.search(query: "needle", sort: .newest)
+        XCTAssertEqual(results.map(\.id), [favoriteTitleMatch.id, titleMatch.id, notesMatch.id])
+    }
+
+    func testSmartSortBackfillsAnExistingSearchIndex() async throws {
+        let dir = try makeTempDir()
+        let databaseURL = dir.appendingPathComponent("index.sqlite")
+        let index = try SearchIndex(databaseURL: databaseURL)
+        let video = ArchivedMedia(
+            originalURL: "https://example.com/video.mp4", encryptedFilename: "video.enc",
+            mimeType: "video/mp4", kind: .video, byteSize: 1, sha256: "video"
+        )
+        let older = Clip(
+            url: "https://example.com/older", title: "Archive video",
+            savedAt: Date(timeIntervalSinceNow: -86_400), media: [video]
+        )
+        let newer = Clip(url: "https://example.com/newer", title: "New link")
+        try await index.replaceAll(with: [older, newer])
+
+        var database: OpaquePointer?
+        let openResult = sqlite3_open(databaseURL.path, &database)
+        defer { sqlite3_close(database) }
+        XCTAssertEqual(openResult, SQLITE_OK)
+        let alterResult = sqlite3_exec(database, "ALTER TABLE clips DROP COLUMN smart_base_score;", nil, nil, nil)
+        XCTAssertEqual(alterResult, SQLITE_OK)
+
+        let migrated = try SearchIndex(databaseURL: databaseURL)
+        let smart = try await migrated.search(query: "")
+        XCTAssertEqual(smart.map(\.id), [older.id, newer.id])
+        let matching = try await migrated.search(query: "archive")
+        XCTAssertEqual(matching.map(\.id), [older.id])
+    }
+
+    func testSortPreferenceDefaultsForExistingSettingsAndPersists() throws {
+        let legacy = Data("""
+        {"customVaultPath":"/tmp/pin-vault","enablePlatformAPIFallbacks":false,"maxImagesPerPost":4}
+        """.utf8)
+        var preferences = try JSONDecoder().decode(AppPreferences.self, from: legacy)
+        XCTAssertEqual(preferences.sortMode, .smart)
+        XCTAssertEqual(preferences.customVaultPath, "/tmp/pin-vault")
+        XCTAssertFalse(preferences.enablePlatformAPIFallbacks)
+        XCTAssertEqual(preferences.maxImagesPerPost, 4)
+
+        preferences.sortMode = .mostMedia
+        let saved = try JSONEncoder().encode(preferences)
+        XCTAssertEqual(try JSONDecoder().decode(AppPreferences.self, from: saved).sortMode, .mostMedia)
+    }
+}

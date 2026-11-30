@@ -1,0 +1,45 @@
+// swift-tools-version: 6.0
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import PackageDescription
+
+let package = Package(
+    name: "myPins",
+    platforms: [
+        .macOS(.v14)
+    ],
+    products: [
+        .library(
+            name: "MyPinsCore",
+            targets: ["MyPinsCore"]
+        ),
+        .executable(
+            name: "myPins",
+            targets: ["MyPinsApp"]
+        )
+    ],
+    targets: [
+        .target(
+            name: "MyPinsCore",
+            linkerSettings: [
+                .linkedLibrary("sqlite3"),
+                .linkedFramework("Security"),
+                .linkedFramework("CryptoKit"),
+                .linkedFramework("AppKit")
+            ]
+        ),
+        .executableTarget(
+            name: "MyPinsApp",
+            dependencies: ["MyPinsCore"],
+            linkerSettings: [
+                .linkedFramework("Carbon"),
+                .linkedFramework("AVKit"),
+                .linkedFramework("AVFoundation")
+            ]
+        ),
+        .testTarget(
+            name: "MyPinsCoreTests",
+            dependencies: ["MyPinsCore"]
+        )
+    ]
+)
