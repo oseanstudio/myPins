@@ -157,7 +157,7 @@ public actor SearchIndex {
             tokenize='unicode61 tokenchars ''@_.-'''
         );
         """
-        try transaction(db: db) {
+        try transaction(db: db) { db in
             try executeSQL(schema, db: db)
             try backfillSmartScoresIfNeeded(db: db)
         }
@@ -222,10 +222,12 @@ public actor SearchIndex {
         }
     }
 
-    private static func transaction(db: OpaquePointer, _ body: () throws -> Void) throws {
+    // Pass the connection into the synchronous body instead of capturing the
+    // actor's pointer at the call site.
+    private static func transaction(db: OpaquePointer, _ body: (OpaquePointer) throws -> Void) throws {
         try executeSQL("BEGIN IMMEDIATE;", db: db)
         do {
-            try body()
+            try body(db)
             try executeSQL("COMMIT;", db: db)
         } catch {
             sqlite3_exec(db, "ROLLBACK;", nil, nil, nil)
@@ -235,12 +237,12 @@ public actor SearchIndex {
 
     public func upsert(_ clip: Clip) throws {
         guard let db else { return }
-        try Self.transaction(db: db) {
-            try writeClip(clip, db: db)
+        try Self.transaction(db: db) { db in
+            try Self.writeClip(clip, db: db)
         }
     }
 
-    private func writeClip(_ clip: Clip, db: OpaquePointer) throws {
+    private static func writeClip(_ clip: Clip, db: OpaquePointer) throws {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         let jsonData = try encoder.encode(clip)
@@ -305,7 +307,7 @@ public actor SearchIndex {
         }
 
         // Sync FTS5 row
-        try deleteFTSRow(id: idStr)
+        try deleteFTSRow(id: idStr, db: db)
         let ftsSQL = """
         INSERT INTO clips_fts (
             id, url, title, post_text, raw_extracted_text,
@@ -333,12 +335,12 @@ public actor SearchIndex {
 
     public func delete(id: UUID) throws {
         guard let db else { return }
-        try Self.transaction(db: db) {
+        try Self.transaction(db: db) { db in
             let idStr = id.uuidString
-            try deleteFTSRow(id: idStr)
+            try Self.deleteFTSRow(id: idStr, db: db)
             let stmt = try Self.prepare("DELETE FROM clips WHERE id = ?1;", db: db)
             defer { sqlite3_finalize(stmt) }
-            bindText(stmt, index: 1, value: idStr)
+            Self.bindText(stmt, index: 1, value: idStr)
             guard sqlite3_step(stmt) == SQLITE_DONE else {
                 throw SearchIndexError.stepFailed(String(cString: sqlite3_errmsg(db)))
             }
@@ -347,10 +349,10 @@ public actor SearchIndex {
 
     public func replaceAll(with clips: [Clip]) throws {
         guard let db else { return }
-        try Self.transaction(db: db) {
+        try Self.transaction(db: db) { db in
             try Self.executeSQL("DELETE FROM clips; DELETE FROM clips_fts;", db: db)
             for clip in clips {
-                try writeClip(clip, db: db)
+                try Self.writeClip(clip, db: db)
             }
         }
     }
@@ -416,7 +418,7 @@ public actor SearchIndex {
         defer { sqlite3_finalize(stmt) }
 
         if let ftsQuery {
-            bindText(stmt, index: 1, value: ftsQuery)
+            Self.bindText(stmt, index: 1, value: ftsQuery)
             sqlite3_bind_int64(stmt, 2, Int64(limit))
         } else {
             sqlite3_bind_int64(stmt, 1, Int64(limit))
@@ -456,8 +458,7 @@ public actor SearchIndex {
         return tokens.joined(separator: " AND ")
     }
 
-    private func deleteFTSRow(id: String) throws {
-        guard let db else { return }
+    private static func deleteFTSRow(id: String, db: OpaquePointer) throws {
         let stmt = try Self.prepare("DELETE FROM clips_fts WHERE id = ?1;", db: db)
         defer { sqlite3_finalize(stmt) }
         bindText(stmt, index: 1, value: id)
@@ -466,7 +467,7 @@ public actor SearchIndex {
         }
     }
 
-    private func bindText(_ stmt: OpaquePointer, index: Int32, value: String) {
+    private static func bindText(_ stmt: OpaquePointer, index: Int32, value: String) {
         sqlite3_bind_text(stmt, index, value, -1, sqliteTransient)
     }
 }
