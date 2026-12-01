@@ -367,13 +367,13 @@ struct PinsRootView: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
+                            .padding(.horizontal, 32)
                         if store.vaultStatus?.locationKind == .localFallback {
                             Button("Looking for pins in iCloud Drive?") { showSettings = true }
                                 .buttonStyle(.link)
                                 .font(.caption)
                         }
                     }
-                        .padding(.horizontal, 32)
                     Spacer()
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
