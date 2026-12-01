@@ -254,7 +254,7 @@ struct PinsRootView: View {
                     .foregroundStyle(.secondary)
                 TextField(
                     "Search @username, post text, links, tags…",
-                    text: Binding(get: { store.searchQuery }, set: updateSearchQuery)
+                    text: Binding(get: { store.searchQuery }, set: { updateSearchQuery($0) })
                 )
                 .textFieldStyle(.plain)
                 if !store.searchQuery.isEmpty {
@@ -375,7 +375,7 @@ struct PinsRootView: View {
                 clip: clip,
                 isCompact: isCompact,
                 onSelect: { selectedClip = clip },
-                onFilterByHandle: updateSearchQuery
+                onFilterByHandle: { updateSearchQuery($0) }
             )
         }
     }
