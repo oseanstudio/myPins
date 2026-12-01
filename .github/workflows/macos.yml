@@ -43,7 +43,7 @@ jobs:
           export MYPINS_BUILD_NUMBER="$GITHUB_RUN_NUMBER"
           ./scripts/build-app.sh --disable-sandbox -Xswiftc -module-cache-path -Xswiftc "$RUNNER_TEMP/mypins-swift-cache"
           codesign --verify --deep --strict dist/myPins.app
-          lipo -verify_arch "$ARCH" dist/myPins.app/Contents/MacOS/myPins
+          lipo dist/myPins.app/Contents/MacOS/myPins -verify_arch "$ARCH"
           ditto -c -k --sequesterRsrc --keepParent dist/myPins.app "dist/myPins-macOS-$ARCH.zip"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
