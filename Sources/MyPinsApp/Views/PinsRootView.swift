@@ -4,21 +4,22 @@ import AppKit
 import MyPinsCore
 import SwiftUI
 
-struct MenuBarRootView: View {
-    @ObservedObject var store: ClipStore
-    @ObservedObject var clipboard: ClipboardMonitor
-    let onClosePopover: () -> Void
+struct PinsRootView: View {
+    enum Presentation {
+        case popover
+        case window
+    }
 
-    @State private var urlInput: String = ""
-    @State private var manualHandleInput: String = ""
-    @State private var tagsInput: String = ""
-    @State private var notesInput: String = ""
-    @State private var attachClipboardImage: Bool = false
-    @State private var showCaptureOptions: Bool = false
+    @ObservedObject var store: ClipStore
+    @ObservedObject var draft: PinCaptureDraft
+    @ObservedObject var clipboard: ClipboardMonitor
+    let presentation: Presentation
+    var onOpenMainWindow: (() -> Void)? = nil
 
     @State private var selectedClip: Clip?
     @State private var showSettings: Bool = false
-    @State private var debouncePreviewTask: Task<Void, Never>?
+
+    private var isCompact: Bool { presentation == .popover }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -36,30 +37,15 @@ struct MenuBarRootView: View {
                     onBack: { selectedClip = nil },
                     onFilterByHandle: { handle in
                         selectedClip = nil
-                        store.searchQuery = handle
+                        updateSearchQuery(handle)
                     }
                 )
             } else {
                 mainFeedView
             }
         }
-        .frame(width: 470, height: 650)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(nsColor: .windowBackgroundColor))
-        .onAppear {
-            autoPasteFromClipboardIfNeeded()
-        }
-        .onChange(of: clipboard.openSequence) { _, _ in
-            autoPasteFromClipboardIfNeeded()
-        }
-        .onChange(of: urlInput) { _, newValue in
-            schedulePreviewFetch(for: newValue)
-        }
-        .onChange(of: store.searchQuery) { _, _ in
-            Task { try? await store.reloadSearchResults() }
-        }
-        .onChange(of: store.selectedFilter) { _, _ in
-            Task { try? await store.reloadSearchResults() }
-        }
     }
 
     private var headerBar: some View {
@@ -100,6 +86,17 @@ struct MenuBarRootView: View {
             }
             .buttonStyle(.plain)
             .help("Vault & E2EE settings")
+
+            if let onOpenMainWindow {
+                Button(action: onOpenMainWindow) {
+                    Label("Open myPins window", systemImage: "arrow.up.right.square")
+                        .labelStyle(.iconOnly)
+                        .frame(width: 26, height: 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .help("Open myPins window")
+            }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
@@ -118,13 +115,13 @@ struct MenuBarRootView: View {
     private var quickCaptureSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                TextField("Paste post, GIF, video, or image URL…", text: $urlInput)
+                TextField("Paste post, GIF, video, or image URL…", text: $draft.url)
                     .textFieldStyle(.roundedBorder)
-                    .onSubmit { saveCurrentPin() }
+                    .onSubmit { draft.save() }
 
-                if !urlInput.isEmpty {
+                if !draft.url.isEmpty {
                     Button {
-                        clearDraftInputs()
+                        draft.clear()
                     } label: {
                         Image(systemName: "xmark.circle.fill")
                             .foregroundStyle(.secondary)
@@ -134,7 +131,7 @@ struct MenuBarRootView: View {
                 }
 
                 Button {
-                    saveCurrentPin()
+                    draft.save()
                 } label: {
                     if store.isBusy {
                         ProgressView()
@@ -146,14 +143,14 @@ struct MenuBarRootView: View {
                     }
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(store.isBusy || (urlInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !clipboard.hasImage))
+                .disabled(!draft.canSave)
 
                 Button {
                     withAnimation(.easeInOut(duration: 0.15)) {
-                        showCaptureOptions.toggle()
+                        draft.showOptions.toggle()
                     }
                 } label: {
-                    Image(systemName: showCaptureOptions ? "chevron.up" : "slider.horizontal.3")
+                    Image(systemName: draft.showOptions ? "chevron.up" : "slider.horizontal.3")
                 }
                 .buttonStyle(.bordered)
                 .help("@username override, tags & notes")
@@ -175,11 +172,12 @@ struct MenuBarRootView: View {
                 LiveSavePreviewCard(
                     store: store,
                     preview: preview,
-                    clipboardImageData: attachClipboardImage ? clipboard.imagePNGData : nil,
-                    onSave: { saveCurrentPin() },
-                    onDismiss: { clearDraftInputs() }
+                    isCompact: isCompact,
+                    clipboardImageData: draft.attachClipboardImage ? clipboard.imagePNGData : nil,
+                    onSave: { draft.save() },
+                    onDismiss: { draft.clear() }
                 )
-            } else if clipboard.hasImage, urlInput.isEmpty {
+            } else if clipboard.hasImage, draft.url.isEmpty {
                 HStack(spacing: 8) {
                     if let data = clipboard.imagePNGData, let img = NSImage(data: data) {
                         Image(nsImage: img)
@@ -197,8 +195,8 @@ struct MenuBarRootView: View {
                     }
                     Spacer()
                     Button("Save Image") {
-                        attachClipboardImage = true
-                        saveCurrentPin()
+                        draft.attachClipboardImage = true
+                        draft.save()
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
@@ -208,19 +206,19 @@ struct MenuBarRootView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 8))
             }
 
-            if showCaptureOptions {
+            if draft.showOptions {
                 VStack(spacing: 6) {
                     HStack(spacing: 6) {
-                        TextField("@username (optional override)", text: $manualHandleInput)
+                        TextField("@username (optional override)", text: $draft.handle)
                             .textFieldStyle(.roundedBorder)
-                        TextField("tags, comma-separated", text: $tagsInput)
+                        TextField("tags, comma-separated", text: $draft.tags)
                             .textFieldStyle(.roundedBorder)
                     }
-                    TextField("Notes (optional)", text: $notesInput)
+                    TextField("Notes (optional)", text: $draft.notes)
                         .textFieldStyle(.roundedBorder)
 
                     if clipboard.hasImage {
-                        Toggle("Also attach image currently on clipboard", isOn: $attachClipboardImage)
+                        Toggle("Also attach image currently on clipboard", isOn: $draft.attachClipboardImage)
                             .font(.caption)
                             .toggleStyle(.checkbox)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -246,6 +244,7 @@ struct MenuBarRootView: View {
             }
         }
         .padding(10)
+        .disabled(store.isBusy)
     }
 
     private var searchAndFilterSection: some View {
@@ -253,11 +252,14 @@ struct MenuBarRootView: View {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass")
                     .foregroundStyle(.secondary)
-                TextField("Search @username, post text, links, tags…", text: $store.searchQuery)
-                    .textFieldStyle(.plain)
+                TextField(
+                    "Search @username, post text, links, tags…",
+                    text: Binding(get: { store.searchQuery }, set: updateSearchQuery)
+                )
+                .textFieldStyle(.plain)
                 if !store.searchQuery.isEmpty {
                     Button {
-                        store.searchQuery = ""
+                        updateSearchQuery("")
                     } label: {
                         Image(systemName: "xmark.circle.fill")
                             .foregroundStyle(.secondary)
@@ -273,7 +275,10 @@ struct MenuBarRootView: View {
             HStack(spacing: 6) {
                 ForEach(ClipFilter.allCases) { filter in
                     Button {
-                        store.selectedFilter = filter
+                        if store.selectedFilter != filter {
+                            store.selectedFilter = filter
+                            reloadSearchResults()
+                        }
                     } label: {
                         Text(filter.rawValue)
                             .font(.caption.weight(store.selectedFilter == filter ? .semibold : .regular))
@@ -347,83 +352,49 @@ struct MenuBarRootView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
-                    LazyVStack(spacing: 10) {
-                        ForEach(store.clips) { clip in
-                            ClipRowView(
-                                store: store,
-                                clip: clip,
-                                onSelect: { selectedClip = clip },
-                                onFilterByHandle: { handle in store.searchQuery = handle }
-                            )
+                    if isCompact {
+                        LazyVStack(spacing: 6) {
+                            clipCards
                         }
+                        .padding(8)
+                    } else {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 250), spacing: 12, alignment: .top)], spacing: 12) {
+                            clipCards
+                        }
+                        .padding(12)
                     }
-                    .padding(10)
                 }
             }
         }
     }
 
-    private func autoPasteFromClipboardIfNeeded() {
-        let isNewClipboard = clipboard.consumeClipboardChangeIfNew()
-        if let detected = clipboard.detectedURL {
-            if urlInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isNewClipboard {
-                if urlInput != detected {
-                    urlInput = detected
-                } else if store.activePreview == nil && !store.isPreviewLoading {
-                    store.loadPreview(for: detected)
-                }
-            }
+    private var clipCards: some View {
+        ForEach(store.clips) { clip in
+            ClipRowView(
+                store: store,
+                clip: clip,
+                isCompact: isCompact,
+                onSelect: { selectedClip = clip },
+                onFilterByHandle: updateSearchQuery
+            )
         }
     }
 
-    private func schedulePreviewFetch(for raw: String) {
-        debouncePreviewTask?.cancel()
-        store.clearPreview()
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, PostExtractor.normalizeInputURL(trimmed) != nil else { return }
-        debouncePreviewTask = Task {
-            try? await Task.sleep(for: .milliseconds(180))
-            guard !Task.isCancelled, !store.isBusy else { return }
-            store.loadPreview(for: trimmed)
-        }
+    private func updateSearchQuery(_ query: String) {
+        guard store.searchQuery != query else { return }
+        store.searchQuery = query
+        reloadSearchResults()
     }
 
-    private func clearDraftInputs() {
-        debouncePreviewTask?.cancel()
-        urlInput = ""
-        manualHandleInput = ""
-        tagsInput = ""
-        notesInput = ""
-        attachClipboardImage = false
-        store.clearPreview()
-    }
-
-    private func saveCurrentPin() {
-        let raw = urlInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        let effectiveURL = raw.isEmpty ? "https://clipboard.local/image" : raw
-        let parsedTags = tagsInput
-            .split(separator: ",")
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-        let imageData = (attachClipboardImage || raw.isEmpty) ? clipboard.imagePNGData : nil
-
-        Task {
-            if await store.savePost(
-                rawURL: effectiveURL,
-                manualHandle: manualHandleInput.isEmpty ? nil : manualHandleInput,
-                tags: parsedTags,
-                notes: notesInput,
-                attachedImageData: imageData
-            ) != nil {
-                clearDraftInputs()
-            }
-        }
+    private func reloadSearchResults() {
+        Task { try? await store.reloadSearchResults() }
     }
 }
 
 private struct LiveSavePreviewCard: View {
     @ObservedObject var store: ClipStore
     let preview: LivePostPreview
+    let isCompact: Bool
     let clipboardImageData: Data?
     let onSave: () -> Void
     let onDismiss: () -> Void
@@ -442,7 +413,7 @@ private struct LiveSavePreviewCard: View {
                         showVideoControls: false
                     )
                     .frame(maxWidth: .infinity)
-                    .frame(height: 150)
+                    .frame(height: isCompact ? 84 : 150)
                     .clipShape(RoundedRectangle(cornerRadius: 8))
                 } else {
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -457,7 +428,7 @@ private struct LiveSavePreviewCard: View {
                                     displayMode: .fill,
                                     showVideoControls: false
                                 )
-                                .frame(width: 170, height: 130)
+                                .frame(width: isCompact ? 104 : 170, height: isCompact ? 76 : 130)
                                 .clipShape(RoundedRectangle(cornerRadius: 8))
                             }
                         }
@@ -468,7 +439,7 @@ private struct LiveSavePreviewCard: View {
                     .resizable()
                     .scaledToFill()
                     .frame(maxWidth: .infinity)
-                    .frame(height: 130)
+                .frame(height: isCompact ? 84 : 130)
                     .clipShape(RoundedRectangle(cornerRadius: 8))
             }
 

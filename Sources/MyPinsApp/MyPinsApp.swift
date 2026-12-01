@@ -17,10 +17,13 @@ struct MyPinsApp: App {
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    private static let popoverSize = NSSize(width: 470, height: 650)
     private var statusItem: NSStatusItem?
     private var popover: NSPopover?
+    private var mainWindow: NSWindow?
     private var store: ClipStore?
+    private var captureDraft: PinCaptureDraft?
     private var hotKeyRef: EventHotKeyRef?
     private var eventHandlerRef: EventHandlerRef?
     private let clipboardModel = ClipboardMonitor()
@@ -31,16 +34,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         do {
             let store = try ClipStore()
             self.store = store
+            let captureDraft = PinCaptureDraft(store: store, clipboard: clipboardModel)
+            self.captureDraft = captureDraft
 
-            let rootView = MenuBarRootView(
+            let rootView = PinsRootView(
                 store: store,
+                draft: captureDraft,
                 clipboard: clipboardModel,
-                onClosePopover: { [weak self] in self?.closePopover() }
+                presentation: .popover,
+                onOpenMainWindow: { [weak self] in self?.openMainWindow() }
             )
+            .frame(width: Self.popoverSize.width, height: Self.popoverSize.height)
             let hostingController = NSHostingController(rootView: rootView)
 
             let popover = NSPopover()
-            popover.contentSize = NSSize(width: 470, height: 650)
+            popover.contentSize = Self.popoverSize
             popover.behavior = .transient
             popover.animates = true
             popover.contentViewController = hostingController
@@ -81,8 +89,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if popover.isShown {
             popover.performClose(sender)
         } else {
-            clipboardModel.refresh()
-            NSApp.activate(ignoringOtherApps: true)
+            captureDraft?.refreshClipboard()
+            NSApp.activate()
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             Task {
                 await store?.refreshStateFromVault()
@@ -90,8 +98,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func closePopover() {
+    private func openMainWindow() {
+        guard let store, let captureDraft else { return }
         popover?.performClose(nil)
+        NSApp.setActivationPolicy(.regular)
+
+        let window: NSWindow
+        if let mainWindow {
+            window = mainWindow
+        } else {
+            window = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 900, height: 700),
+                styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                backing: .buffered,
+                defer: false
+            )
+            window.title = "myPins"
+            window.isReleasedWhenClosed = false
+            window.delegate = self
+            window.contentViewController = NSHostingController(
+                rootView: PinsRootView(
+                    store: store,
+                    draft: captureDraft,
+                    clipboard: clipboardModel,
+                    presentation: .window
+                )
+            )
+            window.contentMinSize = NSSize(width: 560, height: 480)
+            if !window.setFrameUsingName("myPins Library") {
+                window.center()
+            }
+            window.setFrameAutosaveName("myPins Library")
+            mainWindow = window
+        }
+
+        if window.isMiniaturized {
+            window.deminiaturize(nil)
+        }
+        NSApp.activate()
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow, window === mainWindow else { return }
+        mainWindow = nil
+        NSApp.setActivationPolicy(.accessory)
     }
 
     private func registerGlobalHotKey() {
@@ -134,7 +185,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 final class ClipboardMonitor: ObservableObject {
     @Published var detectedURL: String?
     @Published var imagePNGData: Data?
-    @Published private(set) var openSequence: Int = 0
 
     private var lastHandledChangeCount: Int = -1
 
@@ -156,8 +206,6 @@ final class ClipboardMonitor: ObservableObject {
         } else {
             imagePNGData = nil
         }
-
-        openSequence += 1
     }
 
     func consumeClipboardChangeIfNew() -> Bool {
