@@ -11,7 +11,8 @@ struct SettingsView: View {
     @State private var syncPassphrase: String = ""
     @State private var confirmPassphrase: String = ""
     @State private var passphraseFeedback: String?
-    @State private var recoveryKeyPreview: String?
+    @State private var didCopyRecoveryKey = false
+    @State private var locationError: String?
 
     var body: some View {
         ScrollView {
@@ -25,7 +26,7 @@ struct SettingsView: View {
                         .controlSize(.small)
                 }
 
-                GroupBox("iCloud Drive E2EE Vault") {
+                GroupBox("Vault Location") {
                     VStack(alignment: .leading, spacing: 8) {
                         if let status = store.vaultStatus {
                             LabeledContent("Mode", value: status.locationKind.rawValue)
@@ -36,30 +37,46 @@ struct SettingsView: View {
                                 .textSelection(.enabled)
                         }
                         HStack(spacing: 8) {
+                            Button("Use Local Vault") {
+                                openVault(at: nil)
+                            }
+                            .controlSize(.small)
+
+                            Button("Open iCloud Vault") {
+                                openVault(at: nil, locationKind: .iCloudDrive)
+                            }
+                            .controlSize(.small)
+
                             Button("Choose Folder…") {
                                 chooseVaultFolder()
                             }
                             .controlSize(.small)
-
-                            Button("Use Default iCloud") {
-                                try? store.openVault(at: nil)
-                            }
-                            .controlSize(.small)
-
-                            Button("Reveal in Finder") {
-                                if let url = store.vaultStatus?.vaultURL {
-                                    NSWorkspace.shared.activateFileViewerSelecting([url])
-                                }
-                            }
-                            .controlSize(.small)
                         }
+
+                        Text("Use a local vault on this Mac, or open the myPins folder in iCloud Drive to sync or recover existing pins.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+
+                        if let locationError {
+                            Text(locationError)
+                                .font(.caption)
+                                .foregroundStyle(.red)
+                        }
+
+                        Button("Reveal in Finder") {
+                            if let url = store.vaultStatus?.vaultURL {
+                                NSWorkspace.shared.activateFileViewerSelecting([url])
+                            }
+                        }
+                        .controlSize(.small)
+                        .disabled(store.vaultStatus == nil)
                     }
                     .padding(4)
                 }
 
-                GroupBox("Cross-Mac E2EE Sync Key") {
+                GroupBox("Vault Recovery and Sync") {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Every post & image is AES-256-GCM encrypted before touching iCloud Drive. Set a Sync Passphrase so your other Macs can unwrap the vault key, or copy your Recovery Key.")
+                        Text("A Sync Passphrase lets you unlock this vault on another Mac. A Recovery Key also works once the vault's pins are available on that Mac.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
 
@@ -91,7 +108,7 @@ struct SettingsView: View {
                                     if let key = await store.exportRecoveryKey() {
                                         NSPasteboard.general.clearContents()
                                         NSPasteboard.general.setString(key, forType: .string)
-                                        recoveryKeyPreview = String(key.prefix(12)) + "…"
+                                        didCopyRecoveryKey = true
                                     }
                                 }
                             }
@@ -103,14 +120,15 @@ struct SettingsView: View {
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                         }
-                        if let recoveryKeyPreview {
-                            Text("Copied 256-bit Recovery Key (\(recoveryKeyPreview)) to clipboard.")
+                        if didCopyRecoveryKey {
+                            Text("Copied Recovery Key to the clipboard.")
                                 .font(.caption2)
                                 .foregroundStyle(.green)
                         }
                     }
                     .padding(4)
                 }
+                .disabled(!store.isUnlocked)
 
                 GroupBox("Browsing") {
                     Picker("Browse order", selection: Binding(
@@ -176,7 +194,20 @@ struct SettingsView: View {
         panel.canCreateDirectories = true
         panel.prompt = "Use Vault Folder"
         if panel.runModal() == .OK, let url = panel.url {
-            try? store.openVault(at: url, locationKind: .customFolder)
+            openVault(at: url)
+        }
+    }
+
+    private func openVault(at url: URL?, locationKind: VaultLocationKind? = nil) {
+        do {
+            try store.openVault(at: url, locationKind: locationKind)
+            locationError = nil
+            passphraseFeedback = nil
+            syncPassphrase = ""
+            confirmPassphrase = ""
+            didCopyRecoveryKey = false
+        } catch {
+            locationError = error.localizedDescription
         }
     }
 }
@@ -185,23 +216,26 @@ struct UnlockVaultView: View {
     @ObservedObject var store: ClipStore
     @State private var passphrase: String = ""
     @State private var recoveryKey: String = ""
+    @State private var isRestoringKey = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Label("Vault Locked", systemImage: "lock.fill")
                 .font(.headline)
-            Text("This encrypted iCloud vault was created on another device. Enter your Sync Passphrase or 256-bit Recovery Key to decrypt.")
+            Text("Unlock this vault with a myPins Sync Passphrase or Recovery Key. You can also switch vaults in Settings.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
-            SecureField("Sync Passphrase", text: $passphrase)
-                .textFieldStyle(.roundedBorder)
-            Button("Unlock with Passphrase") {
-                Task { _ = await store.unlockWithSyncPassphrase(passphrase) }
-            }
-            .buttonStyle(.borderedProminent)
+            if store.vaultStatus?.hasPassphraseBackup == true {
+                SecureField("Sync Passphrase", text: $passphrase)
+                    .textFieldStyle(.roundedBorder)
+                Button("Unlock with Passphrase") {
+                    Task { _ = await store.unlockWithSyncPassphrase(passphrase) }
+                }
+                .buttonStyle(.borderedProminent)
 
-            Divider()
+                Divider()
+            }
 
             SecureField("Base64 Recovery Key", text: $recoveryKey)
                 .textFieldStyle(.roundedBorder)
@@ -209,6 +243,20 @@ struct UnlockVaultView: View {
                 Task { _ = await store.unlockWithRecoveryKey(recoveryKey) }
             }
             .buttonStyle(.bordered)
+
+            Divider()
+
+            Button("Restore from Keychain") {
+                isRestoringKey = true
+                Task {
+                    await store.restoreFromLegacyKeychain()
+                    isRestoringKey = false
+                }
+            }
+            .disabled(isRestoringKey)
+            Text("For vaults created by an earlier version on this Mac. macOS may ask to let myPins read its saved vault key once.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
 
             if let error = store.lastError {
                 Text(error)

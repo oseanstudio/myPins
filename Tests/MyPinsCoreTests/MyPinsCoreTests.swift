@@ -69,7 +69,7 @@ final class MyPinsCoreTests: XCTestCase {
         let onDisk = try Data(contentsOf: clipFile)
         XCTAssertFalse(String(decoding: onDisk, as: UTF8.self).contains("basicappleguy"))
 
-        // Simulate second Mac with empty Keychain opening the same synced vault folder
+        // Simulate a second Mac opening the synced vault without a saved key.
         let store2 = MemoryKeyStore()
         let vault2 = try EncryptedVault(vaultURL: dir, locationKind: .customFolder, keyStore: store2)
         let lockedInitially = await vault2.isUnlocked
@@ -100,6 +100,77 @@ final class MyPinsCoreTests: XCTestCase {
 
         let loadedMedia = try await vault2.loadMediaData(for: archivedMedia)
         XCTAssertEqual(loadedMedia, pngHeader)
+    }
+
+    @MainActor
+    func testLocalDefaultAndExplicitRecoveryOfAnOlderVault() async throws {
+        let dir = try makeTempDir()
+        let support = dir.appendingPathComponent("App Support", isDirectory: true)
+        let legacyURL = dir.appendingPathComponent("Older Vault", isDirectory: true)
+        let legacyStore = MemoryKeyStore()
+        let legacyVault = try EncryptedVault(vaultURL: legacyURL, keyStore: legacyStore)
+        let clip = Clip(url: "https://example.com/pin", title: "Existing pin")
+        try await legacyVault.saveClip(clip)
+        let legacyKey = try await legacyVault.currentRecoveryKeyBase64()
+
+        let store = try ClipStore(appSupportDirectory: support, httpClient: MockHTTPClient())
+        await store.refreshStateFromVault()
+        XCTAssertTrue(store.isUnlocked)
+        XCTAssertFalse(store.preferences.useICloudDrive)
+        XCTAssertEqual(store.vaultStatus?.locationKind, .localFallback)
+        let exportedKey = await store.exportRecoveryKey()
+        let localKey = try XCTUnwrap(exportedKey)
+        XCTAssertNotEqual(localKey, legacyKey)
+
+        try store.openVault(at: legacyURL)
+        await store.refreshStateFromVault()
+        XCTAssertFalse(store.isUnlocked)
+        XCTAssertTrue(store.clips.isEmpty)
+        let acceptedWrongKey = await store.unlockWithRecoveryKey(localKey)
+        XCTAssertFalse(acceptedWrongKey)
+        let recovered = await store.unlockWithRecoveryKey(legacyKey)
+        XCTAssertTrue(recovered)
+        XCTAssertEqual(store.vaultStatus?.clipCount, 1)
+
+        let reopened = try ClipStore(appSupportDirectory: support, httpClient: MockHTTPClient())
+        await reopened.refreshStateFromVault()
+        XCTAssertTrue(reopened.isUnlocked)
+        XCTAssertEqual(reopened.vaultStatus?.clipCount, 1)
+
+        try reopened.openVault(at: nil)
+        await reopened.refreshStateFromVault()
+        XCTAssertTrue(reopened.isUnlocked)
+        XCTAssertTrue(reopened.clips.isEmpty)
+        let reopenedKey = await reopened.exportRecoveryKey()
+        XCTAssertEqual(reopenedKey, localKey)
+
+        let fm = FileManager.default
+        let keys = support.appendingPathComponent("Vault Keys", isDirectory: true)
+        let directoryPermissions = try fm.attributesOfItem(atPath: keys.path)[.posixPermissions] as? NSNumber
+        XCTAssertEqual(directoryPermissions?.intValue, 0o700)
+        let files = try fm.contentsOfDirectory(at: keys, includingPropertiesForKeys: nil)
+        XCTAssertEqual(files.count, 2)
+        for file in files {
+            let permissions = try fm.attributesOfItem(atPath: file.path)[.posixPermissions] as? NSNumber
+            XCTAssertEqual(permissions?.intValue, 0o600)
+        }
+    }
+
+    func testVaultWithOnlyEncryptedMediaRequiresRecovery() async throws {
+        let dir = try makeTempDir()
+        let earlier = try EncryptedVault(vaultURL: dir, keyStore: MemoryKeyStore())
+        let mediaData = Data("existing media bytes".utf8)
+        let media = try await earlier.storeMedia(data: mediaData, originalURL: "https://example.com/image", mimeType: "image/png")
+        let key = try await earlier.currentRecoveryKeyBase64()
+
+        let keyStore = MemoryKeyStore()
+        let vault = try EncryptedVault(vaultURL: dir, keyStore: keyStore)
+        let unlocked = await vault.isUnlocked
+        XCTAssertFalse(unlocked)
+        XCTAssertNil(try keyStore.loadKey())
+        try await vault.unlockWithRecoveryKey(key)
+        let loaded = try await vault.loadMediaData(for: media)
+        XCTAssertEqual(loaded, mediaData)
     }
 
     func testSearchIndexFTS5HandlesAtUsernamesAndDeadLinks() async throws {

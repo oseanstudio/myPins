@@ -12,7 +12,6 @@ struct PinsRootView: View {
 
     @ObservedObject var store: ClipStore
     @ObservedObject var draft: PinCaptureDraft
-    @ObservedObject var clipboard: ClipboardMonitor
     let presentation: Presentation
     var onOpenMainWindow: (() -> Void)? = nil
 
@@ -26,10 +25,13 @@ struct PinsRootView: View {
             headerBar
             Divider()
 
-            if !store.isUnlocked {
-                UnlockVaultView(store: store)
-            } else if showSettings {
+            if showSettings {
                 SettingsView(store: store, onDone: { showSettings = false })
+            } else if store.vaultStatus == nil && store.lastError == nil {
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if !store.isUnlocked {
+                UnlockVaultView(store: store)
             } else if let clip = selectedClip {
                 ClipDetailView(
                     store: store,
@@ -46,6 +48,7 @@ struct PinsRootView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(nsColor: .windowBackgroundColor))
+        .onChange(of: store.vaultStatus?.vaultURL) { _, _ in selectedClip = nil }
     }
 
     private var headerBar: some View {
@@ -130,6 +133,12 @@ struct PinsRootView: View {
                     .help("Clear input & preview")
                 }
 
+                PasteButton(payloadType: PastedPinContent.self) { items in
+                    draft.paste(items)
+                }
+                .labelStyle(.iconOnly)
+                .help("Paste a link or image")
+
                 Button {
                     draft.save()
                 } label: {
@@ -173,13 +182,13 @@ struct PinsRootView: View {
                     store: store,
                     preview: preview,
                     isCompact: isCompact,
-                    clipboardImageData: draft.attachClipboardImage ? clipboard.imagePNGData : nil,
+                    clipboardImageData: draft.attachPastedImage ? draft.pastedImageData : nil,
                     onSave: { draft.save() },
                     onDismiss: { draft.clear() }
                 )
-            } else if clipboard.hasImage, draft.url.isEmpty {
+            } else if let data = draft.pastedImageData, draft.url.isEmpty {
                 HStack(spacing: 8) {
-                    if let data = clipboard.imagePNGData, let img = NSImage(data: data) {
+                    if let img = NSImage(data: data) {
                         Image(nsImage: img)
                             .resizable()
                             .scaledToFill()
@@ -187,15 +196,16 @@ struct PinsRootView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 6))
                     }
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Clipboard Image Ready")
+                        Text("Image Ready")
                             .font(.caption.weight(.semibold))
                         Text("Click Save to encrypt & pin this image.")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
+                    Button("Remove") { draft.removePastedImage() }
+                        .controlSize(.small)
                     Button("Save Image") {
-                        draft.attachClipboardImage = true
                         draft.save()
                     }
                     .buttonStyle(.borderedProminent)
@@ -204,6 +214,23 @@ struct PinsRootView: View {
                 .padding(8)
                 .background(Color.accentColor.opacity(0.08))
                 .clipShape(RoundedRectangle(cornerRadius: 8))
+            }
+
+            if draft.pastedImageData != nil && !draft.url.isEmpty {
+                HStack {
+                    Toggle("Attach pasted image", isOn: $draft.attachPastedImage)
+                        .toggleStyle(.checkbox)
+                    Spacer()
+                    Button("Remove Image") { draft.removePastedImage() }
+                        .controlSize(.small)
+                }
+                .font(.caption)
+            }
+
+            if let feedback = draft.pasteFeedback {
+                Text(feedback)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
             if draft.showOptions {
@@ -216,13 +243,6 @@ struct PinsRootView: View {
                     }
                     TextField("Notes (optional)", text: $draft.notes)
                         .textFieldStyle(.roundedBorder)
-
-                    if clipboard.hasImage {
-                        Toggle("Also attach image currently on clipboard", isOn: $draft.attachClipboardImage)
-                            .font(.caption)
-                            .toggleStyle(.checkbox)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
                 }
                 .font(.caption)
             }
@@ -342,10 +362,17 @@ struct PinsRootView: View {
                         .foregroundStyle(.secondary)
                     Text(store.searchQuery.isEmpty ? "No pins saved yet" : "No matching pins")
                         .font(.subheadline.weight(.medium))
-                    Text("Copy any post, GIF, video, or image link and open myPins (`⌘⇧P`) to preview and save it encrypted to iCloud.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
+                    if store.searchQuery.isEmpty {
+                        Text("Paste a link or image to save your first pin.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                        if store.vaultStatus?.locationKind == .localFallback {
+                            Button("Looking for pins in iCloud Drive?") { showSettings = true }
+                                .buttonStyle(.link)
+                                .font(.caption)
+                        }
+                    }
                         .padding(.horizontal, 32)
                     Spacer()
                 }

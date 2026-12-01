@@ -1,7 +1,23 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import AppKit
+import CoreTransferable
 import MyPinsCore
 import SwiftUI
+import UniformTypeIdentifiers
+
+enum PastedPinContent: Transferable {
+    case link(String)
+    case image(Data)
+
+    static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation(importedContentType: .image) { data in
+            Self.image(data)
+        }
+        ProxyRepresentation(importing: { (url: URL) in Self.link(url.absoluteString) })
+        ProxyRepresentation(importing: { (text: String) in Self.link(text) })
+    }
+}
 
 @MainActor
 final class PinCaptureDraft: ObservableObject {
@@ -13,32 +29,50 @@ final class PinCaptureDraft: ObservableObject {
     @Published var handle = ""
     @Published var tags = ""
     @Published var notes = ""
-    @Published var attachClipboardImage = false
+    @Published private(set) var pastedImageData: Data?
+    @Published private(set) var pasteFeedback: String?
+    @Published var attachPastedImage = false
     @Published var showOptions = false
 
     private let store: ClipStore
-    private let clipboard: ClipboardMonitor
     private var previewTask: Task<Void, Never>?
 
-    init(store: ClipStore, clipboard: ClipboardMonitor) {
+    init(store: ClipStore) {
         self.store = store
-        self.clipboard = clipboard
     }
 
     var canSave: Bool {
-        !store.isBusy && (!url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || clipboard.hasImage)
+        !store.isBusy && (!url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || pastedImageData != nil)
     }
 
-    func refreshClipboard() {
-        clipboard.refresh()
-        let isNew = clipboard.consumeClipboardChangeIfNew()
-        guard let detected = clipboard.detectedURL,
-              url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isNew else { return }
-        if url != detected {
-            url = detected
-        } else if store.activePreview == nil && !store.isPreviewLoading {
-            schedulePreview()
+    func paste(_ items: [PastedPinContent]) {
+        guard !store.isBusy else { return }
+        pasteFeedback = nil
+        for item in items {
+            switch item {
+            case .link(let text):
+                guard let detected = PostExtractor.normalizeInputURL(text),
+                      let host = detected.host, !host.isEmpty else { continue }
+                if url != detected.absoluteString {
+                    url = detected.absoluteString
+                } else if store.activePreview == nil && !store.isPreviewLoading {
+                    schedulePreview()
+                }
+                return
+            case .image(let data):
+                guard let image = NSBitmapImageRep(data: data),
+                      let png = image.representation(using: .png, properties: [:]) else { continue }
+                pastedImageData = png
+                attachPastedImage = true
+                return
+            }
         }
+        pasteFeedback = "Copy a web link or an image, then paste it here."
+    }
+
+    func removePastedImage() {
+        pastedImageData = nil
+        attachPastedImage = false
     }
 
     func clear() {
@@ -51,7 +85,8 @@ final class PinCaptureDraft: ObservableObject {
         handle = ""
         tags = ""
         notes = ""
-        attachClipboardImage = false
+        removePastedImage()
+        pasteFeedback = nil
     }
 
     func save() {
@@ -63,7 +98,7 @@ final class PinCaptureDraft: ObservableObject {
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
         let capturedNotes = notes
-        let image = (attachClipboardImage || rawURL.isEmpty) ? clipboard.imagePNGData : nil
+        let image = (attachPastedImage || rawURL.isEmpty) ? pastedImageData : nil
 
         Task {
             if await store.savePost(

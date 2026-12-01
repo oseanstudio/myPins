@@ -2,11 +2,11 @@
 
 Open-source (`AGPL-3.0-or-later`) macOS menu bar app inspired by [BasicClips](https://basicappleguy.com/basicappleblog/basicclips) and [Nogon](https://github.com/asciimoo/nogon).
 
-Save links, posts, `@username` handles, full post text, and post images/media into your own **client-side End-to-End Encrypted (AES-256-GCM)** iCloud Drive vault so everything remains searchable and viewable offline even if the original post goes offline.
+Save links, posts, `@username` handles, full post text, and media into an encrypted vault on your Mac. Your pins remain searchable and viewable offline. You can also choose to use a vault in iCloud Drive.
 
 ## Features
 
-- **Menu Bar Capture (`⌘⇧P`):** Open the popover to paste a copied URL automatically and preview the post before saving. You can also attach a clipboard image.
+- **Menu Bar Capture (`⌘⇧P`):** Open the popover and use the system Paste button to import a link or image. You can also paste a link into the URL field with `⌘V`.
 - **Post, `@username`, and Media Extraction:**
   - Automatically extracts `@username` / uploader handle, display name, post text, full readable page snapshot, and post images.
   - Built-in public extractors for Bluesky, Mastodon/Fediverse, Reddit, YouTube, X/Twitter (optional public FxTwitter fallback, toggleable in Settings), plus OpenGraph / Twitter Card / JSON-LD / `<article>` `<img>` extraction for general websites.
@@ -15,9 +15,10 @@ Save links, posts, `@username` handles, full post text, and post images/media in
   - Indexes saved titles, `@username` handles, post captions, full extracted text, URLs, tags, and notes in a local SQLite FTS5 index (`~/Library/Application Support/myPins/index.sqlite`).
   - Click any `@username` badge to filter all saved pins by that uploader.
 - **Browse Order:** Choose Smart, Newest, or Most Media in the feed or Settings. Smart favors media, recency and favorites. Search ranks matches by weighted FTS5 relevance.
-- **Client-Side End-to-End Encrypted iCloud Drive Vault:**
-  - Every `.clip.enc` record and `.media.enc` blob is encrypted with **AES-256-GCM** (`CryptoKit`) before being written to `~/Library/Mobile Documents/com~apple~CloudDocs/myPins` (falling back to `~/Library/Application Support/myPins/Vault` if iCloud Drive is unavailable, or any custom folder you choose).
-  - The 256-bit Master Key is stored in your macOS Keychain (with iCloud Keychain sync attempted when entitlements permit, plus a **Sync Passphrase** option that wraps the key in `vault-meta.json` using PBKDF2-HMAC-SHA256 so multiple Macs can unlock the same iCloud Drive vault).
+- **Encrypted Vault and Optional Sync**
+  - New installs start with a local vault in `~/Library/Application Support/myPins/Vault`. In Settings, choose **Open iCloud Vault** or **Choose Folder** to use a different vault. Pin records and media use **AES-256-GCM** in every vault.
+  - Each vault key is kept in an owner-only file in the Mac's local myPins application support directory, outside the selected vault. A process with access to your macOS user account can read these local files.
+  - For an existing iCloud library, choose **Open iCloud Vault** in Settings. A locked vault can be recovered using its **Sync Passphrase** or **Recovery Key**. Choose **Restore from Keychain** to recover the myPins key saved by an older version. macOS may prompt for that item during recovery.
 
 ## Building & Running
 

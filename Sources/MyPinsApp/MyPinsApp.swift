@@ -26,7 +26,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var captureDraft: PinCaptureDraft?
     private var hotKeyRef: EventHotKeyRef?
     private var eventHandlerRef: EventHandlerRef?
-    private let clipboardModel = ClipboardMonitor()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -34,13 +33,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         do {
             let store = try ClipStore()
             self.store = store
-            let captureDraft = PinCaptureDraft(store: store, clipboard: clipboardModel)
+            let captureDraft = PinCaptureDraft(store: store)
             self.captureDraft = captureDraft
 
             let rootView = PinsRootView(
                 store: store,
                 draft: captureDraft,
-                clipboard: clipboardModel,
                 presentation: .popover,
                 onOpenMainWindow: { [weak self] in self?.openMainWindow() }
             )
@@ -89,7 +87,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if popover.isShown {
             popover.performClose(sender)
         } else {
-            captureDraft?.refreshClipboard()
             NSApp.activate()
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             Task {
@@ -120,7 +117,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 rootView: PinsRootView(
                     store: store,
                     draft: captureDraft,
-                    clipboard: clipboardModel,
                     presentation: .window
                 )
             )
@@ -178,40 +174,5 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             0,
             &hotKeyRef
         )
-    }
-}
-
-@MainActor
-final class ClipboardMonitor: ObservableObject {
-    @Published var detectedURL: String?
-    @Published var imagePNGData: Data?
-
-    private var lastHandledChangeCount: Int = -1
-
-    var hasImage: Bool { imagePNGData != nil }
-
-    func refresh() {
-        let pb = NSPasteboard.general
-        if let str = pb.string(forType: .string),
-           let url = PostExtractor.normalizeInputURL(str) {
-            detectedURL = url.absoluteString
-        } else {
-            detectedURL = nil
-        }
-
-        if let image = pb.readObjects(forClasses: [NSImage.self], options: nil)?.first as? NSImage,
-           let tiff = image.tiffRepresentation,
-           let rep = NSBitmapImageRep(data: tiff) {
-            imagePNGData = rep.representation(using: .png, properties: [:])
-        } else {
-            imagePNGData = nil
-        }
-    }
-
-    func consumeClipboardChangeIfNew() -> Bool {
-        let count = NSPasteboard.general.changeCount
-        guard count != lastHandledChangeCount else { return false }
-        lastHandledChangeCount = count
-        return true
     }
 }

@@ -5,21 +5,24 @@ import Foundation
 
 public struct AppPreferences: Codable, Sendable {
     public var customVaultPath: String?
+    public var useICloudDrive: Bool
     public var enablePlatformAPIFallbacks: Bool
     public var maxImagesPerPost: Int
     public var sortMode: SortMode
 
     private enum CodingKeys: String, CodingKey {
-        case customVaultPath, enablePlatformAPIFallbacks, maxImagesPerPost, sortMode
+        case customVaultPath, useICloudDrive, enablePlatformAPIFallbacks, maxImagesPerPost, sortMode
     }
 
     public init(
         customVaultPath: String? = nil,
+        useICloudDrive: Bool = false,
         enablePlatformAPIFallbacks: Bool = true,
         maxImagesPerPost: Int = 12,
         sortMode: SortMode = .smart
     ) {
         self.customVaultPath = customVaultPath
+        self.useICloudDrive = useICloudDrive
         self.enablePlatformAPIFallbacks = enablePlatformAPIFallbacks
         self.maxImagesPerPost = maxImagesPerPost
         self.sortMode = SortMode.browseModes.contains(sortMode) ? sortMode : .smart
@@ -29,6 +32,7 @@ public struct AppPreferences: Codable, Sendable {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         let defaults = AppPreferences()
         customVaultPath = try values.decodeIfPresent(String.self, forKey: .customVaultPath)
+        useICloudDrive = try values.decodeIfPresent(Bool.self, forKey: .useICloudDrive) ?? defaults.useICloudDrive
         enablePlatformAPIFallbacks = try values.decodeIfPresent(Bool.self, forKey: .enablePlatformAPIFallbacks)
             ?? defaults.enablePlatformAPIFallbacks
         maxImagesPerPost = try values.decodeIfPresent(Int.self, forKey: .maxImagesPerPost)
@@ -62,7 +66,8 @@ public final class ClipStore: ObservableObject {
     private var vault: EncryptedVault?
     private let searchIndex: SearchIndex
     private let extractor: PostExtractor
-    private let keyStore: KeyStoreProtocol
+    private let keyStore: KeyStoreProtocol?
+    private let appSupportDirectory: URL
     private let mediaCache = NSCache<NSString, NSImage>()
     private let mediaBytesCache = NSCache<NSString, NSData>()
     private let preferencesURL: URL
@@ -75,7 +80,7 @@ public final class ClipStore: ObservableObject {
         vaultURL: URL? = nil,
         indexDatabaseURL: URL? = nil,
         appSupportDirectory: URL? = nil,
-        keyStore: KeyStoreProtocol = KeychainKeyStore(),
+        keyStore: KeyStoreProtocol? = nil,
         httpClient: HTTPClient = URLSessionHTTPClient()
     ) throws {
         let appDir: URL
@@ -84,15 +89,14 @@ public final class ClipStore: ObservableObject {
         } else if let indexDatabaseURL {
             appDir = indexDatabaseURL.deletingLastPathComponent()
         } else {
-            let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-                ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support", isDirectory: true)
-            appDir = appSupport.appendingPathComponent("myPins", isDirectory: true)
+            appDir = EncryptedVault.appSupportDirectory()
         }
         try FileManager.default.createDirectory(at: appDir, withIntermediateDirectories: true)
 
         self.preferencesURL = appDir.appendingPathComponent("preferences.json")
         self.preferences = Self.loadPreferences(from: preferencesURL)
         self.keyStore = keyStore
+        self.appSupportDirectory = appDir
         self.extractor = PostExtractor(http: httpClient)
         self.searchIndex = try SearchIndex(databaseURL: indexDatabaseURL ?? appDir.appendingPathComponent("index.sqlite"))
         self.tempMediaDirectory = FileManager.default.temporaryDirectory
@@ -101,29 +105,60 @@ public final class ClipStore: ObservableObject {
         self.mediaBytesCache.countLimit = 100
         self.mediaBytesCache.totalCostLimit = 128 * 1024 * 1024
 
-        let effectiveVaultURL: URL? = vaultURL ?? preferences.customVaultPath.map { URL(fileURLWithPath: $0, isDirectory: true) }
-        try openVault(at: effectiveVaultURL, locationKind: effectiveVaultURL != nil ? .customFolder : nil)
+        if let vaultURL {
+            try openVault(at: vaultURL)
+        } else if let path = preferences.customVaultPath {
+            try openVault(at: URL(fileURLWithPath: path, isDirectory: true))
+        } else if preferences.useICloudDrive {
+            do {
+                try openVault(at: nil, locationKind: .iCloudDrive)
+            } catch EncryptedVaultError.iCloudDriveUnavailable {
+                try openVault(at: nil, persistLocation: false)
+            }
+        } else {
+            try openVault(at: nil)
+        }
     }
 
     public func openVault(at customURL: URL?, locationKind: VaultLocationKind? = nil) throws {
+        try openVault(at: customURL, locationKind: locationKind, persistLocation: true)
+    }
+
+    private func openVault(at customURL: URL?, locationKind: VaultLocationKind? = nil, persistLocation: Bool) throws {
+        let kind = locationKind ?? (customURL == nil ? .localFallback : .customFolder)
+        let url: URL
+        if let customURL {
+            url = customURL
+        } else if kind == .iCloudDrive {
+            url = try EncryptedVault.iCloudDriveVaultURL()
+        } else {
+            url = appSupportDirectory.appendingPathComponent("Vault", isDirectory: true)
+        }
+        let keyDirectory = appSupportDirectory.appendingPathComponent("Vault Keys", isDirectory: true)
+        let vaultPath = url.standardizedFileURL.resolvingSymlinksInPath().pathComponents
+        let keyPath = keyDirectory.standardizedFileURL.resolvingSymlinksInPath().pathComponents
+        guard !keyPath.starts(with: vaultPath), !vaultPath.starts(with: keyPath) else {
+            throw EncryptedVaultError.vaultContainsKeyDirectory
+        }
         let newVault = try EncryptedVault(
-            vaultURL: customURL,
-            locationKind: locationKind,
-            keyStore: keyStore
+            vaultURL: url,
+            locationKind: kind,
+            keyStore: keyStore ?? LocalVaultKeyStore(directory: keyDirectory, vaultURL: url)
         )
         self.vault = newVault
         searchRevision += 1
         isUnlocked = false
         clips = []
+        vaultStatus = nil
+        lastError = nil
         mediaCache.removeAllObjects()
         mediaBytesCache.removeAllObjects()
 
-        if let customURL {
-            preferences.customVaultPath = customURL.path
-        } else {
-            preferences.customVaultPath = nil
+        if persistLocation {
+            preferences.customVaultPath = kind == .customFolder ? url.path : nil
+            preferences.useICloudDrive = kind == .iCloudDrive
+            savePreferences()
         }
-        savePreferences()
 
         Task {
             await refreshStateFromVault()
@@ -464,6 +499,18 @@ public final class ClipStore: ObservableObject {
         } catch {
             self.lastError = error.localizedDescription
             return false
+        }
+    }
+
+    public func restoreFromLegacyKeychain() async {
+        guard let vault else { return }
+        do {
+            try await vault.restoreFromLegacyKeychain()
+            guard self.vault === vault else { return }
+            await refreshStateFromVault()
+        } catch {
+            guard self.vault === vault else { return }
+            self.lastError = error.localizedDescription
         }
     }
 

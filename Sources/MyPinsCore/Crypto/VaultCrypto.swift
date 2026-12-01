@@ -129,42 +129,21 @@ public protocol KeyStoreProtocol: Sendable {
     func deleteKey() throws
 }
 
-/// Keychain-backed store for the 256-bit vault master key.
-/// Attempts iCloud Keychain synchronization (`kSecAttrSynchronizable = true`) when entitlements allow,
-/// and transparently falls back to the local login Keychain for ad-hoc/unsigned local builds.
-public final class KeychainKeyStore: KeyStoreProtocol, @unchecked Sendable {
+/// Reads the item written by older versions, only during user-initiated recovery.
+struct LegacyVaultKeychain {
     private let service: String
     private let account: String
 
-    public init(service: String = "org.mypins.vault.masterkey", account: String = "default") {
+    init(service: String = "org.mypins.vault.masterkey", account: String = "default") {
         self.service = service
         self.account = account
     }
 
-    public func loadKey() throws -> SymmetricKey? {
+    func loadKey() throws -> SymmetricKey? {
         if let synced = try queryKey(synchronizable: true) {
             return synced
         }
         return try queryKey(synchronizable: false)
-    }
-
-    public func saveKey(_ key: SymmetricKey) throws {
-        let raw = key.withUnsafeBytes { Data($0) }
-        guard raw.count == 32 else {
-            throw VaultCryptoError.invalidKeyLength
-        }
-
-        // Try iCloud Keychain first if entitlements support it; fall back to local Keychain otherwise.
-        do {
-            try upsertKey(raw, synchronizable: true)
-        } catch VaultCryptoError.keychainFailure(let status) where status == errSecMissingEntitlement || status == errSecParam {
-            try upsertKey(raw, synchronizable: false)
-        }
-    }
-
-    public func deleteKey() throws {
-        try deleteKey(synchronizable: true)
-        try deleteKey(synchronizable: false)
     }
 
     private func queryKey(synchronizable: Bool) throws -> SymmetricKey? {
@@ -186,46 +165,44 @@ public final class KeychainKeyStore: KeyStoreProtocol, @unchecked Sendable {
         }
         return SymmetricKey(data: data)
     }
+}
 
-    private func upsertKey(_ raw: Data, synchronizable: Bool) throws {
-        let baseQuery: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            kSecAttrSynchronizable as String: synchronizable ? kCFBooleanTrue! : kCFBooleanFalse!
-        ]
+/// Keeps each vault's key in the local app support directory, outside the vault itself.
+struct LocalVaultKeyStore: KeyStoreProtocol {
+    let directory: URL
+    let vaultURL: URL
 
-        let updateAttrs: [String: Any] = [
-            kSecValueData as String: raw
-        ]
-        let updateStatus = SecItemUpdate(baseQuery as CFDictionary, updateAttrs as CFDictionary)
-        if updateStatus == errSecSuccess {
-            return
-        }
-        if updateStatus != errSecItemNotFound {
-            throw VaultCryptoError.keychainFailure(updateStatus)
-        }
+    private var keyURL: URL {
+        let path = vaultURL.standardizedFileURL.resolvingSymlinksInPath().path
+        let name = VaultCrypto.sha256Hex(Data(path.utf8))
+        return directory.appendingPathComponent(name + ".key")
+    }
 
-        var addQuery = baseQuery
-        addQuery[kSecValueData as String] = raw
-        addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-        let addStatus = SecItemAdd(addQuery as CFDictionary, nil)
-        guard addStatus == errSecSuccess else {
-            throw VaultCryptoError.keychainFailure(addStatus)
+    func loadKey() throws -> SymmetricKey? {
+        do {
+            let data = try Data(contentsOf: keyURL)
+            guard data.count == 32 else { throw VaultCryptoError.invalidKeyLength }
+            return SymmetricKey(data: data)
+        } catch CocoaError.fileReadNoSuchFile {
+            return nil
         }
     }
 
-    private func deleteKey(synchronizable: Bool) throws {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            kSecAttrSynchronizable as String: synchronizable ? kCFBooleanTrue! : kCFBooleanFalse!
-        ]
-        let status = SecItemDelete(query as CFDictionary)
-        if status != errSecSuccess && status != errSecItemNotFound && status != errSecMissingEntitlement {
-            throw VaultCryptoError.keychainFailure(status)
-        }
+    func saveKey(_ key: SymmetricKey) throws {
+        let raw = key.withUnsafeBytes { Data($0) }
+        guard raw.count == 32 else { throw VaultCryptoError.invalidKeyLength }
+        let fm = FileManager.default
+        try fm.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
+        let url = keyURL
+        try raw.write(to: url, options: .atomic)
+        try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    }
+
+    func deleteKey() throws {
+        do {
+            try FileManager.default.removeItem(at: keyURL)
+        } catch CocoaError.fileNoSuchFile {}
     }
 }
 
