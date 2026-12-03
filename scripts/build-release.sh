@@ -25,7 +25,7 @@ done
 app="$stage/image/myPins.app"
 ditto "$dist/myPins.app" "$app"
 lipo -create "$stage/myPins-x86_64" "$stage/myPins-arm64" -output "$app/Contents/MacOS/myPins"
-lipo -verify_arch x86_64 arm64 "$app/Contents/MacOS/myPins"
+lipo "$app/Contents/MacOS/myPins" -verify_arch x86_64 arm64
 codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"
 
