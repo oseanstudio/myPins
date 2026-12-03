@@ -12,6 +12,7 @@ struct PinsRootView: View {
 
     @ObservedObject var store: ClipStore
     @ObservedObject var draft: PinCaptureDraft
+    @EnvironmentObject private var updater: AppUpdater
     let presentation: Presentation
     var onOpenMainWindow: (() -> Void)? = nil
 
@@ -74,6 +75,18 @@ struct PinsRootView: View {
 
             Spacer()
 
+            if let update = updater.available, !showSettings {
+                Button {
+                    showSettings = true
+                } label: {
+                    Label("myPins \(update.version) available", systemImage: "arrow.down.circle.fill")
+                        .labelStyle(.iconOnly)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.tint)
+                .help("myPins \(update.version) available")
+            }
+
             Button {
                 Task { await store.refreshStateFromVault() }
             } label: {
@@ -88,7 +101,7 @@ struct PinsRootView: View {
                 Image(systemName: showSettings ? "xmark.circle.fill" : "gearshape")
             }
             .buttonStyle(.plain)
-            .help("Vault & E2EE settings")
+            .help("myPins Settings")
 
             if let onOpenMainWindow {
                 Button(action: onOpenMainWindow) {

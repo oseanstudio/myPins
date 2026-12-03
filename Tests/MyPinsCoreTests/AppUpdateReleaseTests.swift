@@ -1,0 +1,54 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import Foundation
+import XCTest
+@testable import MyPinsCore
+
+final class AppUpdateReleaseTests: XCTestCase {
+    private let contents = Data("installer contents".utf8)
+
+    func testOnlyNewerStableVersionsAreOffered() throws {
+        let current = try XCTUnwrap(AppVersion("0.9.0"))
+        for tag in ["v0.9.0", "v0.8.9"] {
+            XCTAssertNil(try AppUpdateRelease.parse(metadata(tag: tag), newerThan: current))
+        }
+        XCTAssertNil(try AppUpdateRelease.parse(metadata(tag: "v1.0.0-rc.1", prerelease: true), newerThan: current))
+        XCTAssertNil(try AppUpdateRelease.parse(metadata(tag: "v1.0.0", draft: true), newerThan: current))
+        XCTAssertEqual(try AppUpdateRelease.parse(metadata(tag: "v0.10.0"), newerThan: current)?.version.description, "0.10.0")
+        XCTAssertNil(AppVersion("01.2.3"))
+        XCTAssertNil(AppVersion("1.2.3-rc"))
+    }
+
+    func testReleaseRequiresTheUploadedUniversalInstallerAndDigest() throws {
+        let current = try XCTUnwrap(AppVersion("0.1.0"))
+        XCTAssertThrowsError(try AppUpdateRelease.parse(metadata(name: "some-other.dmg"), newerThan: current))
+        XCTAssertThrowsError(try AppUpdateRelease.parse(metadata(state: "new"), newerThan: current))
+        XCTAssertThrowsError(try AppUpdateRelease.parse(metadata(digest: "sha256:abcd"), newerThan: current))
+    }
+
+    func testDownloadMustMatchSizeAndSHA256() throws {
+        let release = try XCTUnwrap(AppUpdateRelease.parse(metadata(), newerThan: try XCTUnwrap(AppVersion("0.1.0"))))
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        try contents.write(to: file)
+        try release.verifyDownload(at: file)
+
+        try Data(repeating: 0, count: contents.count).write(to: file)
+        XCTAssertThrowsError(try release.verifyDownload(at: file))
+        try Data().write(to: file)
+        XCTAssertThrowsError(try release.verifyDownload(at: file))
+    }
+
+    private func metadata(
+        tag: String = "v0.2.0", draft: Bool = false, prerelease: Bool = false,
+        name: String = AppUpdateRelease.assetName, state: String = "uploaded", digest: String? = nil
+    ) throws -> Data {
+        try JSONSerialization.data(withJSONObject: [
+            "tag_name": tag, "draft": draft, "prerelease": prerelease,
+            "assets": [
+                ["name": name, "state": state, "size": contents.count,
+                 "digest": digest ?? "sha256:\(VaultCrypto.sha256Hex(contents))"],
+            ],
+        ])
+    }
+}

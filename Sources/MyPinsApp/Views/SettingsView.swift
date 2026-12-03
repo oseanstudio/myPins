@@ -26,6 +26,8 @@ struct SettingsView: View {
                         .controlSize(.small)
                 }
 
+                AppServicesSettingsView(store: store)
+
                 GroupBox("Vault Location") {
                     VStack(alignment: .leading, spacing: 8) {
                         if let status = store.vaultStatus {

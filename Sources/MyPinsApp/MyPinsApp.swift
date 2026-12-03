@@ -6,6 +6,21 @@ import MyPinsCore
 import SwiftUI
 
 @main
+enum MyPinsEntryPoint {
+    @MainActor
+    static func main() {
+        let args = CommandLine.arguments.dropFirst()
+        if args.first == AppUpdateInstaller.helperArgument {
+            exit(AppUpdateInstaller.runHelper(Array(args.dropFirst())))
+        }
+        if args.first == "--version" {
+            print(Bundle.main.infoDictionary?["CFBundleShortVersionString"] ?? "development")
+            return
+        }
+        MyPinsApp.main()
+    }
+}
+
 struct MyPinsApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
@@ -26,6 +41,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var captureDraft: PinCaptureDraft?
     private var hotKeyRef: EventHotKeyRef?
     private var eventHandlerRef: EventHandlerRef?
+    private let updater = AppUpdater()
+    private let loginItem = LoginItem()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -42,6 +59,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 presentation: .popover,
                 onOpenMainWindow: { [weak self] in self?.openMainWindow() }
             )
+            .environmentObject(updater)
+            .environmentObject(loginItem)
             .frame(width: Self.popoverSize.width, height: Self.popoverSize.height)
             let hostingController = NSHostingController(rootView: rootView)
 
@@ -62,6 +81,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self.statusItem = item
 
             registerGlobalHotKey()
+            loginItem.registerByDefault()
+            updater.start()
         } catch {
             let alert = NSAlert()
             alert.messageText = "Failed to initialize myPins"
@@ -119,6 +140,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     draft: captureDraft,
                     presentation: .window
                 )
+                .environmentObject(updater)
+                .environmentObject(loginItem)
             )
             window.contentMinSize = NSSize(width: 560, height: 480)
             if !window.setFrameUsingName("myPins Library") {
