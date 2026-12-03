@@ -155,7 +155,7 @@ struct AppUpdateInstaller: Sendable {
               info["CFBundleShortVersionString"] as? String == version.description else {
             throw InstallerError.command("The app bundle does not match the expected myPins version.")
         }
-        try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", "-R", "identifier \"\(bundleIdentifier)\"", app.path],
+        try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", "-R", "=identifier = \"\(bundleIdentifier)\"", app.path],
                 failure: "The myPins code signature could not be verified.")
     }
 
