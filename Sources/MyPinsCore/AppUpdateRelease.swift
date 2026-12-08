@@ -85,7 +85,7 @@ public struct AppUpdateRelease: Sendable {
     }
 
     public static func latest(newerThan current: AppVersion) async throws -> Self? {
-        var request = URLRequest(url: latestAPI, timeoutInterval: 20)
+        var request = URLRequest(url: latestAPI, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue("myPins/\(current)", forHTTPHeaderField: "User-Agent")
         let (data, response) = try await session.data(for: request)
@@ -95,20 +95,33 @@ public struct AppUpdateRelease: Sendable {
         return try parse(data, newerThan: current)
     }
 
-    public func download(to destination: URL) async throws {
+    public func download(to destination: URL, replacingExisting: Bool = false) async throws {
         let (file, response) = try await Self.session.download(from: downloadURL)
         defer { try? FileManager.default.removeItem(at: file) }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status == 200 else { throw AppUpdateError.http(status) }
-        try verifyDownload(at: file)
-        try FileManager.default.moveItem(at: file, to: destination)
+        try saveDownload(at: file, to: destination, replacingExisting: replacingExisting)
     }
 
     public func verifyDownload(at file: URL) throws {
+        _ = try verifiedContents(at: file)
+    }
+
+    func saveDownload(at file: URL, to destination: URL, replacingExisting: Bool) throws {
+        let data = try verifiedContents(at: file)
+        if replacingExisting {
+            try data.write(to: destination, options: .atomic)
+        } else {
+            try FileManager.default.moveItem(at: file, to: destination)
+        }
+    }
+
+    private func verifiedContents(at file: URL) throws -> Data {
         let data = try Data(contentsOf: file, options: .mappedIfSafe)
         guard data.count == size, VaultCrypto.sha256Hex(data) == digest else {
             throw AppUpdateError.invalidDownload
         }
+        return data
     }
 
     private static let session: URLSession = {

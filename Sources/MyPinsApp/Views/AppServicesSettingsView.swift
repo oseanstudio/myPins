@@ -48,21 +48,30 @@ struct AppServicesSettingsView: View {
         Toggle("Automatically check for updates", isOn: $updater.automaticallyChecks)
 
         HStack {
-            if let update = updater.available {
-                Button("Update to \(update.version) & Relaunch") {
-                    Task { await updater.install(whileIdle: store) }
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(updater.isBusy || store.isBusy)
-            } else {
-                Button("Check for Updates…") {
-                    Task { await updater.check() }
-                }
-                .disabled(updater.isBusy || updater.currentVersion == nil)
+            Button("Check for Updates") {
+                Task { await updater.check() }
             }
+            .disabled(updater.isBusy || updater.currentVersion == nil)
             Link("GitHub Releases", destination: AppUpdateRelease.releasesPage)
         }
         .controlSize(.small)
+
+        if let update = updater.available {
+            Text("myPins \(update.version.description) is available.")
+                .font(.caption.weight(.medium))
+            HStack {
+                Button("Download Update…") {
+                    Task { await updater.downloadUpdate() }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(updater.isBusy)
+                Button("Install & Relaunch") {
+                    Task { await updater.install(whileIdle: store) }
+                }
+                .disabled(updater.isBusy || store.isBusy)
+            }
+            .controlSize(.small)
+        }
 
         if let message = updater.message {
             Text(message).font(.caption).foregroundStyle(.secondary)

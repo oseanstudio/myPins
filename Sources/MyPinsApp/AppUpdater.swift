@@ -3,6 +3,7 @@
 import AppKit
 import MyPinsCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 @MainActor
 final class AppUpdater: ObservableObject {
@@ -61,6 +62,29 @@ final class AppUpdater: ObservableObject {
             }
         } catch {
             if showStatus { message = "Could not check for updates. \(error.localizedDescription)" }
+        }
+    }
+
+    func downloadUpdate() async {
+        guard !isBusy, let available else { return }
+        isBusy = true
+        defer { isBusy = false }
+
+        let panel = NSSavePanel()
+        panel.title = "Save myPins Update"
+        panel.prompt = "Download"
+        panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+        panel.allowedContentTypes = [.diskImage]
+        panel.nameFieldStringValue = "myPins-\(available.version).dmg"
+        guard panel.runModal() == .OK, let destination = panel.url else { return }
+
+        let replacingExisting = FileManager.default.fileExists(atPath: destination.path)
+        message = "Downloading and verifying myPins \(available.version)…"
+        do {
+            try await available.download(to: destination, replacingExisting: replacingExisting)
+            message = "Saved \(destination.lastPathComponent) to \(destination.deletingLastPathComponent().lastPathComponent)."
+        } catch {
+            message = "Could not download the update. \(error.localizedDescription)"
         }
     }
 

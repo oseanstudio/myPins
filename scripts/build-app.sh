@@ -4,7 +4,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 APP_NAME="myPins"
-APP_VERSION="${MYPINS_VERSION:-0.4.2}"
+APP_VERSION="${MYPINS_VERSION:-0.4.3}"
 APP_BUILD_NUMBER="${MYPINS_BUILD_NUMBER:-1}"
 DIST_DIR="$ROOT_DIR/dist"
 FINAL_APP="$DIST_DIR/${APP_NAME}.app"

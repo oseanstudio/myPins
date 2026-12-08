@@ -39,6 +39,29 @@ final class AppUpdateReleaseTests: XCTestCase {
         XCTAssertThrowsError(try release.verifyDownload(at: file))
     }
 
+    func testSavingDownloadRequiresAnExplicitReplacementAndValidContents() throws {
+        let release = try XCTUnwrap(AppUpdateRelease.parse(metadata(), newerThan: try XCTUnwrap(AppVersion("0.1.0"))))
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let download = directory.appendingPathComponent("download.tmp")
+        let destination = directory.appendingPathComponent("myPins.dmg")
+        let existing = Data("existing installer".utf8)
+        try existing.write(to: destination)
+        try contents.write(to: download)
+        XCTAssertThrowsError(try release.saveDownload(at: download, to: destination, replacingExisting: false))
+        XCTAssertEqual(try Data(contentsOf: destination), existing)
+
+        try Data(repeating: 0, count: contents.count).write(to: download)
+        XCTAssertThrowsError(try release.saveDownload(at: download, to: destination, replacingExisting: true))
+        XCTAssertEqual(try Data(contentsOf: destination), existing)
+
+        try contents.write(to: download)
+        try release.saveDownload(at: download, to: destination, replacingExisting: true)
+        XCTAssertEqual(try Data(contentsOf: destination), contents)
+    }
+
     private func metadata(
         tag: String = "v0.2.0", draft: Bool = false, prerelease: Bool = false,
         name: String = AppUpdateRelease.assetName, state: String = "uploaded", digest: String? = nil
