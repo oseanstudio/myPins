@@ -31,14 +31,15 @@ struct SettingsView: View {
 
                 GroupBox("BasicClips on iPhone") {
                     VStack(alignment: .leading, spacing: 8) {
-                        Toggle("Also save new links in BasicClips", isOn: $basicClips.automaticallySends)
-                        Text("Install BasicClips on this Mac and set up the “\(BasicClipsShortcut.name)” shortcut. myPins sends the original web URL, and BasicClips syncs its copy to your iPhone.")
+                        LabeledContent("Save destination", value: "BasicClips when available")
+                            .font(.caption)
+                        Text("myPins automatically sends saved links and compatible images. Captures that need the local archive stay available in myPins.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         Link("BasicClips setup", destination: URL(string: "https://github.com/oseanstudio/myPins/blob/main/docs/setup.md#basicclips-on-iphone")!)
                             .font(.caption)
                         if let status = basicClips.status {
-                            Text(status.message)
+                            Text(status)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }

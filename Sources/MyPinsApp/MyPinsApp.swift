@@ -85,6 +85,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             registerGlobalHotKey()
             loginItem.registerByDefault()
             updater.start()
+            basicClips.start(using: store)
         } catch {
             let alert = NSAlert()
             alert.messageText = "Failed to initialize myPins"

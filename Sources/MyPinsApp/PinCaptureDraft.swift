@@ -31,6 +31,7 @@ final class PinCaptureDraft: ObservableObject {
     @Published var notes = ""
     @Published private(set) var pastedImageData: Data?
     @Published private(set) var pasteFeedback: String?
+    @Published private(set) var isSaving = false
     @Published var attachPastedImage = false
     @Published var showOptions = false
 
@@ -44,11 +45,11 @@ final class PinCaptureDraft: ObservableObject {
     }
 
     var canSave: Bool {
-        !store.isBusy && (!url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || pastedImageData != nil)
+        !isSaving && !store.isBusy && (!url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || pastedImageData != nil)
     }
 
     func paste(_ items: [PastedPinContent]) {
-        guard !store.isBusy else { return }
+        guard !isSaving, !store.isBusy else { return }
         pasteFeedback = nil
         for item in items {
             switch item {
@@ -94,24 +95,40 @@ final class PinCaptureDraft: ObservableObject {
     func save() {
         guard canSave else { return }
         let rawURL = url.trimmingCharacters(in: .whitespacesAndNewlines)
-        let effectiveURL = rawURL.isEmpty ? "https://clipboard.local/image" : rawURL
-        let manualHandle = handle.isEmpty ? nil : handle
+        let effectiveURL = rawURL.isEmpty ? Clip.clipboardImageURL : rawURL
+        let manualHandle = Clip.normalizeHandle(handle)
         let parsedTags = tags.split(separator: ",")
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
         let capturedNotes = notes
         let image = (attachPastedImage || rawURL.isEmpty) ? pastedImageData : nil
+        let originalLink = PostExtractor.normalizeInputURL(rawURL).flatMap { BasicClipsShortcut.webURL($0) }
+        let needsLocalMetadata = manualHandle != nil || !parsedTags.isEmpty || !capturedNotes.isEmpty
+        isSaving = true
 
         Task {
-            if let pin = await store.savePost(
+            defer { isSaving = false }
+            var shortcutIssue: String?
+            if !needsLocalMetadata, rawURL.isEmpty || originalLink != nil {
+                do {
+                    if try await basicClips.saveCapture(link: originalLink, image: image) {
+                        clear()
+                        pasteFeedback = "Saved in BasicClips."
+                        return
+                    }
+                } catch {
+                    shortcutIssue = error.localizedDescription
+                }
+            }
+            if await store.savePost(
                 rawURL: effectiveURL,
                 manualHandle: manualHandle,
                 tags: parsedTags,
                 notes: capturedNotes,
                 attachedImageData: image
-            ) {
+            ) != nil {
                 clear()
-                basicClips.sendNewPin(pin)
+                if let shortcutIssue { pasteFeedback = "Saved in myPins. \(shortcutIssue)" }
             }
         }
     }

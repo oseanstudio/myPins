@@ -13,7 +13,6 @@ struct PinsRootView: View {
     @ObservedObject var store: ClipStore
     @ObservedObject var draft: PinCaptureDraft
     @EnvironmentObject private var updater: AppUpdater
-    @EnvironmentObject private var basicClips: BasicClipsHandoff
     let presentation: Presentation
     var onOpenMainWindow: (() -> Void)? = nil
 
@@ -156,7 +155,7 @@ struct PinsRootView: View {
                 Button {
                     draft.save()
                 } label: {
-                    if store.isBusy {
+                    if draft.isSaving || store.isBusy {
                         ProgressView()
                             .controlSize(.small)
                             .frame(width: 56)
@@ -212,7 +211,7 @@ struct PinsRootView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Image Ready")
                             .font(.caption.weight(.semibold))
-                        Text("Click Save to encrypt & pin this image.")
+                        Text("Click Save Image to capture it.")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
@@ -268,6 +267,10 @@ struct PinsRootView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+            } else if draft.isSaving {
+                Text("Saving pin…")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
             if let error = store.lastError {
@@ -276,14 +279,9 @@ struct PinsRootView: View {
                     .foregroundStyle(.red)
                     .lineLimit(2)
             }
-            if case .failed(let message)? = basicClips.status {
-                Text(message)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
         }
         .padding(10)
-        .disabled(store.isBusy)
+        .disabled(store.isBusy || draft.isSaving)
     }
 
     private var searchAndFilterSection: some View {

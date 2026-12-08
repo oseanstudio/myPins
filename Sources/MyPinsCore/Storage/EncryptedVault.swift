@@ -336,6 +336,10 @@ public actor EncryptedVault {
     /// Scans the encrypted vault directory (including triggering iCloud Drive downloads for `.icloud` stubs)
     /// and decrypts every clip into memory.
     public func loadAllClips() throws -> [Clip] {
+        try scanClips().clips
+    }
+
+    func scanClips() throws -> (clips: [Clip], downloadsPending: Bool) {
         guard let masterKey else { throw EncryptedVaultError.vaultLocked }
         let contents = try fileManager.contentsOfDirectory(
             at: clipsDirectory,
@@ -344,9 +348,11 @@ public actor EncryptedVault {
         )
 
         var clips: [Clip] = []
+        var downloadsPending = false
         for url in contents {
             let name = url.lastPathComponent
             if name.hasPrefix("."), name.hasSuffix(".clip.enc.icloud") {
+                downloadsPending = true
                 let cloudURL = clipsDirectory.appendingPathComponent(String(name.dropFirst().dropLast(".icloud".count)))
                 try? triggerUbiquitousDownloadIfNeeded(at: cloudURL)
                 continue
@@ -357,7 +363,7 @@ public actor EncryptedVault {
             let clip = try decoder.decode(Clip.self, from: plaintext)
             clips.append(clip)
         }
-        return clips.sorted { $0.savedAt > $1.savedAt }
+        return (clips.sorted { $0.savedAt > $1.savedAt }, downloadsPending)
     }
 
     public func status(clipCount: Int, lastSyncedAt: Date?) -> VaultStatus {

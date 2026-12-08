@@ -20,16 +20,23 @@ Unlock an existing vault with its myPins Sync Passphrase or Recovery Key. **Rest
 
 Install [BasicClips](https://apps.apple.com/us/app/basicclips/id6781124119) on your Mac and iPhone and enable iCloud sync in BasicClips using the same Apple Account. BasicClips requires macOS 26 and iOS 26 or later. Its CloudKit library and the myPins encrypted vault are separate.
 
-To copy an existing pin, open its details in myPins and choose **Share Link → BasicClips**. To copy an archived image, use **Share Image → BasicClips**.
+myPins uses BasicClips automatically when the appropriate import route is available. It checks for new captures and earlier pins in the open, unlocked myPins vault. It remembers completed transfers on this Mac. Links copied before myPins tracked transfers may trigger BasicClips’ duplicate warning.
 
-To also copy new link pins automatically:
+### Web links
 
 1. Open the Shortcuts app on your Mac and create a shortcut named **myPins to BasicClips**.
 2. Add **Get Text from Input**, using **Shortcut Input**. Then add **Get URLs from Input**, using the text from the first action.
 3. Add the BasicClips **Save Clip** action and set its URL to the URL from the preceding action. Run the action only when that URL has a value.
-4. In myPins, open **Settings → BasicClips on iPhone** and enable **Also save new links in BasicClips**. Save a link and approve any Shortcuts permission prompt, then check BasicClips on your Mac and iPhone.
 
-Automatic copies contain the original web URL. Share images separately when you want those in BasicClips too. BasicClips manages its copies and their sync.
+myPins detects the shortcut and starts sending links automatically. Ordinary new link captures go straight to BasicClips after the shortcut succeeds. The encrypted myPins vault acts as a fallback when the shortcut is unavailable or the pin contains myPins-specific notes, tags or a handle override.
+
+### Images
+
+When macOS lists BasicClips as an app that can open a saved image, myPins hands the original image file to it using the same mechanism as a drop onto its Dock icon. The encrypted archive keeps a copy because macOS reports the file handoff and BasicClips handles saving and sync.
+
+If your version of BasicClips exposes a file or image save action in Shortcuts, you can create **myPins Image to BasicClips**. Connect **Shortcut Input** to that action as a file. After a successful save, add **Stop and Output** with the text `mypins-image-saved`. myPins detects this shortcut automatically and uses the confirmation to save new pasted images straight to BasicClips. Images from older pins are sent as individual files.
+
+Check **Settings → BasicClips on iPhone** for delivery status. Use **Share Image → BasicClips** for any image that still needs a compatible importer. If a transfer was interrupted, check BasicClips before sharing it again.
 
 ## Build from source
 

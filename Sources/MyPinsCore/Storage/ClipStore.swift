@@ -2,6 +2,7 @@
 
 import AppKit
 import Foundation
+import UniformTypeIdentifiers
 
 public struct AppPreferences: Codable, Sendable {
     public var customVaultPath: String?
@@ -219,6 +220,14 @@ public final class ClipStore: ObservableObject {
         }
     }
 
+    /// The complete unlocked vault, independent of the active search and filter.
+    public func basicClipsArchive() async throws -> (vault: EncryptedVault, clips: [Clip], downloadsPending: Bool)? {
+        guard let vault, await vault.isUnlocked, self.vault === vault else { return nil }
+        let snapshot = try await vault.scanClips()
+        guard self.vault === vault else { return nil }
+        return (vault, snapshot.clips, snapshot.downloadsPending)
+    }
+
     public func loadPreview(for rawURL: String) {
         clearPreview()
         let trimmed = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -287,7 +296,14 @@ public final class ClipStore: ObservableObject {
             let draft: ExtractedPostDraft
             var archivedMedia: [ArchivedMedia] = []
 
-            if let preview = activePreview,
+            if rawURL == Clip.clipboardImageURL, attachedImageData?.isEmpty == false {
+                draft = ExtractedPostDraft(
+                    url: Clip.clipboardImageURL, title: "Pasted Image", postText: "",
+                    rawExtractedText: "", uploaderHandle: nil, uploaderDisplayName: nil,
+                    platform: "clipboard", publishedAt: nil, mediaCandidates: [], archiveStatus: .complete
+                )
+                statusMessage = "Encrypting pasted image…"
+            } else if let preview = activePreview,
                let normalizedInput,
                normalizedInput == activePreviewInputURL || normalizedInput.absoluteString == preview.draft.url {
                 draft = preview.draft
@@ -461,7 +477,7 @@ public final class ClipStore: ObservableObject {
         case "image/gif": return "gif"
         case "image/jpeg": return "jpg"
         case "image/webp": return "webp"
-        default: return "png"
+        default: return UTType(mimeType: mimeType)?.preferredFilenameExtension ?? "png"
         }
     }
 
