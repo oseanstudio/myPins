@@ -6,39 +6,36 @@ import MyPinsCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-struct PinCaptureImage: Sendable {
-    let data: Data
-    let mimeType: String
-
-    static func load(from file: URL) throws -> Self {
-        let scoped = file.startAccessingSecurityScopedResource()
-        defer { if scoped { file.stopAccessingSecurityScopedResource() } }
-        let resource = try file.resourceValues(forKeys: [.isRegularFileKey, .contentTypeKey])
-        guard resource.isRegularFile == true, let type = resource.contentType,
-              type.conforms(to: .image), let mimeType = type.preferredMIMEType else {
-            throw CocoaError(.fileReadUnknown)
-        }
-        return Self(data: try Data(contentsOf: file), mimeType: mimeType)
-    }
-}
-
 enum PastedPinContent: Transferable {
     case link(String)
     case image(Data)
-    case imageFile(PinCaptureImage)
+    case file(PinAttachment)
 
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(importedContentType: .image) { file in
-            Self.imageFile(try PinCaptureImage.load(from: file.file))
+            try Self.loadFile(file.file)
         }
         DataRepresentation(importedContentType: .image) { data in
             Self.image(data)
         }
         ProxyRepresentation(importing: { (url: URL) in
-            if url.isFileURL { return Self.imageFile(try PinCaptureImage.load(from: url)) }
+            if url.isFileURL { return try Self.loadFile(url) }
             return Self.link(url.absoluteString)
         })
         ProxyRepresentation(importing: { (text: String) in Self.link(text) })
+        FileRepresentation(importedContentType: .data) { file in
+            try Self.loadFile(file.file)
+        }
+    }
+
+    static func loadFile(_ url: URL) throws -> Self {
+        let attachment = try PinAttachment.load(from: url)
+        if url.pathExtension.lowercased() == "webloc",
+           let location = try? PropertyListSerialization.propertyList(from: attachment.data, options: [], format: nil),
+           let link = (location as? [String: String])?["URL"] {
+            return .link(link)
+        }
+        return .file(attachment)
     }
 }
 
@@ -52,10 +49,10 @@ final class PinCaptureDraft: ObservableObject {
     @Published var handle = ""
     @Published var tags = ""
     @Published var notes = ""
-    @Published private(set) var capturedImage: PinCaptureImage?
+    @Published private(set) var capturedAttachment: PinAttachment?
     @Published private(set) var pasteFeedback: String?
     @Published private(set) var isSaving = false
-    @Published var attachPastedImage = false
+    @Published var attachFile = false
     @Published var showOptions = false
 
     private let store: ClipStore
@@ -67,10 +64,13 @@ final class PinCaptureDraft: ObservableObject {
         self.basicClips = basicClips
     }
 
-    var pastedImageData: Data? { capturedImage?.data }
+    var pastedImageData: Data? {
+        guard capturedAttachment?.kind == .image else { return nil }
+        return capturedAttachment?.data
+    }
 
     var canSave: Bool {
-        !isSaving && !store.isBusy && (!url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || capturedImage != nil)
+        !isSaving && !store.isBusy && (!url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || capturedAttachment != nil)
     }
 
     @discardableResult
@@ -91,28 +91,23 @@ final class PinCaptureDraft: ObservableObject {
             case .image(let data):
                 guard let image = NSBitmapImageRep(data: data),
                       let png = image.representation(using: .png, properties: [:]) else { continue }
-                capturedImage = PinCaptureImage(data: png, mimeType: "image/png")
-                attachPastedImage = true
+                capturedAttachment = PinAttachment(data: png, mimeType: "image/png")
+                attachFile = true
                 return true
-            case .imageFile(let image):
-                guard !image.data.isEmpty, NSImage(data: image.data) != nil else { continue }
-                capturedImage = image
-                attachPastedImage = true
+            case .file(let attachment):
+                capturedAttachment = attachment
+                attachFile = true
                 return true
             }
         }
-        pasteFeedback = "Choose a web link or image."
+        pasteFeedback = "Choose a web link or file."
         return false
     }
 
     func drop(_ items: [PastedPinContent]) -> Bool {
-        guard !isSaving, !store.isBusy else { return false }
-        guard !canSave, handle.isEmpty, tags.isEmpty, notes.isEmpty else {
-            pasteFeedback = "Save or clear the current pin before dropping another."
-            return false
-        }
+        guard canReceiveDrop() else { return false }
         guard items.count == 1 else {
-            pasteFeedback = "Drop one link or image at a time."
+            pasteFeedback = "Drop one link or file at a time."
             return false
         }
         guard paste(items) else { return false }
@@ -120,9 +115,41 @@ final class PinCaptureDraft: ObservableObject {
         return true
     }
 
-    func removePastedImage() {
-        capturedImage = nil
-        attachPastedImage = false
+    func drop(file: URL) -> Bool {
+        guard canReceiveDrop() else { return false }
+        let vaultURL = store.vaultStatus?.vaultURL
+        isSaving = true
+        Task {
+            let result = await Task.detached(priority: .userInitiated) {
+                Result { try PastedPinContent.loadFile(file) }
+            }.value
+            isSaving = false
+            guard store.vaultStatus?.vaultURL == vaultURL, store.isUnlocked else {
+                pasteFeedback = "Drop the file again after opening the vault you want to use."
+                return
+            }
+            switch result {
+            case .success(let item):
+                _ = drop([item])
+            case .failure(let error):
+                pasteFeedback = error.localizedDescription
+            }
+        }
+        return true
+    }
+
+    private func canReceiveDrop() -> Bool {
+        guard store.isUnlocked, !isSaving, !store.isBusy else { return false }
+        guard !canSave, handle.isEmpty, tags.isEmpty, notes.isEmpty else {
+            pasteFeedback = "Save or clear the current pin before dropping another."
+            return false
+        }
+        return true
+    }
+
+    func removeAttachment() {
+        capturedAttachment = nil
+        attachFile = false
     }
 
     func clear() {
@@ -135,20 +162,21 @@ final class PinCaptureDraft: ObservableObject {
         handle = ""
         tags = ""
         notes = ""
-        removePastedImage()
+        removeAttachment()
         pasteFeedback = nil
     }
 
     func save() {
         guard canSave else { return }
         let rawURL = url.trimmingCharacters(in: .whitespacesAndNewlines)
-        let effectiveURL = rawURL.isEmpty ? Clip.clipboardImageURL : rawURL
+        let attachment = (attachFile || rawURL.isEmpty) ? capturedAttachment : nil
+        let localURL = attachment?.kind == .image ? Clip.clipboardImageURL : Clip.clipboardFileURL
+        let effectiveURL = rawURL.isEmpty ? localURL : rawURL
         let manualHandle = Clip.normalizeHandle(handle)
         let parsedTags = tags.split(separator: ",")
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
         let capturedNotes = notes
-        let image = (attachPastedImage || rawURL.isEmpty) ? capturedImage : nil
         let originalLink = PostExtractor.normalizeInputURL(rawURL).flatMap { BasicClipsShortcut.webURL($0) }
         let needsLocalMetadata = manualHandle != nil || !parsedTags.isEmpty || !capturedNotes.isEmpty
         isSaving = true
@@ -158,7 +186,7 @@ final class PinCaptureDraft: ObservableObject {
             var deliveryIssue: String?
             if !needsLocalMetadata, rawURL.isEmpty || originalLink != nil {
                 do {
-                    if try await basicClips.saveCapture(link: originalLink, image: image) {
+                    if try await basicClips.saveCapture(link: originalLink, attachment: attachment) {
                         clear()
                         pasteFeedback = "Saved in BasicClips."
                         return
@@ -172,11 +200,10 @@ final class PinCaptureDraft: ObservableObject {
                 manualHandle: manualHandle,
                 tags: parsedTags,
                 notes: capturedNotes,
-                attachedImageData: image?.data,
-                attachedImageMime: image?.mimeType ?? "image/png"
+                attachedFile: attachment
             ) != nil {
                 clear()
-                if let deliveryIssue { pasteFeedback = "Saved in myPins. \(deliveryIssue)" }
+                pasteFeedback = deliveryIssue.map { "Saved in myPins. \($0)" } ?? "Saved in myPins."
             }
         }
     }

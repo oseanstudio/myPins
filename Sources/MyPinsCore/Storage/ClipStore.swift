@@ -272,7 +272,8 @@ public final class ClipStore: ObservableObject {
         tags: [String] = [],
         notes: String = "",
         attachedImageData: Data? = nil,
-        attachedImageMime: String = "image/png"
+        attachedImageMime: String = "image/png",
+        attachedFile: PinAttachment? = nil
     ) async -> Clip? {
         guard !isBusy, let vault else { return nil }
         isBusy = true
@@ -284,25 +285,27 @@ public final class ClipStore: ObservableObject {
         }
 
         do {
+            let attachment = attachedFile ?? attachedImageData.flatMap { bytes in
+                bytes.isEmpty ? nil : PinAttachment(data: bytes, mimeType: attachedImageMime)
+            }
             let options = ExtractionOptions(
                 maxImagesPerPost: preferences.maxImagesPerPost,
                 enablePlatformAPIFallbacks: preferences.enablePlatformAPIFallbacks
             )
 
             let normalizedInput = PostExtractor.normalizeInputURL(rawURL)
-            if normalizedInput != nil, normalizedInput == activePreviewInputURL, isPreviewLoading {
-                await previewTask?.value
-            }
+            if isPreviewLoading { clearPreview() }
             let draft: ExtractedPostDraft
             var archivedMedia: [ArchivedMedia] = []
 
-            if rawURL == Clip.clipboardImageURL, attachedImageData?.isEmpty == false {
+            if let attachment, rawURL == Clip.clipboardImageURL || rawURL == Clip.clipboardFileURL {
                 draft = ExtractedPostDraft(
-                    url: Clip.clipboardImageURL, title: "Pasted Image", postText: "",
+                    url: rawURL, title: attachment.filename ?? "Pasted Image", postText: "",
                     rawExtractedText: "", uploaderHandle: nil, uploaderDisplayName: nil,
-                    platform: "clipboard", publishedAt: nil, mediaCandidates: [], archiveStatus: .complete
+                    platform: rawURL == Clip.clipboardFileURL ? "file" : "clipboard",
+                    publishedAt: nil, mediaCandidates: [], archiveStatus: .complete
                 )
-                statusMessage = "Encrypting pasted image…"
+                statusMessage = "Encrypting attachment…"
             } else if let preview = activePreview,
                let normalizedInput,
                normalizedInput == activePreviewInputURL || normalizedInput.absoluteString == preview.draft.url {
@@ -329,13 +332,14 @@ public final class ClipStore: ObservableObject {
                 )
             }
 
-            if let attachedImageData, !attachedImageData.isEmpty {
+            if let attachment {
                 let pasted = try await vault.storeMedia(
-                    data: attachedImageData,
-                    originalURL: Clip.pastedImageSource,
-                    mimeType: attachedImageMime,
-                    kind: .image,
-                    altText: "Attached image"
+                    data: attachment.data,
+                    originalURL: attachment.kind == .image ? Clip.pastedImageSource : Clip.attachmentFileSource,
+                    mimeType: attachment.mimeType,
+                    kind: attachment.kind,
+                    altText: attachment.kind == .image ? "Attached image" : nil,
+                    originalFilename: attachment.filename
                 )
                 archivedMedia.insert(pasted, at: 0)
             }
@@ -439,19 +443,27 @@ public final class ClipStore: ObservableObject {
 
     public func decryptedMediaTempURL(for media: ArchivedMedia) async -> URL? {
         guard let data = try? await loadDecryptedMediaBytes(for: media) else { return nil }
-        return tempMediaURL(for: data, mimeType: media.mimeType, cacheKey: media.sha256)
+        return tempMediaURL(for: data, mimeType: media.mimeType, cacheKey: media.sha256, filename: media.filename)
     }
 
-    public func tempMediaURL(for data: Data, mimeType: String, cacheKey: String) -> URL? {
+    public func tempMediaURL(for data: Data, mimeType: String, cacheKey: String, filename: String? = nil) -> URL? {
         guard !cacheKey.isEmpty, cacheKey.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }) else {
             return nil
         }
-        let ext = Self.fileExtension(for: mimeType)
-        let target = tempMediaDirectory.appendingPathComponent("\(cacheKey).\(ext)")
+        let directory: URL
+        let target: URL
+        if let filename, !filename.isEmpty, filename != ".", filename != "..",
+           !filename.contains("/"), !filename.contains("\\") {
+            directory = tempMediaDirectory.appendingPathComponent(cacheKey, isDirectory: true)
+            target = directory.appendingPathComponent(filename)
+        } else {
+            directory = tempMediaDirectory
+            target = directory.appendingPathComponent("\(cacheKey).\(Self.fileExtension(for: mimeType))")
+        }
         do {
-            if !FileManager.default.fileExists(atPath: tempMediaDirectory.path) {
+            if !FileManager.default.fileExists(atPath: directory.path) {
                 try FileManager.default.createDirectory(
-                    at: tempMediaDirectory, withIntermediateDirectories: true,
+                    at: directory, withIntermediateDirectories: true,
                     attributes: [.posixPermissions: 0o700]
                 )
             }

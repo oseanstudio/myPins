@@ -24,28 +24,29 @@ final class BasicClipsHandoff: ObservableObject {
 
     private enum Item {
         case link(URL)
-        case image(ArchivedMedia)
+        case attachment(ArchivedMedia)
 
         var id: BasicClipsDeliveryID {
             switch self {
             case .link(let url): .link(url)
-            case .image(let media): .image(media.sha256)
+            case .attachment(let media): media.kind == .image ? .image(media.sha256) : .file(media.sha256)
             }
         }
 
         static func items(in pin: Clip) -> [Self] {
             let link: [Self] = BasicClipsShortcut.webURL(for: pin).map { [.link($0)] } ?? []
-            return link + BasicClipsShortcut.imagesToSend(for: pin).map { .image($0) }
+            let files = pin.media.filter { $0.originalURL == Clip.attachmentFileSource }
+            return link + (BasicClipsShortcut.imagesToSend(for: pin) + files).map { .attachment($0) }
         }
     }
 
     private enum HandoffError: LocalizedError {
-        case unsupportedImage
+        case unsupportedFile
         case filePreparationFailed
 
         var errorDescription: String? {
             switch self {
-            case .unsupportedImage: "Some images are waiting for a compatible BasicClips file importer."
+            case .unsupportedFile: "Some files are waiting for a compatible BasicClips importer."
             case .filePreparationFailed: "myPins couldn’t prepare a file for BasicClips."
             }
         }
@@ -108,15 +109,16 @@ final class BasicClipsHandoff: ObservableObject {
 
     /// Native drops are sent from the vault so a copy survives an unconfirmed save.
     /// Existing shortcuts can still save directly when native import is unavailable.
-    func saveCapture(link: URL?, image: PinCaptureImage?) async throws -> Bool {
-        guard link != nil || image != nil, let routes = currentRoutes() else { return false }
+    func saveCapture(link: URL?, attachment: PinAttachment?) async throws -> Bool {
+        guard link != nil || attachment != nil, let routes = currentRoutes() else { return false }
         if let link, routes.acceptsLink(link) { return false }
-        let imageType = image.flatMap { UTType(mimeType: $0.mimeType) }
+        if let attachment, attachment.kind != .image { return false }
+        let imageType = attachment.flatMap { UTType(mimeType: $0.mimeType) }
         if let imageType, BasicClipsDrop.canOpen(imageType, with: routes.app) { return false }
         let filenameExtension = imageType?.preferredFilenameExtension
         let shortcuts = await currentShortcuts()
         guard link == nil || shortcuts.contains(BasicClipsShortcut.name),
-              image == nil || (filenameExtension != nil && shortcuts.contains(BasicClipsShortcut.imageName))
+              attachment == nil || (filenameExtension != nil && shortcuts.contains(BasicClipsShortcut.imageName))
         else { return false }
 
         if let link {
@@ -126,7 +128,7 @@ final class BasicClipsHandoff: ObservableObject {
             }
             guard receipt == .saved else { return false }
         }
-        if let image, let filenameExtension {
+        if let image = attachment, let filenameExtension {
             let id = BasicClipsDeliveryID.image(VaultCrypto.sha256Hex(image.data))
             let receipt = try await transfer(id) {
                 try await BasicClipsShortcut.sendImage(image.data, filenameExtension: filenameExtension)
@@ -203,19 +205,21 @@ final class BasicClipsHandoff: ObservableObject {
                                     shouldRetry = true
                                 }
                             }
-                        case .image(let media):
-                            let type = UTType(mimeType: media.mimeType)
+                        case .attachment(let media):
+                            let type = media.filename.flatMap { UTType(filenameExtension: ($0 as NSString).pathExtension) }
+                                ?? UTType(mimeType: media.mimeType)
                             if let type, BasicClipsDrop.canOpen(type, with: routes.app) {
-                                status = "Sending archived images to BasicClips…"
+                                status = "Sending archived files to BasicClips…"
                                 let receipt = try await transfer(item.id) {
                                     let bytes = try await archive.vault.loadMediaData(for: media)
                                     guard let file = store.tempMediaURL(
-                                        for: bytes, mimeType: media.mimeType, cacheKey: media.sha256
+                                        for: bytes, mimeType: media.mimeType, cacheKey: media.sha256, filename: media.filename
                                     ) else { throw HandoffError.filePreparationFailed }
                                     return try await BasicClipsDrop.send(file, to: routes.app)
                                 }
                                 Self.note(receipt, in: &messages)
-                            } else if !imageShortcutFailed, let filenameExtension = type?.preferredFilenameExtension,
+                            } else if media.kind == .image, !imageShortcutFailed,
+                                      let filenameExtension = type?.preferredFilenameExtension,
                                       await currentShortcuts().contains(BasicClipsShortcut.imageName) {
                                 status = "Sending archived images to BasicClips…"
                                 _ = try await transfer(item.id) {
@@ -224,7 +228,7 @@ final class BasicClipsHandoff: ObservableObject {
                                     return .saved
                                 }
                             } else {
-                                Self.note(HandoffError.unsupportedImage.localizedDescription, in: &messages)
+                                Self.note(HandoffError.unsupportedFile.localizedDescription, in: &messages)
                                 shouldRetry = true
                             }
                         }
@@ -235,7 +239,7 @@ final class BasicClipsHandoff: ObservableObject {
                         if error is BasicClipsShortcut.ShortcutError {
                             switch item {
                             case .link: linkFailed = true
-                            case .image: imageShortcutFailed = true
+                            case .attachment: imageShortcutFailed = true
                             }
                         }
                     }

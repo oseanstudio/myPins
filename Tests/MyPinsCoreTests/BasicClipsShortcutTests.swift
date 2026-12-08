@@ -130,6 +130,37 @@ final class BasicClipsShortcutTests: XCTestCase {
     }
 
     @MainActor
+    func testDroppedFileKeepsItsNameAndContentsForHandoff() async throws {
+        let files = FileManager.default
+        let directory = files.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try files.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? files.removeItem(at: directory) }
+        let store = try ClipStore(appSupportDirectory: directory, keyStore: MemoryKeyStore(), httpClient: MockHTTPClient())
+        defer { store.cleanupTempMediaFiles() }
+        await store.refreshStateFromVault()
+
+        let file = directory.appendingPathComponent("Reference Notes.pdf")
+        let bytes = Data("%PDF-1.7\nmyPins attachment fixture\n".utf8)
+        try bytes.write(to: file)
+        let attachment = try PinAttachment.load(from: file)
+        let saved = await store.savePost(rawURL: Clip.clipboardFileURL, attachedFile: attachment)
+        let clip = try XCTUnwrap(saved)
+        XCTAssertEqual(clip.displayTitle, file.lastPathComponent)
+        XCTAssertNil(BasicClipsShortcut.webURL(for: clip))
+
+        let archive = try await store.basicClipsArchive()
+        let media = try XCTUnwrap(archive?.clips.first?.media.first)
+        XCTAssertEqual(media.kind, .document)
+        XCTAssertEqual(media.mimeType, "application/pdf")
+        XCTAssertEqual(media.originalURL, Clip.attachmentFileSource)
+        XCTAssertEqual(media.filename, file.lastPathComponent)
+        let exportedFile = await store.decryptedMediaTempURL(for: media)
+        let deliveredFile = try XCTUnwrap(exportedFile)
+        XCTAssertEqual(deliveredFile.lastPathComponent, file.lastPathComponent)
+        XCTAssertEqual(try Data(contentsOf: deliveredFile), bytes)
+    }
+
+    @MainActor
     func testBackfillSeesArchivedImagesOutsideTheDisplayedSearch() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: directory) }

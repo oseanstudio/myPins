@@ -147,7 +147,7 @@ struct PinsRootView: View {
     private var quickCaptureSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                TextField("Paste or drop a link or image…", text: $draft.url)
+                TextField("Paste or drop a link or file…", text: $draft.url)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit { draft.save() }
 
@@ -166,7 +166,7 @@ struct PinsRootView: View {
                     draft.paste(items)
                 }
                 .labelStyle(.iconOnly)
-                .help("Paste a link or image")
+                .help("Paste a link or file")
 
                 Button {
                     draft.save()
@@ -211,46 +211,40 @@ struct PinsRootView: View {
                     store: store,
                     preview: preview,
                     isCompact: isCompact,
-                    clipboardImageData: draft.attachPastedImage ? draft.pastedImageData : nil,
-                    onSave: { draft.save() },
+                    clipboardImageData: draft.attachFile ? draft.pastedImageData : nil,
                     onDismiss: { draft.clear() }
                 )
-            } else if let data = draft.pastedImageData, draft.url.isEmpty {
+            } else if let attachment = draft.capturedAttachment, draft.url.isEmpty {
                 HStack(spacing: 8) {
-                    if let img = NSImage(data: data) {
+                    if attachment.kind == .image, let img = NSImage(data: attachment.data) {
                         Image(nsImage: img)
                             .resizable()
                             .scaledToFill()
                             .frame(width: 56, height: 44)
                             .clipShape(RoundedRectangle(cornerRadius: 6))
-                    }
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Image Ready")
-                            .font(.caption.weight(.semibold))
-                        Text("Click Save Image to capture it.")
-                            .font(.caption2)
+                    } else {
+                        Image(systemName: "doc")
                             .foregroundStyle(.secondary)
+                            .frame(width: 56, height: 44)
                     }
+                    Text(attachment.filename ?? "Pasted Image")
+                        .font(.caption.weight(.semibold))
+                        .lineLimit(1)
                     Spacer()
-                    Button("Remove") { draft.removePastedImage() }
+                    Button("Remove") { draft.removeAttachment() }
                         .controlSize(.small)
-                    Button("Save Image") {
-                        draft.save()
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
                 }
                 .padding(8)
                 .background(Color.accentColor.opacity(0.08))
                 .clipShape(RoundedRectangle(cornerRadius: 8))
             }
 
-            if draft.pastedImageData != nil && !draft.url.isEmpty {
+            if draft.capturedAttachment != nil && !draft.url.isEmpty {
                 HStack {
-                    Toggle("Attach image", isOn: $draft.attachPastedImage)
+                    Toggle("Attach file", isOn: $draft.attachFile)
                         .toggleStyle(.checkbox)
                     Spacer()
-                    Button("Remove Image") { draft.removePastedImage() }
+                    Button("Remove File") { draft.removeAttachment() }
                         .controlSize(.small)
                 }
                 .font(.caption)
@@ -396,7 +390,7 @@ struct PinsRootView: View {
                     Text(store.searchQuery.isEmpty ? "No pins saved yet" : "No matching pins")
                         .font(.subheadline.weight(.medium))
                     if store.searchQuery.isEmpty {
-                        Text("Drop or paste a link or image.")
+                        Text("Drop or paste a link or file.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
@@ -456,7 +450,6 @@ private struct LiveSavePreviewCard: View {
     let preview: LivePostPreview
     let isCompact: Bool
     let clipboardImageData: Data?
-    let onSave: () -> Void
     let onDismiss: () -> Void
 
     var body: some View {
@@ -526,9 +519,6 @@ private struct LiveSavePreviewCard: View {
                     .font(.caption2)
                     .buttonStyle(.plain)
                     .foregroundStyle(.secondary)
-                Button("Save Pin", action: onSave)
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
             }
 
             let summary = preview.draft.title.isEmpty ? preview.draft.postText : preview.draft.title

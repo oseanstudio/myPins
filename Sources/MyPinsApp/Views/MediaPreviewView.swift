@@ -78,7 +78,7 @@ struct RawMediaPreviewView: View {
                         .scaledToFit()
                 }
             } else {
-                Image(systemName: "photo")
+                Image(systemName: kind == .audio ? "waveform" : (kind == .document ? "doc" : "photo"))
                     .foregroundStyle(.secondary)
             }
         }

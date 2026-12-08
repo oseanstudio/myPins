@@ -8,7 +8,7 @@ myPins checks GitHub for newer stable releases in the background. Use **Settings
 
 ## Capture and search
 
-Open the menu bar popup with `⌘⇧P`. Drop a web link or image onto the popup or library window to save it. You can also use the system Paste button or press `⌘V` in the URL field to preview a pin before saving it. Search includes titles, handles, text, tags, and notes.
+Open the menu bar popup with `⌘⇧P`. Drop a link or file onto the myPins menu bar icon, popup, or library window to save it. To save something you pasted, click **Save** next to the input field. Search includes titles, handles, text, tags, and notes.
 
 ## Vaults
 
@@ -20,11 +20,11 @@ Unlock an existing vault with its myPins Sync Passphrase or Recovery Key. **Rest
 
 Install [BasicClips](https://apps.apple.com/us/app/basicclips/id6781124119) on your Mac and iPhone and enable iCloud sync in BasicClips using the same Apple Account. BasicClips requires macOS 26 and iOS 26 or later. Its CloudKit library and the myPins encrypted vault are separate.
 
-BasicClips is the default destination for compatible links and images. myPins sends new captures and earlier pins from the unlocked vault when the installed BasicClips app registers to accept them. This route works without a shortcut. BasicClips fetches available media from each web link, and dropped image files are passed in their original format.
+BasicClips is the default destination for compatible links and files. myPins sends new captures and earlier pins from the unlocked vault when the installed BasicClips app registers to accept them. This route works without a shortcut. BasicClips fetches available media from each web link, and dropped files keep their original names and formats.
 
 The encrypted myPins vault keeps copies when macOS can confirm delivery but BasicClips hasn’t confirmed saving. It also holds pins if this version of BasicClips has no registered importer for their type. If you previously set up **myPins to BasicClips** or **myPins Image to BasicClips**, myPins can still use those shortcuts for items that lack a direct importer.
 
-Check **Settings → BasicClips on iPhone** to see whether the Mac app registers for direct web links. Use **Open BasicClips** there to check that the pin appears on your Mac, then find the same clip on your iPhone. macOS reports the handoff, and BasicClips controls the save and iCloud sync. If direct import is unavailable, open the pin in myPins and use **Share Link** or **Share Image** to save it through the BasicClips share sheet.
+Check **Settings → BasicClips on iPhone** to see whether the Mac app registers for direct web links. Use **Open BasicClips** there to check that the pin appears on your Mac, then find the same clip on your iPhone. macOS reports the handoff, and BasicClips controls the save and iCloud sync. If direct import is unavailable, open the pin in myPins and choose **BasicClips** from its share menu.
 
 ## Build from source
 

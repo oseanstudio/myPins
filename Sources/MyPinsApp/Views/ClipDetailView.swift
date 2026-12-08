@@ -122,29 +122,31 @@ struct ClipDetailView: View {
                             .textSelection(.enabled)
                     }
 
-                    HStack(spacing: 8) {
-                        if let url = URL(string: editableClip.url) {
+                    if editableClip.url != Clip.clipboardImageURL && editableClip.url != Clip.clipboardFileURL {
+                        HStack(spacing: 8) {
+                            if let url = URL(string: editableClip.url) {
+                                Button {
+                                    NSWorkspace.shared.open(url)
+                                } label: {
+                                    Label("Open Original", systemImage: "safari")
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                            }
+                            if let url = BasicClipsShortcut.webURL(for: editableClip) {
+                                ShareLink("Share Link", item: url)
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
+                            }
                             Button {
-                                NSWorkspace.shared.open(url)
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(editableClip.url, forType: .string)
                             } label: {
-                                Label("Open Original", systemImage: "safari")
+                                Label("Copy Link", systemImage: "link")
                             }
                             .buttonStyle(.bordered)
                             .controlSize(.small)
                         }
-                        if let url = BasicClipsShortcut.webURL(for: editableClip) {
-                            ShareLink("Share Link", item: url)
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
-                        }
-                        Button {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(editableClip.url, forType: .string)
-                        } label: {
-                            Label("Copy Link", systemImage: "link")
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
                     }
 
                     GroupBox("Metadata & Notes") {
@@ -196,6 +198,7 @@ private struct ArchivedMediaDetailCard: View {
     @ObservedObject var store: ClipStore
     let media: ArchivedMedia
     @State private var image: NSImage?
+    @State private var fileURL: URL?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -210,7 +213,7 @@ private struct ArchivedMediaDetailCard: View {
             .clipShape(RoundedRectangle(cornerRadius: 8))
 
             HStack {
-                Text(media.mimeType)
+                Text(media.filename ?? media.mimeType)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                 Text("• \(ByteCountFormatter.string(fromByteCount: Int64(media.byteSize), countStyle: .file))")
@@ -234,6 +237,11 @@ private struct ArchivedMediaDetailCard: View {
                     .font(.caption2)
                     .buttonStyle(.bordered)
                     .controlSize(.mini)
+                } else if let fileURL {
+                    ShareLink("Share File", item: fileURL)
+                        .font(.caption2)
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
                 }
                 Button("Save Copy…") {
                     exportDecryptedMedia()
@@ -249,6 +257,8 @@ private struct ArchivedMediaDetailCard: View {
         .task(id: media.sha256) {
             if media.kind == .image {
                 image = await store.loadDecryptedImage(for: media)
+            } else {
+                fileURL = await store.decryptedMediaTempURL(for: media)
             }
         }
     }
@@ -266,7 +276,7 @@ private struct ArchivedMediaDetailCard: View {
             default:
                 ext = media.mimeType.split(separator: "/").last.map(String.init) ?? "png"
             }
-            panel.nameFieldStringValue = "mypins-\(media.sha256.prefix(8)).\(ext)"
+            panel.nameFieldStringValue = media.filename ?? "mypins-\(media.sha256.prefix(8)).\(ext)"
             if panel.runModal() == .OK, let dest = panel.url {
                 try? data.write(to: dest)
             }

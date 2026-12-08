@@ -17,17 +17,38 @@ enum MyPinsEntryPoint {
             print(Bundle.main.infoDictionary?["CFBundleShortVersionString"] ?? "development")
             return
         }
-        MyPinsApp.main()
+        let application = NSApplication.shared
+        let delegate = AppDelegate()
+        application.delegate = delegate
+        application.setActivationPolicy(.accessory)
+        application.mainMenu = makeMainMenu()
+        withExtendedLifetime(delegate) { application.run() }
     }
-}
 
-struct MyPinsApp: App {
-    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    @MainActor
+    private static func makeMainMenu() -> NSMenu {
+        let menu = NSMenu()
+        let appItem = NSMenuItem()
+        let appMenu = NSMenu(title: "myPins")
+        appMenu.addItem(withTitle: "Quit myPins", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appItem.submenu = appMenu
+        menu.addItem(appItem)
 
-    var body: some Scene {
-        Settings {
-            EmptyView()
-        }
+        let fileItem = NSMenuItem()
+        let fileMenu = NSMenu(title: "File")
+        fileMenu.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        fileItem.submenu = fileMenu
+        menu.addItem(fileItem)
+
+        let editItem = NSMenuItem()
+        let editMenu = NSMenu(title: "Edit")
+        editMenu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editItem.submenu = editMenu
+        menu.addItem(editItem)
+        return menu
     }
 }
 
@@ -46,8 +67,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let loginItem = LoginItem()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.setActivationPolicy(.accessory)
-
         do {
             let store = try ClipStore()
             self.store = store
@@ -78,7 +97,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 button.image = NSImage(systemSymbolName: "pin.fill", accessibilityDescription: "myPins")
                 button.action = #selector(togglePopover(_:))
                 button.target = self
-                button.toolTip = "myPins (⌘⇧P)"
+                button.toolTip = "myPins (⌘⇧P) · Drop a link or file"
+                button.addSubview(MenuDropTarget(button: button, draft: captureDraft) { [weak self] in
+                    self?.showPopover()
+                })
             }
             self.statusItem = item
 
@@ -107,12 +129,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc private func togglePopover(_ sender: Any?) {
-        guard let popover, let button = statusItem?.button else { return }
+        guard let popover else { return }
         if popover.isShown {
             popover.performClose(sender)
         } else {
-            NSApp.activate()
-            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+            showPopover()
+        }
+    }
+
+    private func showPopover() {
+        guard let popover, !popover.isShown, let button = statusItem?.button else { return }
+        NSApp.activate()
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        popover.contentViewController?.view.window?.makeKey()
+        if captureDraft?.isSaving != true {
             Task {
                 await store?.refreshStateFromVault()
             }
@@ -201,5 +231,57 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             0,
             &hotKeyRef
         )
+    }
+}
+
+@MainActor
+private final class MenuDropTarget: NSView {
+    private weak var button: NSStatusBarButton?
+    private let draft: PinCaptureDraft
+    private let showResult: () -> Void
+
+    init(button: NSStatusBarButton, draft: PinCaptureDraft, showResult: @escaping () -> Void) {
+        self.button = button
+        self.draft = draft
+        self.showResult = showResult
+        super.init(frame: button.bounds)
+        autoresizingMask = [.width, .height]
+        registerForDraggedTypes([.fileURL, .URL, .string, .png, .tiff])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("MenuDropTarget is created in code.") }
+
+    override func mouseDown(with event: NSEvent) {
+        button?.mouseDown(with: event)
+    }
+
+    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        guard sender.draggingSourceOperationMask.contains(.copy),
+              sender.draggingPasteboard.availableType(from: registeredDraggedTypes) != nil else { return [] }
+        button?.highlight(true)
+        return .copy
+    }
+
+    override func draggingExited(_ sender: (any NSDraggingInfo)?) {
+        button?.highlight(false)
+    }
+
+    override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        button?.highlight(false)
+        defer { Task { showResult() } }
+        let pasteboard = sender.draggingPasteboard
+        let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: nil) as? [URL] ?? []
+        if urls.count > 1 { return draft.drop([]) }
+        if let url = urls.first {
+            return url.isFileURL ? draft.drop(file: url) : draft.drop([.link(url.absoluteString)])
+        }
+        if let data = pasteboard.data(forType: .png) ?? pasteboard.data(forType: .tiff) {
+            return draft.drop([.image(data)])
+        }
+        if let text = pasteboard.string(forType: .string) {
+            return draft.drop([.link(text)])
+        }
+        return false
     }
 }

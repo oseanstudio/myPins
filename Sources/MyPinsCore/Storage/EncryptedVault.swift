@@ -275,7 +275,8 @@ public actor EncryptedVault {
         originalURL: String,
         mimeType: String,
         kind: MediaKind = .image,
-        altText: String? = nil
+        altText: String? = nil,
+        originalFilename: String? = nil
     ) throws -> ArchivedMedia {
         guard let masterKey else { throw EncryptedVaultError.vaultLocked }
         let hash = VaultCrypto.sha256Hex(data)
@@ -292,7 +293,8 @@ public actor EncryptedVault {
             kind: kind,
             byteSize: data.count,
             sha256: hash,
-            altText: altText
+            altText: altText,
+            filename: originalFilename
         )
     }
 

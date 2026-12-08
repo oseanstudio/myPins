@@ -24,6 +24,7 @@ public struct ArchivedMedia: Codable, Identifiable, Hashable, Sendable {
     public var byteSize: Int
     public var sha256: String
     public var altText: String?
+    public var filename: String?
 
     public init(
         id: UUID = UUID(),
@@ -33,7 +34,8 @@ public struct ArchivedMedia: Codable, Identifiable, Hashable, Sendable {
         kind: MediaKind = .image,
         byteSize: Int,
         sha256: String,
-        altText: String? = nil
+        altText: String? = nil,
+        filename: String? = nil
     ) {
         self.id = id
         self.originalURL = originalURL
@@ -43,12 +45,15 @@ public struct ArchivedMedia: Codable, Identifiable, Hashable, Sendable {
         self.byteSize = byteSize
         self.sha256 = sha256
         self.altText = altText
+        self.filename = filename
     }
 }
 
 public struct Clip: Codable, Identifiable, Hashable, Sendable {
     public static let clipboardImageURL = "https://clipboard.local/image"
+    public static let clipboardFileURL = "https://clipboard.local/file"
     public static let pastedImageSource = "clipboard://pasted"
+    public static let attachmentFileSource = "clipboard://file"
 
     public let id: UUID
     public var url: String

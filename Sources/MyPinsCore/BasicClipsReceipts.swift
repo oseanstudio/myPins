@@ -12,6 +12,10 @@ public struct BasicClipsDeliveryID: Hashable, Sendable {
     public static func image(_ digest: String) -> Self {
         Self(name: "image-" + VaultCrypto.sha256Hex(Data(digest.lowercased().utf8)))
     }
+
+    public static func file(_ digest: String) -> Self {
+        Self(name: "file-" + VaultCrypto.sha256Hex(Data(digest.lowercased().utf8)))
+    }
 }
 
 /// Persists only content digests and outcomes. An in-flight record survives an interrupted
