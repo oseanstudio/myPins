@@ -6,6 +6,7 @@ import SwiftUI
 
 struct SettingsView: View {
     @ObservedObject var store: ClipStore
+    @EnvironmentObject private var basicClips: BasicClipsHandoff
     let onDone: () -> Void
 
     @State private var syncPassphrase: String = ""
@@ -27,6 +28,23 @@ struct SettingsView: View {
                 }
 
                 AppServicesSettingsView(store: store)
+
+                GroupBox("BasicClips on iPhone") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Toggle("Also save new links in BasicClips", isOn: $basicClips.automaticallySends)
+                        Text("Install BasicClips on this Mac and set up the “\(BasicClipsShortcut.name)” shortcut. myPins sends the original web URL, and BasicClips syncs its copy to your iPhone.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Link("BasicClips setup", destination: URL(string: "https://github.com/oseanstudio/myPins/blob/main/docs/setup.md#basicclips-on-iphone")!)
+                            .font(.caption)
+                        if let status = basicClips.status {
+                            Text(status.message)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(4)
+                }
 
                 GroupBox("Vault Location") {
                     VStack(alignment: .leading, spacing: 8) {

@@ -35,10 +35,12 @@ final class PinCaptureDraft: ObservableObject {
     @Published var showOptions = false
 
     private let store: ClipStore
+    private let basicClips: BasicClipsHandoff
     private var previewTask: Task<Void, Never>?
 
-    init(store: ClipStore) {
+    init(store: ClipStore, basicClips: BasicClipsHandoff) {
         self.store = store
+        self.basicClips = basicClips
     }
 
     var canSave: Bool {
@@ -101,14 +103,15 @@ final class PinCaptureDraft: ObservableObject {
         let image = (attachPastedImage || rawURL.isEmpty) ? pastedImageData : nil
 
         Task {
-            if await store.savePost(
+            if let pin = await store.savePost(
                 rawURL: effectiveURL,
                 manualHandle: manualHandle,
                 tags: parsedTags,
                 notes: capturedNotes,
                 attachedImageData: image
-            ) != nil {
+            ) {
                 clear()
+                basicClips.sendNewPin(pin)
             }
         }
     }

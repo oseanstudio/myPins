@@ -132,6 +132,11 @@ struct ClipDetailView: View {
                             .buttonStyle(.bordered)
                             .controlSize(.small)
                         }
+                        if let url = BasicClipsShortcut.webURL(for: editableClip) {
+                            ShareLink("Share Link", item: url)
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                        }
                         Button {
                             NSPasteboard.general.clearContents()
                             NSPasteboard.general.setString(editableClip.url, forType: .string)
@@ -213,6 +218,15 @@ private struct ArchivedMediaDetailCard: View {
                     .foregroundStyle(.secondary)
                 Spacer()
                 if media.kind == .image, let image {
+                    ShareLink(
+                        item: Image(nsImage: image),
+                        preview: SharePreview("Pin Image", image: Image(nsImage: image))
+                    ) {
+                        Text("Share Image")
+                    }
+                    .font(.caption2)
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
                     Button("Copy Image") {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.writeObjects([image])

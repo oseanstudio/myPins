@@ -42,6 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var hotKeyRef: EventHotKeyRef?
     private var eventHandlerRef: EventHandlerRef?
     private let updater = AppUpdater()
+    private let basicClips = BasicClipsHandoff()
     private let loginItem = LoginItem()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -50,7 +51,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         do {
             let store = try ClipStore()
             self.store = store
-            let captureDraft = PinCaptureDraft(store: store)
+            let captureDraft = PinCaptureDraft(store: store, basicClips: basicClips)
             self.captureDraft = captureDraft
 
             let rootView = PinsRootView(
@@ -61,6 +62,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             )
             .environmentObject(updater)
             .environmentObject(loginItem)
+            .environmentObject(basicClips)
             .frame(width: Self.popoverSize.width, height: Self.popoverSize.height)
             let hostingController = NSHostingController(rootView: rootView)
 
@@ -142,6 +144,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 )
                 .environmentObject(updater)
                 .environmentObject(loginItem)
+                .environmentObject(basicClips)
             )
             window.contentMinSize = NSSize(width: 560, height: 480)
             if !window.setFrameUsingName("myPins Library") {

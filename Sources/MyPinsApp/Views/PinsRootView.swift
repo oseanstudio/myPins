@@ -13,6 +13,7 @@ struct PinsRootView: View {
     @ObservedObject var store: ClipStore
     @ObservedObject var draft: PinCaptureDraft
     @EnvironmentObject private var updater: AppUpdater
+    @EnvironmentObject private var basicClips: BasicClipsHandoff
     let presentation: Presentation
     var onOpenMainWindow: (() -> Void)? = nil
 
@@ -274,6 +275,11 @@ struct PinsRootView: View {
                     .font(.caption)
                     .foregroundStyle(.red)
                     .lineLimit(2)
+            }
+            if case .failed(let message)? = basicClips.status {
+                Text(message)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
         .padding(10)

@@ -16,6 +16,21 @@ Your default vault is local at `~/Library/Application Support/myPins/Vault`. Cho
 
 Unlock an existing vault with its myPins Sync Passphrase or Recovery Key. **Restore from Keychain** retrieves a vault key saved by an older version and may show a macOS approval prompt.
 
+## BasicClips on iPhone
+
+Install [BasicClips](https://apps.apple.com/us/app/basicclips/id6781124119) on your Mac and iPhone and enable iCloud sync in BasicClips using the same Apple Account. BasicClips requires macOS 26 and iOS 26 or later. Its CloudKit library and the myPins encrypted vault are separate.
+
+To copy an existing pin, open its details in myPins and choose **Share Link → BasicClips**. To copy an archived image, use **Share Image → BasicClips**.
+
+To also copy new link pins automatically:
+
+1. Open the Shortcuts app on your Mac and create a shortcut named **myPins to BasicClips**.
+2. Add **Get Text from Input**, using **Shortcut Input**. Then add **Get URLs from Input**, using the text from the first action.
+3. Add the BasicClips **Save Clip** action and set its URL to the URL from the preceding action. Run the action only when that URL has a value.
+4. In myPins, open **Settings → BasicClips on iPhone** and enable **Also save new links in BasicClips**. Save a link and approve any Shortcuts permission prompt, then check BasicClips on your Mac and iPhone.
+
+Automatic copies contain the original web URL. Share images separately when you want those in BasicClips too. BasicClips manages its copies and their sync.
+
 ## Build from source
 
 Use Xcode and the Swift 6 toolchain. Run `swift test`, `./scripts/build-app.sh` for a local app, or `bash scripts/build-release.sh` for the universal DMG. Pushing a version tag such as `v0.2.0` makes GitHub Actions test and publish the installer. Version tags with a suffix publish a prerelease.
