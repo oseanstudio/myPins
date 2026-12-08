@@ -53,6 +53,17 @@ final class BasicClipsHandoff: ObservableObject {
 
     @Published private(set) var status: String?
 
+    var installedAppURL: URL? {
+        NSWorkspace.shared.urlForApplication(withBundleIdentifier: Self.bundleID)
+    }
+
+    var directWebLinkStatus: String {
+        guard let routes = currentRoutes() else { return "BasicClips required" }
+        if routes.acceptsLink(URL(string: "https://example.com/")!) { return "Registered with macOS" }
+        if routes.acceptsLink(URL(string: "http://example.com/")!) { return "HTTP only" }
+        return "Unavailable for this version"
+    }
+
     private let receipts = BasicClipsReceipts(
         directory: EncryptedVault.defaultVaultLocation().0.deletingLastPathComponent()
             .appendingPathComponent("BasicClips Receipts", isDirectory: true)
@@ -127,7 +138,7 @@ final class BasicClipsHandoff: ObservableObject {
     }
 
     private func currentRoutes() -> Routes? {
-        guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: Self.bundleID) else { return nil }
+        guard let app = installedAppURL else { return nil }
         return Routes(app: app, acceptsWebLocations: BasicClipsDrop.acceptsWebLocationFiles(app))
     }
 
@@ -163,9 +174,7 @@ final class BasicClipsHandoff: ObservableObject {
                     guard store.vaultStatus?.vaultURL == vaultURL else { return }
                     do {
                         if let state = try await receipts.state(for: item.id) {
-                            if state == .inFlight {
-                                Self.note("Some earlier transfers need confirmation in BasicClips.", in: &messages)
-                            }
+                            Self.note(state, in: &messages)
                             continue
                         }
                         if let date = retryAfter[item.id], date > Date() {
@@ -178,9 +187,10 @@ final class BasicClipsHandoff: ObservableObject {
                         case .link(let url):
                             if routes.acceptsLink(url) {
                                 status = "Sending saved pins to BasicClips…"
-                                _ = try await transfer(item.id) {
+                                let receipt = try await transfer(item.id) {
                                     try await Self.dropLink(url, routes: routes, store: store)
                                 }
+                                Self.note(receipt, in: &messages)
                             } else if !linkFailed {
                                 if await currentShortcuts().contains(BasicClipsShortcut.name) {
                                     status = "Sending saved pins to BasicClips…"
@@ -197,13 +207,14 @@ final class BasicClipsHandoff: ObservableObject {
                             let type = UTType(mimeType: media.mimeType)
                             if let type, BasicClipsDrop.canOpen(type, with: routes.app) {
                                 status = "Sending archived images to BasicClips…"
-                                _ = try await transfer(item.id) {
+                                let receipt = try await transfer(item.id) {
                                     let bytes = try await archive.vault.loadMediaData(for: media)
                                     guard let file = store.tempMediaURL(
                                         for: bytes, mimeType: media.mimeType, cacheKey: media.sha256
                                     ) else { throw HandoffError.filePreparationFailed }
                                     return try await BasicClipsDrop.send(file, to: routes.app)
                                 }
+                                Self.note(receipt, in: &messages)
                             } else if !imageShortcutFailed, let filenameExtension = type?.preferredFilenameExtension,
                                       await currentShortcuts().contains(BasicClipsShortcut.imageName) {
                                 status = "Sending archived images to BasicClips…"
@@ -234,7 +245,7 @@ final class BasicClipsHandoff: ObservableObject {
                 Self.note("Waiting for some pins to download from iCloud Drive.", in: &messages)
             }
             status = messages.isEmpty
-                ? "All available saved links and images have been handed to BasicClips."
+                ? "No pins are waiting to be sent."
                 : messages.joined(separator: " ")
         } catch {
             status = error.localizedDescription
@@ -284,5 +295,16 @@ final class BasicClipsHandoff: ObservableObject {
 
     private static func note(_ message: String, in messages: inout [String]) {
         if !messages.contains(message) { messages.append(message) }
+    }
+
+    private static func note(_ receipt: Receipt, in messages: inout [String]) {
+        switch receipt {
+        case .handedOff:
+            note("macOS accepted the handoff to BasicClips. Check the BasicClips library to confirm the save and iPhone sync.", in: &messages)
+        case .inFlight:
+            note("Some earlier transfers need confirmation in BasicClips.", in: &messages)
+        case .saved:
+            break
+        }
     }
 }

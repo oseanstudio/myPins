@@ -24,7 +24,7 @@ BasicClips is the default destination for compatible links and images. myPins se
 
 The encrypted myPins vault keeps copies when macOS can confirm delivery but BasicClips hasn’t confirmed saving. It also holds pins if this version of BasicClips has no registered importer for their type. If you previously set up **myPins to BasicClips** or **myPins Image to BasicClips**, myPins can still use those shortcuts for items that lack a direct importer.
 
-Check **Settings → BasicClips on iPhone** for delivery status. If a transfer was interrupted, check BasicClips before sharing the item again.
+Check **Settings → BasicClips on iPhone** to see whether the Mac app registers for direct web links. Use **Open BasicClips** there to check that the pin appears on your Mac, then find the same clip on your iPhone. macOS reports the handoff, and BasicClips controls the save and iCloud sync. If direct import is unavailable, open the pin in myPins and use **Share Link** or **Share Image** to save it through the BasicClips share sheet.
 
 ## Build from source
 

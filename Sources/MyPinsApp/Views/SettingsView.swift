@@ -33,15 +33,22 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         LabeledContent("Default destination", value: "BasicClips")
                             .font(.caption)
-                        Text("myPins automatically sends compatible links and images to BasicClips. The encrypted vault keeps copies when a save can’t be confirmed.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Link("BasicClips sync help", destination: URL(string: "https://github.com/oseanstudio/myPins/blob/main/docs/setup.md#basicclips-on-iphone")!)
+                        LabeledContent("Direct web links", value: basicClips.directWebLinkStatus)
                             .font(.caption)
                         if let status = basicClips.status {
                             Text(status)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
+                        }
+                        HStack(spacing: 12) {
+                            if let app = basicClips.installedAppURL {
+                                Button("Open BasicClips") {
+                                    NSWorkspace.shared.openApplication(at: app, configuration: .init())
+                                }
+                                .controlSize(.small)
+                            }
+                            Link("BasicClips sync help", destination: URL(string: "https://github.com/oseanstudio/myPins/blob/main/docs/setup.md#basicclips-on-iphone")!)
+                                .font(.caption)
                         }
                     }
                     .padding(4)

@@ -4,7 +4,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 APP_NAME="myPins"
-APP_VERSION="${MYPINS_VERSION:-0.4.0}"
+APP_VERSION="${MYPINS_VERSION:-0.4.2}"
 APP_BUILD_NUMBER="${MYPINS_BUILD_NUMBER:-1}"
 DIST_DIR="$ROOT_DIR/dist"
 FINAL_APP="$DIST_DIR/${APP_NAME}.app"
@@ -38,6 +38,17 @@ cp "$BUILD_DIR/$APP_NAME" "$APP_BUNDLE/Contents/MacOS/$APP_NAME"
 chmod +x "$APP_BUNDLE/Contents/MacOS/$APP_NAME"
 cp "$ROOT_DIR/LICENSE" "$APP_BUNDLE/Contents/Resources/LICENSE"
 
+iconset="$STAGE_DIR/myPins.iconset"
+mkdir "$iconset"
+for size in 16 32 128 256 512; do
+    pixels_2x=$((size * 2))
+    sips -z "$size" "$size" "$ROOT_DIR/Assets/myPins.png" \
+        --out "$iconset/icon_${size}x${size}.png" >/dev/null
+    sips -z "$pixels_2x" "$pixels_2x" "$ROOT_DIR/Assets/myPins.png" \
+        --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
+done
+iconutil -c icns "$iconset" -o "$APP_BUNDLE/Contents/Resources/myPins.icns"
+
 cat > "$APP_BUNDLE/Contents/Info.plist" << PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -47,6 +58,8 @@ cat > "$APP_BUNDLE/Contents/Info.plist" << PLIST
     <string>en</string>
     <key>CFBundleExecutable</key>
     <string>myPins</string>
+    <key>CFBundleIconFile</key>
+    <string>myPins.icns</string>
     <key>CFBundleIdentifier</key>
     <string>org.mypins.app</string>
     <key>CFBundleInfoDictionaryVersion</key>
