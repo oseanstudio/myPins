@@ -92,10 +92,7 @@ final class BasicClipsDropTests: XCTestCase {
 
         XCTAssertEqual(LSRegisterURL(app as CFURL, true), 0)
         let link = try XCTUnwrap(URL(string: "\(scheme)://clip/77?q=a%2Fb&source=mypins#preview"))
-        for _ in 0..<50 {
-            if BasicClipsDrop.canOpen(link, with: app) { break }
-            try await Task.sleep(for: .milliseconds(100))
-        }
+        XCTAssertTrue(BasicClipsDrop.canOpen(link, with: app))
         let receipt = try await BasicClipsDrop.send(link, to: app)
         XCTAssertEqual(receipt, .handedOff)
         for _ in 0..<100 {

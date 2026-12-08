@@ -9,7 +9,16 @@ public enum BasicClipsDrop {
 
     @MainActor
     public static func canOpen(_ url: URL, with app: URL) -> Bool {
-        lists(app, in: NSWorkspace.shared.urlsForApplications(toOpen: url))
+        if lists(app, in: NSWorkspace.shared.urlsForApplications(toOpen: url)) { return true }
+        guard !url.isFileURL, let scheme = url.scheme,
+              let types = Bundle(url: app)?.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]]
+        else { return false }
+        // An app can declare a scheme before Launch Services lists it among the preferred handlers.
+        return types.contains { type in
+            guard let role = type["CFBundleTypeRole"] as? String, ["Viewer", "Editor", "Shell"].contains(role),
+                  let schemes = type["CFBundleURLSchemes"] as? [String] else { return false }
+            return schemes.contains { $0.caseInsensitiveCompare(scheme) == .orderedSame }
+        }
     }
 
     @MainActor

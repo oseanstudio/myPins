@@ -59,7 +59,7 @@ final class BasicClipsHandoff: ObservableObject {
 
     var directWebLinkStatus: String {
         guard let routes = currentRoutes() else { return "BasicClips required" }
-        if routes.acceptsLink(URL(string: "https://example.com/")!) { return "Registered with macOS" }
+        if routes.acceptsLink(URL(string: "https://example.com/")!) { return "Available" }
         if routes.acceptsLink(URL(string: "http://example.com/")!) { return "HTTP only" }
         return "Unavailable for this version"
     }
