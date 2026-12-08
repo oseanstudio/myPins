@@ -28,11 +28,11 @@ myPins uses BasicClips automatically when the appropriate import route is availa
 2. Add **Get Text from Input**, using **Shortcut Input**. Then add **Get URLs from Input**, using the text from the first action.
 3. Add the BasicClips **Save Clip** action and set its URL to the URL from the preceding action. Run the action only when that URL has a value.
 
-myPins detects the shortcut and starts sending links automatically. Ordinary new link captures go straight to BasicClips after the shortcut succeeds. The encrypted myPins vault acts as a fallback when the shortcut is unavailable or the pin contains myPins-specific notes, tags or a handle override.
+myPins detects the shortcut and starts sending links automatically. Ordinary new links go straight to BasicClips, which fetches the source’s available images and videos as part of the clip. The encrypted myPins vault acts as a fallback when the shortcut is unavailable or the pin contains myPins-specific notes, tags or a handle override.
 
 ### Images
 
-When macOS lists BasicClips as an app that can open a saved image, myPins hands the original image file to it using the same mechanism as a drop onto its Dock icon. The encrypted archive keeps a copy because macOS reports the file handoff and BasicClips handles saving and sync.
+Image-only pins and images you attached yourself are sent as files. When macOS lists BasicClips as an app that can open an image, myPins hands it the original file using the same mechanism as a drop onto its Dock icon. The encrypted archive keeps a copy because macOS reports the file handoff and BasicClips handles saving and sync.
 
 If your version of BasicClips exposes a file or image save action in Shortcuts, you can create **myPins Image to BasicClips**. Connect **Shortcut Input** to that action as a file. After a successful save, add **Stop and Output** with the text `mypins-image-saved`. myPins detects this shortcut automatically and uses the confirmation to save new pasted images straight to BasicClips. Images from older pins are sent as individual files.
 

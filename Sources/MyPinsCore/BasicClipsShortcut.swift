@@ -20,6 +20,13 @@ public enum BasicClipsShortcut {
         return url
     }
 
+    /// BasicClips fetches the media for web links. Send file bytes for pasted images
+    /// and image pins that lack a usable source link.
+    public static func imagesToSend(for pin: Clip) -> [ArchivedMedia] {
+        let hasWebLink = webURL(for: pin) != nil
+        return pin.media.filter { $0.kind == .image && (!hasWebLink || $0.originalURL == Clip.pastedImageSource) }
+    }
+
     /// Passes only the URL to a shortcut the user has configured on this Mac.
     public static func send(_ url: URL) async throws {
         try await send(url, using: executable)

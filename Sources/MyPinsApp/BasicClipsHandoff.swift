@@ -33,7 +33,7 @@ final class BasicClipsHandoff: ObservableObject {
 
         static func items(in pin: Clip) -> [Self] {
             let link: [Self] = BasicClipsShortcut.webURL(for: pin).map { [.link($0)] } ?? []
-            return link + pin.media.filter { $0.kind == .image }.map { .image($0) }
+            return link + BasicClipsShortcut.imagesToSend(for: pin).map { .image($0) }
         }
     }
 
@@ -60,6 +60,7 @@ final class BasicClipsHandoff: ObservableObject {
     private var scanTask: Task<Void, Never>?
     private var rescanRequested = false
     private var shouldRetry = true
+    private var retryAfter: [BasicClipsDeliveryID: Date] = [:]
     private var lastRoutes: Routes?
     private var checkedRoutesAt = Date.distantPast
 
@@ -82,8 +83,9 @@ final class BasicClipsHandoff: ObservableObject {
         rescanRequested = true
         guard scanTask == nil else { return }
         scanTask = Task { [weak self, weak store] in
-            guard let self, let store else { return }
+            guard let self else { return }
             defer { self.scanTask = nil }
+            guard let store else { return }
             repeat {
                 self.rescanRequested = false
                 await self.syncArchive(using: store)
@@ -159,6 +161,12 @@ final class BasicClipsHandoff: ObservableObject {
                             }
                             continue
                         }
+                        if let date = retryAfter[item.id], date > Date() {
+                            Self.note("Some transfers are waiting for a retry.", in: &messages)
+                            shouldRetry = true
+                            continue
+                        }
+                        retryAfter.removeValue(forKey: item.id)
                         switch item {
                         case .link(let url) where routes.canSaveLinks && !linkFailed:
                             status = "Sending saved pins to BasicClips…"
@@ -197,6 +205,7 @@ final class BasicClipsHandoff: ObservableObject {
                             }
                         }
                     } catch {
+                        retryAfter[item.id] = Date().addingTimeInterval(300)
                         Self.note(error.localizedDescription, in: &messages)
                         shouldRetry = true
                         if error is BasicClipsShortcut.ShortcutError {

@@ -48,6 +48,7 @@ public struct ArchivedMedia: Codable, Identifiable, Hashable, Sendable {
 
 public struct Clip: Codable, Identifiable, Hashable, Sendable {
     public static let clipboardImageURL = "https://clipboard.local/image"
+    public static let pastedImageSource = "clipboard://pasted"
 
     public let id: UUID
     public var url: String

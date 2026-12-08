@@ -332,7 +332,7 @@ public final class ClipStore: ObservableObject {
             if let attachedImageData, !attachedImageData.isEmpty {
                 let pasted = try await vault.storeMedia(
                     data: attachedImageData,
-                    originalURL: "clipboard://pasted",
+                    originalURL: Clip.pastedImageSource,
                     mimeType: attachedImageMime,
                     kind: .image,
                     altText: "Attached from clipboard"

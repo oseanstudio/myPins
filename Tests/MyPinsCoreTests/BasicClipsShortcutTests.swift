@@ -13,6 +13,21 @@ final class BasicClipsShortcutTests: XCTestCase {
         }
     }
 
+    func testWebPostsSendOnlyUserAttachedImagesSeparately() {
+        let fetchedImage = ArchivedMedia(
+            originalURL: "https://example.com/post-image.jpg", encryptedFilename: "web.media.enc",
+            mimeType: "image/jpeg", byteSize: 10, sha256: "web"
+        )
+        let pastedImage = ArchivedMedia(
+            originalURL: Clip.pastedImageSource, encryptedFilename: "pasted.media.enc",
+            mimeType: "image/png", byteSize: 10, sha256: "pasted"
+        )
+        let post = Clip(url: "https://example.com/post", media: [fetchedImage, pastedImage])
+        XCTAssertEqual(BasicClipsShortcut.imagesToSend(for: post), [pastedImage])
+        let imagePin = Clip(url: Clip.clipboardImageURL, media: [pastedImage])
+        XCTAssertEqual(BasicClipsShortcut.imagesToSend(for: imagePin), [pastedImage])
+    }
+
     func testShortcutReceivesOnlyTheOriginalURLAndReportsFailure() async throws {
         let files = FileManager.default
         let directory = files.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
