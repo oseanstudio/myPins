@@ -18,6 +18,7 @@ struct PinsRootView: View {
 
     @State private var selectedClip: Clip?
     @State private var showSettings: Bool = false
+    @State private var isDropTargeted = false
 
     private var isCompact: Bool { presentation == .popover }
 
@@ -49,6 +50,21 @@ struct PinsRootView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(nsColor: .windowBackgroundColor))
+        .dropDestination(for: PastedPinContent.self) { items, _ in
+            guard store.isUnlocked, !showSettings, draft.drop(items) else { return false }
+            selectedClip = nil
+            return true
+        } isTargeted: { targeted in
+            isDropTargeted = targeted && store.isUnlocked && !showSettings
+        }
+        .overlay {
+            if isDropTargeted {
+                RoundedRectangle(cornerRadius: 8)
+                    .strokeBorder(Color.accentColor, lineWidth: 2)
+                    .padding(3)
+                    .allowsHitTesting(false)
+            }
+        }
         .onChange(of: store.vaultStatus?.vaultURL) { _, _ in selectedClip = nil }
     }
 
@@ -131,7 +147,7 @@ struct PinsRootView: View {
     private var quickCaptureSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                TextField("Paste post, GIF, video, or image URL…", text: $draft.url)
+                TextField("Paste or drop a link or image…", text: $draft.url)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit { draft.save() }
 
@@ -231,7 +247,7 @@ struct PinsRootView: View {
 
             if draft.pastedImageData != nil && !draft.url.isEmpty {
                 HStack {
-                    Toggle("Attach pasted image", isOn: $draft.attachPastedImage)
+                    Toggle("Attach image", isOn: $draft.attachPastedImage)
                         .toggleStyle(.checkbox)
                     Spacer()
                     Button("Remove Image") { draft.removePastedImage() }
@@ -380,7 +396,7 @@ struct PinsRootView: View {
                     Text(store.searchQuery.isEmpty ? "No pins saved yet" : "No matching pins")
                         .font(.subheadline.weight(.medium))
                     if store.searchQuery.isEmpty {
-                        Text("Paste a link or image to save your first pin.")
+                        Text("Drop or paste a link or image.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)

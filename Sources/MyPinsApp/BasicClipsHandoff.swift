@@ -14,10 +14,12 @@ final class BasicClipsHandoff: ObservableObject {
 
     private struct Routes {
         let app: URL
-        let shortcuts: Set<String>
+        let acceptsWebLocations: Bool
 
-        var canSaveLinks: Bool { shortcuts.contains(BasicClipsShortcut.name) }
-        var canSaveImageWithConfirmation: Bool { shortcuts.contains(BasicClipsShortcut.imageName) }
+        @MainActor
+        func acceptsLink(_ url: URL) -> Bool {
+            acceptsWebLocations || BasicClipsDrop.canOpen(url, with: app)
+        }
     }
 
     private enum Item {
@@ -39,12 +41,12 @@ final class BasicClipsHandoff: ObservableObject {
 
     private enum HandoffError: LocalizedError {
         case unsupportedImage
-        case fileOpenFailed
+        case filePreparationFailed
 
         var errorDescription: String? {
             switch self {
             case .unsupportedImage: "Some images are waiting for a compatible BasicClips file importer."
-            case .fileOpenFailed: "BasicClips could not open the archived image."
+            case .filePreparationFailed: "myPins couldn’t prepare a file for BasicClips."
             }
         }
     }
@@ -61,8 +63,8 @@ final class BasicClipsHandoff: ObservableObject {
     private var rescanRequested = false
     private var shouldRetry = true
     private var retryAfter: [BasicClipsDeliveryID: Date] = [:]
-    private var lastRoutes: Routes?
-    private var checkedRoutesAt = Date.distantPast
+    private var shortcuts: Set<String> = []
+    private var checkedShortcutsAt = Date.distantPast
 
     func start(using store: ClipStore) {
         vaultObserver = store.$vaultStatus.sink { [weak self, weak store] status in
@@ -93,11 +95,18 @@ final class BasicClipsHandoff: ObservableObject {
         }
     }
 
-    /// An ordinary capture only goes to the myPins vault if BasicClips can't confirm every part.
-    func saveCapture(link: URL?, image: Data?) async throws -> Bool {
-        guard link != nil || image != nil, let routes = await currentRoutes(),
-              link == nil || routes.canSaveLinks,
-              image == nil || routes.canSaveImageWithConfirmation else { return false }
+    /// Native drops are sent from the vault so a copy survives an unconfirmed save.
+    /// Existing shortcuts can still save directly when native import is unavailable.
+    func saveCapture(link: URL?, image: PinCaptureImage?) async throws -> Bool {
+        guard link != nil || image != nil, let routes = currentRoutes() else { return false }
+        if let link, routes.acceptsLink(link) { return false }
+        let imageType = image.flatMap { UTType(mimeType: $0.mimeType) }
+        if let imageType, BasicClipsDrop.canOpen(imageType, with: routes.app) { return false }
+        let filenameExtension = imageType?.preferredFilenameExtension
+        let shortcuts = await currentShortcuts()
+        guard link == nil || shortcuts.contains(BasicClipsShortcut.name),
+              image == nil || (filenameExtension != nil && shortcuts.contains(BasicClipsShortcut.imageName))
+        else { return false }
 
         if let link {
             let receipt = try await transfer(.link(link)) {
@@ -106,10 +115,10 @@ final class BasicClipsHandoff: ObservableObject {
             }
             guard receipt == .saved else { return false }
         }
-        if let image {
-            let id = BasicClipsDeliveryID.image(VaultCrypto.sha256Hex(image))
+        if let image, let filenameExtension {
+            let id = BasicClipsDeliveryID.image(VaultCrypto.sha256Hex(image.data))
             let receipt = try await transfer(id) {
-                try await BasicClipsShortcut.sendImage(image, filenameExtension: "png")
+                try await BasicClipsShortcut.sendImage(image.data, filenameExtension: filenameExtension)
                 return .saved
             }
             guard receipt == .saved else { return false }
@@ -117,24 +126,22 @@ final class BasicClipsHandoff: ObservableObject {
         return true
     }
 
-    private func currentRoutes() async -> Routes? {
-        guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: Self.bundleID) else {
-            lastRoutes = nil
-            return nil
+    private func currentRoutes() -> Routes? {
+        guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: Self.bundleID) else { return nil }
+        return Routes(app: app, acceptsWebLocations: BasicClipsDrop.acceptsWebLocationFiles(app))
+    }
+
+    private func currentShortcuts() async -> Set<String> {
+        if Date().timeIntervalSince(checkedShortcutsAt) >= 15 {
+            shortcuts = (try? await BasicClipsShortcut.installedShortcuts()) ?? []
+            checkedShortcutsAt = Date()
         }
-        if let lastRoutes, lastRoutes.app == app, Date().timeIntervalSince(checkedRoutesAt) < 15 {
-            return lastRoutes
-        }
-        let names = (try? await BasicClipsShortcut.installedShortcuts()) ?? []
-        let routes = Routes(app: app, shortcuts: names)
-        lastRoutes = routes
-        checkedRoutesAt = Date()
-        return routes
+        return shortcuts
     }
 
     private func syncArchive(using store: ClipStore) async {
         shouldRetry = true
-        guard let routes = await currentRoutes() else {
+        guard let routes = currentRoutes() else {
             status = "Install BasicClips on this Mac to start automatic delivery."
             return
         }
@@ -168,36 +175,42 @@ final class BasicClipsHandoff: ObservableObject {
                         }
                         retryAfter.removeValue(forKey: item.id)
                         switch item {
-                        case .link(let url) where routes.canSaveLinks && !linkFailed:
-                            status = "Sending saved pins to BasicClips…"
-                            _ = try await transfer(item.id) {
-                                try await BasicClipsShortcut.send(url)
-                                return .saved
+                        case .link(let url):
+                            if routes.acceptsLink(url) {
+                                status = "Sending saved pins to BasicClips…"
+                                _ = try await transfer(item.id) {
+                                    try await Self.dropLink(url, routes: routes, store: store)
+                                }
+                            } else if !linkFailed {
+                                if await currentShortcuts().contains(BasicClipsShortcut.name) {
+                                    status = "Sending saved pins to BasicClips…"
+                                    _ = try await transfer(item.id) {
+                                        try await BasicClipsShortcut.send(url)
+                                        return .saved
+                                    }
+                                } else {
+                                    Self.note("This version of BasicClips has no direct link importer. Those links are saved in myPins.", in: &messages)
+                                    shouldRetry = true
+                                }
                             }
-                        case .link where !routes.canSaveLinks:
-                            Self.note("Add the BasicClips link shortcut to send saved links.", in: &messages)
-                            shouldRetry = true
-                        case .link:
-                            break
                         case .image(let media):
                             let type = UTType(mimeType: media.mimeType)
-                            if routes.canSaveImageWithConfirmation, !imageShortcutFailed,
-                               let filenameExtension = type?.preferredFilenameExtension {
-                                status = "Sending archived images to BasicClips…"
-                                _ = try await transfer(item.id) {
-                                    let bytes = try await archive.vault.loadMediaData(for: media)
-                                    try await BasicClipsShortcut.sendImage(bytes, filenameExtension: filenameExtension)
-                                    return .saved
-                                }
-                            } else if let type, Self.includes(routes.app, in: NSWorkspace.shared.urlsForApplications(toOpen: type)) {
+                            if let type, BasicClipsDrop.canOpen(type, with: routes.app) {
                                 status = "Sending archived images to BasicClips…"
                                 _ = try await transfer(item.id) {
                                     let bytes = try await archive.vault.loadMediaData(for: media)
                                     guard let file = store.tempMediaURL(
                                         for: bytes, mimeType: media.mimeType, cacheKey: media.sha256
-                                    ) else { throw HandoffError.fileOpenFailed }
-                                    try await Self.openImage(file, with: routes.app)
-                                    return .handedOff
+                                    ) else { throw HandoffError.filePreparationFailed }
+                                    return try await BasicClipsDrop.send(file, to: routes.app)
+                                }
+                            } else if !imageShortcutFailed, let filenameExtension = type?.preferredFilenameExtension,
+                                      await currentShortcuts().contains(BasicClipsShortcut.imageName) {
+                                status = "Sending archived images to BasicClips…"
+                                _ = try await transfer(item.id) {
+                                    let bytes = try await archive.vault.loadMediaData(for: media)
+                                    try await BasicClipsShortcut.sendImage(bytes, filenameExtension: filenameExtension)
+                                    return .saved
                                 }
                             } else {
                                 Self.note(HandoffError.unsupportedImage.localizedDescription, in: &messages)
@@ -257,32 +270,19 @@ final class BasicClipsHandoff: ObservableObject {
         return try await task.value
     }
 
-    // The same file-opening route macOS uses for a drop onto an application's Dock icon.
-    private static func openImage(_ file: URL, with app: URL) async throws {
-        guard includes(app, in: NSWorkspace.shared.urlsForApplications(toOpen: file)) else {
-            throw HandoffError.unsupportedImage
+    private static func dropLink(_ url: URL, routes: Routes, store: ClipStore) async throws -> Receipt {
+        if BasicClipsDrop.canOpen(url, with: routes.app) {
+            return try await BasicClipsDrop.send(url, to: routes.app)
         }
-        let configuration = NSWorkspace.OpenConfiguration()
-        configuration.activates = false
-        configuration.addsToRecentItems = false
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            NSWorkspace.shared.open([file], withApplicationAt: app, configuration: configuration) { running, error in
-                if let error {
-                    continuation.resume(throwing: error)
-                } else if running == nil {
-                    continuation.resume(throwing: HandoffError.fileOpenFailed)
-                } else {
-                    continuation.resume()
-                }
-            }
-        }
+        let digest = VaultCrypto.sha256Hex(Data(url.absoluteString.utf8))
+        let data = try BasicClipsDrop.webLocationData(for: url)
+        guard routes.acceptsWebLocations, let file = store.tempMediaURL(
+            for: data, mimeType: "application/x-webloc", cacheKey: "link-\(digest)"
+        ) else { throw HandoffError.filePreparationFailed }
+        return try await BasicClipsDrop.send(file, to: routes.app)
     }
 
     private static func note(_ message: String, in messages: inout [String]) {
         if !messages.contains(message) { messages.append(message) }
-    }
-
-    private static func includes(_ app: URL, in candidates: [URL]) -> Bool {
-        candidates.contains { $0.standardizedFileURL.path == app.standardizedFileURL.path }
     }
 }

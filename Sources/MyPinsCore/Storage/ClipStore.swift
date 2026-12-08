@@ -335,7 +335,7 @@ public final class ClipStore: ObservableObject {
                     originalURL: Clip.pastedImageSource,
                     mimeType: attachedImageMime,
                     kind: .image,
-                    altText: "Attached from clipboard"
+                    altText: "Attached image"
                 )
                 archivedMedia.insert(pasted, at: 0)
             }
@@ -477,6 +477,7 @@ public final class ClipStore: ObservableObject {
         case "image/gif": return "gif"
         case "image/jpeg": return "jpg"
         case "image/webp": return "webp"
+        case "application/x-webloc": return "webloc"
         default: return UTType(mimeType: mimeType)?.preferredFilenameExtension ?? "png"
         }
     }

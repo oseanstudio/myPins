@@ -68,7 +68,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
             let popover = NSPopover()
             popover.contentSize = Self.popoverSize
-            popover.behavior = .transient
+            popover.behavior = .semitransient
             popover.animates = true
             popover.contentViewController = hostingController
             self.popover = popover

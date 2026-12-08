@@ -31,12 +31,12 @@ struct SettingsView: View {
 
                 GroupBox("BasicClips on iPhone") {
                     VStack(alignment: .leading, spacing: 8) {
-                        LabeledContent("Save destination", value: "BasicClips when available")
+                        LabeledContent("Default destination", value: "BasicClips")
                             .font(.caption)
-                        Text("myPins automatically sends saved links and compatible images. Captures that need the local archive stay available in myPins.")
+                        Text("myPins automatically sends compatible links and images to BasicClips. The encrypted vault keeps copies when a save can’t be confirmed.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                        Link("BasicClips setup", destination: URL(string: "https://github.com/oseanstudio/myPins/blob/main/docs/setup.md#basicclips-on-iphone")!)
+                        Link("BasicClips sync help", destination: URL(string: "https://github.com/oseanstudio/myPins/blob/main/docs/setup.md#basicclips-on-iphone")!)
                             .font(.caption)
                         if let status = basicClips.status {
                             Text(status)
