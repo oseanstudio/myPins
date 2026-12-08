@@ -493,6 +493,65 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(gifSaved?.usedStructuredExtraction, false)
     }
 
+    @MainActor
+    func testCaptureCommitsLinkWithPreviewBeforeArchivingMedia() async throws {
+        let directory = try makeTempDir()
+        let page = URL(string: "https://example.com/featured")!
+        let image = URL(string: "https://example.com/featured.gif")!
+        let mock = MockHTTPClient()
+        mock.responses[page.absoluteString] = HTTPResponseData(
+            data: Data("""
+                <meta property="og:title" content="Featured Pin">
+                <meta property="og:image" content="\(image.absoluteString)">
+                """.utf8),
+            statusCode: 200, mimeType: "text/html", finalURL: page
+        )
+        mock.responses[image.absoluteString] = HTTPResponseData(
+            data: Data("GIF89a\u{01}\u{00}\u{01}\u{00}\u{00}\u{00}\u{00};".utf8),
+            statusCode: 200, mimeType: "image/gif", finalURL: image
+        )
+        let store = try ClipStore(appSupportDirectory: directory, httpClient: mock)
+        await store.refreshStateFromVault()
+        store.loadPreview(for: page.absoluteString)
+        for _ in 0..<100 where store.activePreview == nil {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertEqual(store.activePreview?.media.count, 1)
+
+        // Saving a prepared preview must persist the link even if the site stops responding.
+        mock.responses.removeAll()
+        let saved = await store.savePost(rawURL: page.absoluteString, archiveInBackground: true)
+        let pin = try XCTUnwrap(saved)
+        XCTAssertEqual(pin.title, "Featured Pin")
+        XCTAssertTrue(pin.media.isEmpty)
+        XCTAssertNil(store.activePreview)
+        XCTAssertEqual(store.recentClips.first?.id, pin.id)
+
+        store.searchQuery = "does not match"
+        try await store.reloadSearchResults()
+        XCTAssertTrue(store.clips.isEmpty)
+        for _ in 0..<100 where store.recentClips.first?.media.isEmpty != false {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let archive = try await store.basicClipsArchive()
+        XCTAssertEqual(archive?.clips.count, 1)
+        XCTAssertEqual(archive?.clips.first?.id, pin.id)
+        XCTAssertEqual(archive?.clips.first?.media.first?.mimeType, "image/gif")
+    }
+
+    @MainActor
+    func testCaptureSavesCopiedPlainTextAsASearchableNote() async throws {
+        let store = try ClipStore(appSupportDirectory: makeTempDir(), httpClient: MockHTTPClient())
+        await store.refreshStateFromVault()
+        let input = "Ideas for the next release.\nA second line."
+        let saved = await store.savePost(rawURL: input, archiveInBackground: true)
+        XCTAssertEqual(saved?.url, Clip.clipboardTextURL)
+        XCTAssertEqual(saved?.postText, input)
+        store.searchQuery = "second line"
+        try await store.reloadSearchResults()
+        XCTAssertEqual(store.clips.first?.id, saved?.id)
+    }
+
     func testMediaPriorityAndBinaryDetection() async throws {
         let pageURL = URL(string: "https://example.com/post")!
         let html = """

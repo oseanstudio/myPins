@@ -107,38 +107,6 @@ final class BasicClipsHandoff: ObservableObject {
         }
     }
 
-    /// Native drops are sent from the vault so a copy survives an unconfirmed save.
-    /// Existing shortcuts can still save directly when native import is unavailable.
-    func saveCapture(link: URL?, attachment: PinAttachment?) async throws -> Bool {
-        guard link != nil || attachment != nil, let routes = currentRoutes() else { return false }
-        if let link, routes.acceptsLink(link) { return false }
-        if let attachment, attachment.kind != .image { return false }
-        let imageType = attachment.flatMap { UTType(mimeType: $0.mimeType) }
-        if let imageType, BasicClipsDrop.canOpen(imageType, with: routes.app) { return false }
-        let filenameExtension = imageType?.preferredFilenameExtension
-        let shortcuts = await currentShortcuts()
-        guard link == nil || shortcuts.contains(BasicClipsShortcut.name),
-              attachment == nil || (filenameExtension != nil && shortcuts.contains(BasicClipsShortcut.imageName))
-        else { return false }
-
-        if let link {
-            let receipt = try await transfer(.link(link)) {
-                try await BasicClipsShortcut.send(link)
-                return .saved
-            }
-            guard receipt == .saved else { return false }
-        }
-        if let image = attachment, let filenameExtension {
-            let id = BasicClipsDeliveryID.image(VaultCrypto.sha256Hex(image.data))
-            let receipt = try await transfer(id) {
-                try await BasicClipsShortcut.sendImage(image.data, filenameExtension: filenameExtension)
-                return .saved
-            }
-            guard receipt == .saved else { return false }
-        }
-        return true
-    }
-
     private func currentRoutes() -> Routes? {
         guard let app = installedAppURL else { return nil }
         return Routes(app: app, acceptsWebLocations: BasicClipsDrop.acceptsWebLocationFiles(app))

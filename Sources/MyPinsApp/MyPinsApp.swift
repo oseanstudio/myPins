@@ -53,7 +53,7 @@ enum MyPinsEntryPoint {
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
     private static let popoverSize = NSSize(width: 470, height: 650)
     private var statusItem: NSStatusItem?
     private var popover: NSPopover?
@@ -65,6 +65,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let updater = AppUpdater()
     private let basicClips = BasicClipsHandoff()
     private let loginItem = LoginItem()
+    private let popoverNavigation = PinsNavigation()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         do {
@@ -77,7 +78,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 store: store,
                 draft: captureDraft,
                 presentation: .popover,
-                onOpenMainWindow: { [weak self] in self?.openMainWindow() }
+                onOpenMainWindow: { [weak self] in self?.openMainWindow() },
+                navigation: popoverNavigation
             )
             .environmentObject(updater)
             .environmentObject(loginItem)
@@ -97,10 +99,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 button.image = NSImage(systemSymbolName: "pin.fill", accessibilityDescription: "myPins")
                 button.action = #selector(togglePopover(_:))
                 button.target = self
-                button.toolTip = "myPins (⌘⇧P) · Drop a link or file"
-                button.addSubview(MenuDropTarget(button: button, draft: captureDraft) { [weak self] in
-                    self?.showPopover()
-                })
+                button.toolTip = "myPins (⌘⇧P) · Right-click for more options"
+                let menu = makeStatusMenu()
+                button.menu = menu
+                let dropTarget = MenuDropTarget(button: button, draft: captureDraft) { [weak self] in
+                    self?.showCapture()
+                }
+                dropTarget.menu = menu
+                button.addSubview(dropTarget)
             }
             self.statusItem = item
 
@@ -133,18 +139,64 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if popover.isShown {
             popover.performClose(sender)
         } else {
-            showPopover()
+            showCapture(prefillClipboard: true)
         }
     }
 
-    private func showPopover() {
-        guard let popover, !popover.isShown, let button = statusItem?.button else { return }
+    private func makeStatusMenu() -> NSMenu {
+        let menu = NSMenu()
+        menu.delegate = self
+        let entries: [(String, Selector)] = [
+            ("Open Library", #selector(openLibraryFromMenu(_:))),
+            ("Settings…", #selector(openSettingsFromMenu(_:))),
+            ("Check for Updates…", #selector(checkForUpdates(_:)))
+        ]
+        for (title, action) in entries {
+            menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
+        }
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Quit myPins", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q").target = NSApp
+        return menu
+    }
+
+    func menuWillOpen(_ menu: NSMenu) {
+        popover?.performClose(nil)
+    }
+
+    @objc private func openLibraryFromMenu(_ sender: Any?) {
+        openMainWindow()
+    }
+
+    @objc private func openSettingsFromMenu(_ sender: Any?) {
+        popoverNavigation.showSettings = true
+        showPopover()
+    }
+
+    @objc private func checkForUpdates(_ sender: Any?) {
+        openSettingsFromMenu(sender)
+        Task { await updater.check() }
+    }
+
+    private func showCapture(prefillClipboard: Bool = false) {
+        popoverNavigation.showSettings = false
+        popoverNavigation.selectedClip = nil
+        showPopover(prefillClipboard: prefillClipboard)
+    }
+
+    private func showPopover(prefillClipboard: Bool = false) {
+        guard let popover, let button = statusItem?.button else { return }
+        if popover.isShown { return }
         NSApp.activate()
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         popover.contentViewController?.view.window?.makeKey()
+        if prefillClipboard { captureDraft?.prefillFromClipboard() }
         if captureDraft?.isSaving != true {
-            Task {
+            Task { [weak self] in
+                guard let self else { return }
                 await store?.refreshStateFromVault()
+                if prefillClipboard, popover.isShown, !popoverNavigation.showSettings, popoverNavigation.selectedClip == nil {
+                    captureDraft?.prefillFromClipboard()
+                }
             }
         }
     }
@@ -159,12 +211,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             window = mainWindow
         } else {
             window = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 900, height: 700),
+                contentRect: NSRect(x: 0, y: 0, width: 820, height: 660),
                 styleMask: [.titled, .closable, .miniaturizable, .resizable],
                 backing: .buffered,
                 defer: false
             )
-            window.title = "myPins"
+            window.title = "myPins Library"
             window.isReleasedWhenClosed = false
             window.delegate = self
             window.contentViewController = NSHostingController(
@@ -253,7 +305,11 @@ private final class MenuDropTarget: NSView {
     required init?(coder: NSCoder) { fatalError("MenuDropTarget is created in code.") }
 
     override func mouseDown(with event: NSEvent) {
-        button?.mouseDown(with: event)
+        if event.modifierFlags.contains(.control), let menu {
+            NSMenu.popUpContextMenu(menu, with: event, for: self)
+        } else {
+            button?.mouseDown(with: event)
+        }
     }
 
     override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
@@ -274,13 +330,13 @@ private final class MenuDropTarget: NSView {
         let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: nil) as? [URL] ?? []
         if urls.count > 1 { return draft.drop([]) }
         if let url = urls.first {
-            return url.isFileURL ? draft.drop(file: url) : draft.drop([.link(url.absoluteString)])
+            return url.isFileURL ? draft.drop(file: url) : draft.drop([.text(url.absoluteString)])
         }
         if let data = pasteboard.data(forType: .png) ?? pasteboard.data(forType: .tiff) {
             return draft.drop([.image(data)])
         }
         if let text = pasteboard.string(forType: .string) {
-            return draft.drop([.link(text)])
+            return draft.drop([.text(text)])
         }
         return false
     }

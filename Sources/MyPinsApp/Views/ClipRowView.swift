@@ -17,12 +17,18 @@ struct ClipRowView: View {
                 HStack(spacing: 10) {
                     if !clip.media.isEmpty {
                         mediaSection
-                            .frame(width: 108, height: 72)
+                            .frame(width: 86, height: 54)
                             .clipShape(RoundedRectangle(cornerRadius: 6))
+                    } else {
+                        Image(systemName: clip.url == Clip.clipboardTextURL ? "text.alignleft" : "link")
+                            .foregroundStyle(.secondary)
+                            .frame(width: 32, height: 32)
+                            .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 7))
                     }
                     pinMetadata
                 }
-                .padding(8)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 6)
             } else {
                 VStack(alignment: .leading, spacing: 8) {
                     if !clip.media.isEmpty {
@@ -36,8 +42,7 @@ struct ClipRowView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(nsColor: .controlBackgroundColor))
-        .clipShape(RoundedRectangle(cornerRadius: isCompact ? 8 : 12))
+        .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: isCompact ? 8 : 12))
         .contentShape(Rectangle())
         .onTapGesture(perform: onSelect)
     }
@@ -127,7 +132,7 @@ struct ClipRowView: View {
                 showVideoControls: false
             )
             .frame(maxWidth: .infinity)
-            .frame(height: isCompact ? 72 : 195)
+            .frame(height: isCompact ? 54 : 166)
             .clipped()
         } else {
             ScrollView(.horizontal, showsIndicators: false) {
@@ -139,7 +144,7 @@ struct ClipRowView: View {
                             displayMode: .fill,
                             showVideoControls: false
                         )
-                        .frame(width: isCompact ? 96 : 220, height: isCompact ? 72 : 175)
+                        .frame(width: isCompact ? 82 : 192, height: isCompact ? 54 : 150)
                         .clipShape(RoundedRectangle(cornerRadius: 8))
                     }
                 }

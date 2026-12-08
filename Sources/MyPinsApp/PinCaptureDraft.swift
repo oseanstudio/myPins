@@ -7,7 +7,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum PastedPinContent: Transferable {
-    case link(String)
+    case text(String)
     case image(Data)
     case file(PinAttachment)
 
@@ -20,9 +20,9 @@ enum PastedPinContent: Transferable {
         }
         ProxyRepresentation(importing: { (url: URL) in
             if url.isFileURL { return try Self.loadFile(url) }
-            return Self.link(url.absoluteString)
+            return Self.text(url.absoluteString)
         })
-        ProxyRepresentation(importing: { (text: String) in Self.link(text) })
+        ProxyRepresentation(importing: { (text: String) in Self.text(text) })
         FileRepresentation(importedContentType: .data) { file in
             try Self.loadFile(file.file)
         }
@@ -33,7 +33,7 @@ enum PastedPinContent: Transferable {
         if url.pathExtension.lowercased() == "webloc",
            let location = try? PropertyListSerialization.propertyList(from: attachment.data, options: [], format: nil),
            let link = (location as? [String: String])?["URL"] {
-            return .link(link)
+            return .text(link)
         }
         return .file(attachment)
     }
@@ -43,7 +43,10 @@ enum PastedPinContent: Transferable {
 final class PinCaptureDraft: ObservableObject {
     @Published var url = "" {
         didSet {
-            if url != oldValue { schedulePreview() }
+            if url != oldValue {
+                pasteFeedback = nil
+                schedulePreview()
+            }
         }
     }
     @Published var handle = ""
@@ -58,6 +61,7 @@ final class PinCaptureDraft: ObservableObject {
     private let store: ClipStore
     private let basicClips: BasicClipsHandoff
     private var previewTask: Task<Void, Never>?
+    private var lastClipboardChangeCount: Int?
 
     init(store: ClipStore, basicClips: BasicClipsHandoff) {
         self.store = store
@@ -70,7 +74,48 @@ final class PinCaptureDraft: ObservableObject {
     }
 
     var canSave: Bool {
-        !isSaving && !store.isBusy && (!url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || capturedAttachment != nil)
+        store.isUnlocked && !isSaving && !store.isBusy
+            && (!url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || capturedAttachment != nil)
+    }
+
+    private var isEmpty: Bool {
+        url.isEmpty && capturedAttachment == nil && handle.isEmpty && tags.isEmpty && notes.isEmpty
+    }
+
+    func prefillFromClipboard() {
+        guard store.isUnlocked, isEmpty, !isSaving, !store.isBusy else { return }
+        let pasteboard = NSPasteboard.general
+        let changeCount = pasteboard.changeCount
+        guard lastClipboardChangeCount != changeCount else { return }
+        if #available(macOS 15.4, *), pasteboard.accessBehavior == .alwaysDeny { return }
+        let privateTypes = [
+            NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"),
+            NSPasteboard.PasteboardType("org.nspasteboard.TransientType")
+        ]
+        guard pasteboard.availableType(from: privateTypes) == nil else { return }
+        lastClipboardChangeCount = changeCount
+
+        if pasteboard.availableType(from: [.fileURL]) != nil {
+            let files = pasteboard.readObjects(
+                forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]
+            ) as? [URL] ?? []
+            if files.count == 1, let file = files.first {
+                let vaultURL = store.vaultStatus?.vaultURL
+                Task {
+                    let item = await Task.detached(priority: .userInitiated) {
+                        try? PastedPinContent.loadFile(file)
+                    }.value
+                    guard let item, isEmpty, store.isUnlocked, store.vaultStatus?.vaultURL == vaultURL,
+                          pasteboard.changeCount == changeCount else { return }
+                    paste([item])
+                }
+            }
+        } else if let data = pasteboard.data(forType: .png) ?? pasteboard.data(forType: .tiff) {
+            paste([.image(data)])
+        } else if let text = pasteboard.string(forType: .URL) ?? pasteboard.string(forType: .string),
+                  !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            paste([.text(text)])
+        }
     }
 
     @discardableResult
@@ -79,14 +124,10 @@ final class PinCaptureDraft: ObservableObject {
         pasteFeedback = nil
         for item in items {
             switch item {
-            case .link(let text):
-                guard let detected = PostExtractor.normalizeInputURL(text),
-                      let host = detected.host, !host.isEmpty else { continue }
-                if url != detected.absoluteString {
-                    url = detected.absoluteString
-                } else if store.activePreview == nil && !store.isPreviewLoading {
-                    schedulePreview()
-                }
+            case .text(let text):
+                let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty else { continue }
+                url = PostExtractor.normalizeInputURL(trimmed)?.absoluteString ?? trimmed
                 return true
             case .image(let data):
                 guard let image = NSBitmapImageRep(data: data),
@@ -100,7 +141,7 @@ final class PinCaptureDraft: ObservableObject {
                 return true
             }
         }
-        pasteFeedback = "Choose a web link or file."
+        pasteFeedback = "Choose text, a web link, or a file."
         return false
     }
 
@@ -140,7 +181,7 @@ final class PinCaptureDraft: ObservableObject {
 
     private func canReceiveDrop() -> Bool {
         guard store.isUnlocked, !isSaving, !store.isBusy else { return false }
-        guard !canSave, handle.isEmpty, tags.isEmpty, notes.isEmpty else {
+        guard isEmpty else {
             pasteFeedback = "Save or clear the current pin before dropping another."
             return false
         }
@@ -177,33 +218,21 @@ final class PinCaptureDraft: ObservableObject {
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
         let capturedNotes = notes
-        let originalLink = PostExtractor.normalizeInputURL(rawURL).flatMap { BasicClipsShortcut.webURL($0) }
-        let needsLocalMetadata = manualHandle != nil || !parsedTags.isEmpty || !capturedNotes.isEmpty
         isSaving = true
 
         Task {
             defer { isSaving = false }
-            var deliveryIssue: String?
-            if !needsLocalMetadata, rawURL.isEmpty || originalLink != nil {
-                do {
-                    if try await basicClips.saveCapture(link: originalLink, attachment: attachment) {
-                        clear()
-                        pasteFeedback = "Saved in BasicClips."
-                        return
-                    }
-                } catch {
-                    deliveryIssue = error.localizedDescription
-                }
-            }
             if await store.savePost(
                 rawURL: effectiveURL,
                 manualHandle: manualHandle,
                 tags: parsedTags,
                 notes: capturedNotes,
-                attachedFile: attachment
+                attachedFile: attachment,
+                archiveInBackground: true
             ) != nil {
                 clear()
-                pasteFeedback = deliveryIssue.map { "Saved in myPins. \($0)" } ?? "Saved in myPins."
+                pasteFeedback = "Pin saved"
+                basicClips.requestSync(using: store)
             }
         }
     }

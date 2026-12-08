@@ -2,7 +2,15 @@
 
 import AppKit
 import MyPinsCore
+import Observation
 import SwiftUI
+
+@MainActor
+@Observable
+final class PinsNavigation {
+    var showSettings = false
+    var selectedClip: Clip?
+}
 
 struct PinsRootView: View {
     enum Presentation {
@@ -15,9 +23,7 @@ struct PinsRootView: View {
     @EnvironmentObject private var updater: AppUpdater
     let presentation: Presentation
     var onOpenMainWindow: (() -> Void)? = nil
-
-    @State private var selectedClip: Clip?
-    @State private var showSettings: Bool = false
+    @State var navigation = PinsNavigation()
     @State private var isDropTargeted = false
 
     private var isCompact: Bool { presentation == .popover }
@@ -27,23 +33,27 @@ struct PinsRootView: View {
             headerBar
             Divider()
 
-            if showSettings {
-                SettingsView(store: store, onDone: { showSettings = false })
+            if navigation.showSettings {
+                SettingsView(store: store)
             } else if store.vaultStatus == nil && store.lastError == nil {
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if !store.isUnlocked {
                 UnlockVaultView(store: store)
-            } else if let clip = selectedClip {
+            } else if let selected = navigation.selectedClip {
+                let clip = store.clips.first(where: { $0.id == selected.id })
+                    ?? store.recentClips.first(where: { $0.id == selected.id })
+                    ?? selected
                 ClipDetailView(
                     store: store,
                     clip: clip,
-                    onBack: { selectedClip = nil },
+                    onBack: { navigation.selectedClip = nil },
                     onFilterByHandle: { handle in
-                        selectedClip = nil
+                        navigation.selectedClip = nil
                         updateSearchQuery(handle)
                     }
                 )
+                .id(clip.id)
             } else {
                 mainFeedView
             }
@@ -51,11 +61,11 @@ struct PinsRootView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(nsColor: .windowBackgroundColor))
         .dropDestination(for: PastedPinContent.self) { items, _ in
-            guard store.isUnlocked, !showSettings, draft.drop(items) else { return false }
-            selectedClip = nil
+            guard store.isUnlocked, !navigation.showSettings, draft.drop(items) else { return false }
+            navigation.selectedClip = nil
             return true
         } isTargeted: { targeted in
-            isDropTargeted = targeted && store.isUnlocked && !showSettings
+            isDropTargeted = targeted && store.isUnlocked && !navigation.showSettings
         }
         .overlay {
             if isDropTargeted {
@@ -65,73 +75,66 @@ struct PinsRootView: View {
                     .allowsHitTesting(false)
             }
         }
-        .onChange(of: store.vaultStatus?.vaultURL) { _, _ in selectedClip = nil }
+        .onChange(of: store.vaultStatus?.vaultURL) { _, _ in navigation.selectedClip = nil }
     }
 
     private var headerBar: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "pin.fill")
-                .foregroundStyle(.tint)
-            Text("myPins")
+        HStack(spacing: 10) {
+            Label(navigation.showSettings ? "Settings" : (isCompact ? "myPins" : "Library"),
+                  systemImage: navigation.showSettings ? "gearshape" : "pin.fill")
                 .font(.headline)
+                .labelStyle(.titleAndIcon)
 
-            if let status = store.vaultStatus {
+            if isCompact, !navigation.showSettings, let status = store.vaultStatus {
                 Label(
-                    status.locationKind == .iCloudDrive ? "iCloud E2EE" : "Vault E2EE",
-                    systemImage: "lock.shield.fill"
+                    status.locationKind == .iCloudDrive ? "iCloud Drive" : "Encrypted vault",
+                    systemImage: status.locationKind == .iCloudDrive ? "icloud" : "lock"
                 )
-                .font(.caption2.weight(.medium))
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(status.locationKind == .iCloudDrive ? Color.green.opacity(0.16) : Color.secondary.opacity(0.15))
-                .foregroundStyle(status.locationKind == .iCloudDrive ? .green : .secondary)
-                .clipShape(Capsule())
+                .font(.caption)
+                .foregroundStyle(.secondary)
                 .help(status.vaultURL.path)
             }
 
             Spacer()
 
-            if let update = updater.available, !showSettings {
-                Button {
-                    showSettings = true
-                } label: {
-                    Label("myPins \(update.version) available", systemImage: "arrow.down.circle.fill")
-                        .labelStyle(.iconOnly)
+            if navigation.showSettings {
+                Button("Done") {
+                    navigation.showSettings = false
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(.tint)
-                .help("myPins \(update.version) available")
-            }
-
-            Button {
-                Task { await store.refreshStateFromVault() }
-            } label: {
-                Image(systemName: "arrow.triangle.2.circlepath")
-            }
-            .buttonStyle(.plain)
-            .help("Sync & rescan vault")
-
-            Button {
-                showSettings.toggle()
-            } label: {
-                Image(systemName: showSettings ? "xmark.circle.fill" : "gearshape")
-            }
-            .buttonStyle(.plain)
-            .help("myPins Settings")
-
-            if let onOpenMainWindow {
-                Button(action: onOpenMainWindow) {
-                    Label("Open myPins window", systemImage: "arrow.up.right.square")
-                        .labelStyle(.iconOnly)
-                        .frame(width: 26, height: 24)
-                        .contentShape(Rectangle())
+                .keyboardShortcut(.escape, modifiers: [])
+            } else {
+                if let update = updater.available {
+                    toolbarButton("myPins \(update.version) available", icon: "arrow.down.circle.fill") {
+                        navigation.showSettings = true
+                    }
+                    .foregroundStyle(.tint)
                 }
-                .buttonStyle(.borderless)
-                .help("Open myPins window")
+                toolbarButton("Refresh vault", icon: "arrow.clockwise") {
+                    Task { await store.refreshStateFromVault() }
+                }
+                .disabled(store.isBusy)
+                toolbarButton("Settings", icon: "gearshape") {
+                    navigation.showSettings = true
+                }
+                if let onOpenMainWindow {
+                    toolbarButton("Open Library", icon: "macwindow", action: onOpenMainWindow)
+                }
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
+        .padding(.horizontal, 14)
+        .frame(height: 42)
+        .background(.bar)
+    }
+
+    private func toolbarButton(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: icon)
+                .labelStyle(.iconOnly)
+                .frame(width: 26, height: 24)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .help(title)
     }
 
     private var mainFeedView: some View {
@@ -147,7 +150,7 @@ struct PinsRootView: View {
     private var quickCaptureSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                TextField("Paste or drop a link or file…", text: $draft.url)
+                TextField("Paste text or drop a link or file…", text: $draft.url)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit { draft.save() }
 
@@ -166,7 +169,7 @@ struct PinsRootView: View {
                     draft.paste(items)
                 }
                 .labelStyle(.iconOnly)
-                .help("Paste a link or file")
+                .help("Paste text, a link, or a file")
 
                 Button {
                     draft.save()
@@ -174,13 +177,14 @@ struct PinsRootView: View {
                     if draft.isSaving || store.isBusy {
                         ProgressView()
                             .controlSize(.small)
-                            .frame(width: 56)
+                            .frame(width: 48)
                     } else {
                         Text("Save")
-                            .frame(width: 56)
+                            .frame(width: 48)
                     }
                 }
                 .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.return, modifiers: .command)
                 .disabled(!draft.canSave)
 
                 Button {
@@ -191,14 +195,14 @@ struct PinsRootView: View {
                     Image(systemName: draft.showOptions ? "chevron.up" : "slider.horizontal.3")
                 }
                 .buttonStyle(.bordered)
-                .help("@username override, tags & notes")
+                .help("Add tags, notes, or a handle")
             }
 
             // Live Save Preview Card (shows media + @username before saving!)
             if store.isPreviewLoading {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text("Loading post preview, @username & media…")
+                    Text("Loading preview…")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -221,7 +225,9 @@ struct PinsRootView: View {
                             .resizable()
                             .scaledToFill()
                             .frame(width: 56, height: 44)
+                            .clipped()
                             .clipShape(RoundedRectangle(cornerRadius: 6))
+                            .allowsHitTesting(false)
                     } else {
                         Image(systemName: "doc")
                             .foregroundStyle(.secondary)
@@ -251,7 +257,7 @@ struct PinsRootView: View {
             }
 
             if let feedback = draft.pasteFeedback {
-                Text(feedback)
+                Label(feedback, systemImage: feedback == "Pin saved" ? "checkmark.circle.fill" : "info.circle")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -261,7 +267,7 @@ struct PinsRootView: View {
                     HStack(spacing: 6) {
                         TextField("@username (optional override)", text: $draft.handle)
                             .textFieldStyle(.roundedBorder)
-                        TextField("tags, comma-separated", text: $draft.tags)
+                    TextField("Tags, comma-separated", text: $draft.tags)
                             .textFieldStyle(.roundedBorder)
                     }
                     TextField("Notes (optional)", text: $draft.notes)
@@ -287,20 +293,21 @@ struct PinsRootView: View {
                 Text(error)
                     .font(.caption)
                     .foregroundStyle(.red)
-                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(10)
-        .disabled(store.isBusy || draft.isSaving)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .disabled(draft.isSaving)
     }
 
     private var searchAndFilterSection: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 8) {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass")
                     .foregroundStyle(.secondary)
                 TextField(
-                    "Search @username, post text, links, tags…",
+                    "Search pins",
                     text: Binding(get: { store.searchQuery }, set: { updateSearchQuery($0) })
                 )
                 .textFieldStyle(.plain)
@@ -311,49 +318,36 @@ struct PinsRootView: View {
                         Image(systemName: "xmark.circle.fill")
                             .foregroundStyle(.secondary)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Clear search")
                 }
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
-            .background(Color(nsColor: .controlBackgroundColor))
-            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .padding(.horizontal, 9)
+            .frame(height: 28)
+            .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 7))
 
-            HStack(spacing: 6) {
-                ForEach(ClipFilter.allCases) { filter in
-                    Button {
-                        if store.selectedFilter != filter {
-                            store.selectedFilter = filter
-                            reloadSearchResults()
-                        }
-                    } label: {
-                        Text(filter.rawValue)
-                            .font(.caption.weight(store.selectedFilter == filter ? .semibold : .regular))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(store.selectedFilter == filter ? Color.accentColor.opacity(0.2) : Color.clear)
-                            .clipShape(Capsule())
+            HStack(spacing: 12) {
+                Picker("Filter pins", selection: $store.selectedFilter) {
+                    ForEach(ClipFilter.allCases) { filter in
+                        Text(filter.rawValue).tag(filter)
                     }
-                    .buttonStyle(.plain)
                 }
-                Spacer()
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .onChange(of: store.selectedFilter) { _, _ in reloadSearchResults() }
 
                 if store.sortMode == .relevance {
                     Label(SortMode.relevance.rawValue, systemImage: SortMode.relevance.systemImage)
-                        .font(.caption2.weight(.medium))
+                        .font(.caption)
                         .foregroundStyle(.secondary)
-                        .help("Search results are ordered by relevance.")
+                        .fixedSize()
                 } else {
                     browseSortMenu
                 }
-
-                Text("\(store.clips.count) pins")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
     }
 
     private var browseSortMenu: some View {
@@ -368,11 +362,7 @@ struct PinsRootView: View {
             }
         } label: {
             Label(store.preferences.sortMode.rawValue, systemImage: store.preferences.sortMode.systemImage)
-                .font(.caption2.weight(.medium))
-                .padding(.horizontal, 6)
-                .padding(.vertical, 3)
-                .background(Color(nsColor: .controlBackgroundColor))
-                .clipShape(RoundedRectangle(cornerRadius: 5))
+                .font(.caption)
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
@@ -382,40 +372,38 @@ struct PinsRootView: View {
     private var clipsFeedSection: some View {
         Group {
             if store.clips.isEmpty {
-                VStack(spacing: 10) {
-                    Spacer()
-                    Image(systemName: "photo.on.rectangle.angled")
-                        .font(.system(size: 32))
-                        .foregroundStyle(.secondary)
-                    Text(store.searchQuery.isEmpty ? "No pins saved yet" : "No matching pins")
-                        .font(.subheadline.weight(.medium))
-                    if store.searchQuery.isEmpty {
-                        Text("Drop or paste a link or file.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, 32)
-                        if store.vaultStatus?.locationKind == .localFallback {
-                            Button("Looking for pins in iCloud Drive?") { showSettings = true }
-                                .buttonStyle(.link)
-                                .font(.caption)
-                        }
+                let hasFilter = !store.searchQuery.isEmpty || store.selectedFilter != .all
+                ContentUnavailableView {
+                    Label(hasFilter ? "No matching pins" : "No pins yet",
+                          systemImage: hasFilter ? "magnifyingglass" : "pin")
+                } description: {
+                    Text(hasFilter ? "Try a different search or filter." : "Paste text or drop a link or file to get started.")
+                } actions: {
+                    if !hasFilter, store.vaultStatus?.locationKind == .localFallback {
+                        Button("Open iCloud Vault…") { navigation.showSettings = true }
+                            .buttonStyle(.link)
                     }
-                    Spacer()
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
                     if isCompact {
-                        LazyVStack(spacing: 6) {
+                        LazyVStack(spacing: 5) {
                             clipCards
                         }
-                        .padding(8)
+                        .padding(10)
                     } else {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 250), spacing: 12, alignment: .top)], spacing: 12) {
-                            clipCards
+                        VStack(alignment: .leading, spacing: 16) {
+                            if store.searchQuery.isEmpty, store.selectedFilter == .all {
+                                LibraryOverview(store: store) { navigation.selectedClip = $0 }
+                                Text("All Pins")
+                                    .font(.headline)
+                            }
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 12, alignment: .top)], spacing: 12) {
+                                clipCards
+                            }
                         }
-                        .padding(12)
+                        .padding(16)
                     }
                 }
             }
@@ -428,7 +416,7 @@ struct PinsRootView: View {
                 store: store,
                 clip: clip,
                 isCompact: isCompact,
-                onSelect: { selectedClip = clip },
+                onSelect: { navigation.selectedClip = clip },
                 onFilterByHandle: { updateSearchQuery($0) }
             )
         }
@@ -467,7 +455,9 @@ private struct LiveSavePreviewCard: View {
                     )
                     .frame(maxWidth: .infinity)
                     .frame(height: isCompact ? 84 : 150)
+                    .clipped()
                     .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .allowsHitTesting(false)
                 } else {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
@@ -482,7 +472,9 @@ private struct LiveSavePreviewCard: View {
                                     showVideoControls: false
                                 )
                                 .frame(width: isCompact ? 104 : 170, height: isCompact ? 76 : 130)
+                                .clipped()
                                 .clipShape(RoundedRectangle(cornerRadius: 8))
+                                .allowsHitTesting(false)
                             }
                         }
                     }
@@ -493,32 +485,30 @@ private struct LiveSavePreviewCard: View {
                     .scaledToFill()
                     .frame(maxWidth: .infinity)
                 .frame(height: isCompact ? 84 : 130)
+                .clipped()
                     .clipShape(RoundedRectangle(cornerRadius: 8))
+                .allowsHitTesting(false)
             }
 
             HStack(spacing: 6) {
                 if let handle = preview.draft.uploaderHandle {
                     Text(handle)
                         .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Color.accentColor.opacity(0.16))
-                        .foregroundStyle(Color.accentColor)
-                        .clipShape(Capsule())
+                        .foregroundStyle(.tint)
                 }
                 Text(preview.draft.platform)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                 if !preview.media.isEmpty {
-                    Text("• \(preview.media.count) media ready")
+                    Label("\(preview.media.count) ready", systemImage: "photo.on.rectangle")
                         .font(.caption2)
-                        .foregroundStyle(.green)
+                        .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button("Dismiss", action: onDismiss)
-                    .font(.caption2)
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
+                Button("Clear preview", systemImage: "xmark", action: onDismiss)
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                    .help("Clear preview")
             }
 
             let summary = preview.draft.title.isEmpty ? preview.draft.postText : preview.draft.title
@@ -529,11 +519,6 @@ private struct LiveSavePreviewCard: View {
             }
         }
         .padding(8)
-        .background(Color.accentColor.opacity(0.08))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10)
-                .stroke(Color.accentColor.opacity(0.28), lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 10))
     }
 }

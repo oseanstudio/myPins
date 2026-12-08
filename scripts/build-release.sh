@@ -36,7 +36,7 @@ mkdir "$stage/mount"
 hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$stage/mount" "$dist/$asset"
 mount="$stage/mount"
 codesign --verify --deep --strict -R '=identifier = "org.mypins.app"' "$mount/myPins.app"
-[[ "$("$mount/myPins.app/Contents/MacOS/myPins" --version)" == "${MYPINS_VERSION:-0.4.3}" ]]
+[[ "$("$mount/myPins.app/Contents/MacOS/myPins" --version)" == "${MYPINS_VERSION:-0.4.4}" ]]
 [[ "$(plutil -extract CFBundleIconFile raw "$mount/myPins.app/Contents/Info.plist")" == myPins.icns ]]
 [[ -s "$mount/myPins.app/Contents/Resources/myPins.icns" ]]
 [[ "$(readlink "$mount/Applications")" == /Applications ]]

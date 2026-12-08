@@ -52,6 +52,7 @@ public struct ArchivedMedia: Codable, Identifiable, Hashable, Sendable {
 public struct Clip: Codable, Identifiable, Hashable, Sendable {
     public static let clipboardImageURL = "https://clipboard.local/image"
     public static let clipboardFileURL = "https://clipboard.local/file"
+    public static let clipboardTextURL = "https://clipboard.local/text"
     public static let pastedImageSource = "clipboard://pasted"
     public static let attachmentFileSource = "clipboard://file"
 

@@ -6,9 +6,10 @@ import SwiftUI
 
 struct ClipDetailView: View {
     @ObservedObject var store: ClipStore
-    @State private var editableClip: Clip
+    let clip: Clip
     @State private var tagsText: String
     @State private var handleText: String
+    @State private var notesText: String
     @State private var showFullArchiveText: Bool = false
 
     let onBack: () -> Void
@@ -21,9 +22,10 @@ struct ClipDetailView: View {
         onFilterByHandle: @escaping (String) -> Void
     ) {
         self.store = store
-        self._editableClip = State(initialValue: clip)
+        self.clip = clip
         self._tagsText = State(initialValue: clip.tags.joined(separator: ", "))
         self._handleText = State(initialValue: clip.uploaderHandle ?? "")
+        self._notesText = State(initialValue: clip.notes)
         self.onBack = onBack
         self.onFilterByHandle = onFilterByHandle
     }
@@ -34,42 +36,38 @@ struct ClipDetailView: View {
                 Button(action: onBack) {
                     Label("Back", systemImage: "chevron.left")
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.borderless)
 
                 Spacer()
 
                 Button {
-                    Task {
-                        editableClip.isFavorite.toggle()
-                        await saveEdits()
-                    }
+                    Task { await store.toggleFavorite(clip) }
                 } label: {
-                    Image(systemName: editableClip.isFavorite ? "heart.fill" : "heart")
-                        .foregroundStyle(editableClip.isFavorite ? .red : .secondary)
+                    Image(systemName: clip.isFavorite ? "heart.fill" : "heart")
+                        .foregroundStyle(clip.isFavorite ? .red : .secondary)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.borderless)
+                .help(clip.isFavorite ? "Remove from Favorites" : "Add to Favorites")
 
                 Button {
-                    Task {
-                        editableClip.isArchived.toggle()
-                        await saveEdits()
-                    }
+                    Task { await store.toggleArchived(clip) }
                 } label: {
-                    Image(systemName: editableClip.isArchived ? "tray.and.arrow.up.fill" : "archivebox")
+                    Image(systemName: clip.isArchived ? "tray.and.arrow.up.fill" : "archivebox")
                 }
-                .buttonStyle(.plain)
-                .help(editableClip.isArchived ? "Unarchive" : "Archive")
+                .buttonStyle(.borderless)
+                .help(clip.isArchived ? "Unarchive" : "Archive")
 
                 Button(role: .destructive) {
                     Task {
-                        await store.deleteClip(editableClip)
+                        await store.deleteClip(clip)
                         onBack()
                     }
                 } label: {
                     Image(systemName: "trash")
                         .foregroundStyle(.red)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.borderless)
+                .help("Delete pin")
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
@@ -78,16 +76,16 @@ struct ClipDetailView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    if !editableClip.media.isEmpty {
+                    if !clip.media.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
-                            ForEach(editableClip.media) { item in
+                            ForEach(clip.media) { item in
                                 ArchivedMediaDetailCard(store: store, media: item)
                             }
                         }
                     }
 
                     HStack(spacing: 6) {
-                        if let handle = editableClip.uploaderHandle {
+                        if let handle = clip.uploaderHandle {
                             Button {
                                 onFilterByHandle(handle)
                             } label: {
@@ -101,30 +99,32 @@ struct ClipDetailView: View {
                             }
                             .buttonStyle(.plain)
                         }
-                        if let displayName = editableClip.uploaderDisplayName, !displayName.isEmpty {
+                        if let displayName = clip.uploaderDisplayName, !displayName.isEmpty {
                             Text(displayName)
                                 .font(.caption.weight(.medium))
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Text(editableClip.platform)
+                        Text(clip.platform)
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
 
-                    Text(editableClip.displayTitle)
-                        .font(.headline)
-                        .textSelection(.enabled)
+                    if clip.url != Clip.clipboardTextURL {
+                        Text(clip.displayTitle)
+                            .font(.title3.weight(.semibold))
+                            .textSelection(.enabled)
+                    }
 
-                    if !editableClip.postText.isEmpty {
-                        Text(editableClip.postText)
+                    if !clip.postText.isEmpty {
+                        Text(clip.postText)
                             .font(.body)
                             .textSelection(.enabled)
                     }
 
-                    if editableClip.url != Clip.clipboardImageURL && editableClip.url != Clip.clipboardFileURL {
+                    if ![Clip.clipboardImageURL, Clip.clipboardFileURL, Clip.clipboardTextURL].contains(clip.url) {
                         HStack(spacing: 8) {
-                            if let url = URL(string: editableClip.url) {
+                            if let url = URL(string: clip.url) {
                                 Button {
                                     NSWorkspace.shared.open(url)
                                 } label: {
@@ -133,14 +133,14 @@ struct ClipDetailView: View {
                                 .buttonStyle(.bordered)
                                 .controlSize(.small)
                             }
-                            if let url = BasicClipsShortcut.webURL(for: editableClip) {
+                            if let url = BasicClipsShortcut.webURL(for: clip) {
                                 ShareLink("Share Link", item: url)
                                     .buttonStyle(.bordered)
                                     .controlSize(.small)
                             }
                             Button {
                                 NSPasteboard.general.clearContents()
-                                NSPasteboard.general.setString(editableClip.url, forType: .string)
+                                NSPasteboard.general.setString(clip.url, forType: .string)
                             } label: {
                                 Label("Copy Link", systemImage: "link")
                             }
@@ -155,7 +155,7 @@ struct ClipDetailView: View {
                                 .textFieldStyle(.roundedBorder)
                             TextField("Tags (comma-separated)", text: $tagsText)
                                 .textFieldStyle(.roundedBorder)
-                            TextField("Personal notes…", text: $editableClip.notes, axis: .vertical)
+                            TextField("Personal notes…", text: $notesText, axis: .vertical)
                                 .lineLimit(2...5)
                                 .textFieldStyle(.roundedBorder)
 
@@ -168,9 +168,9 @@ struct ClipDetailView: View {
                         .padding(4)
                     }
 
-                    if !editableClip.rawExtractedText.isEmpty {
+                    if clip.url != Clip.clipboardTextURL, !clip.rawExtractedText.isEmpty {
                         DisclosureGroup("Full Offline Text Snapshot", isExpanded: $showFullArchiveText) {
-                            Text(editableClip.rawExtractedText)
+                            Text(clip.rawExtractedText)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .textSelection(.enabled)
@@ -182,15 +182,24 @@ struct ClipDetailView: View {
                 .padding(12)
             }
         }
+        .onChange(of: clip.uploaderHandle) { old, new in
+            if handleText == (old ?? "") { handleText = new ?? "" }
+        }
     }
 
     private func saveEdits() async {
-        editableClip.uploaderHandle = Clip.normalizeHandle(handleText)
-        editableClip.tags = tagsText
+        let handle = Clip.normalizeHandle(handleText)
+        let tags = tagsText
             .split(separator: ",")
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
-        await store.updateClip(editableClip)
+        let notes = notesText
+        let handleChanged = handle != clip.uploaderHandle
+        await store.editClip(id: clip.id) { pin in
+            if handleChanged { pin.uploaderHandle = handle }
+            pin.tags = tags
+            pin.notes = notes
+        }
     }
 }
 

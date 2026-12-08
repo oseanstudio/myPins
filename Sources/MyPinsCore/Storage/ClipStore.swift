@@ -2,6 +2,7 @@
 
 import AppKit
 import Foundation
+import LocalAuthentication
 import UniformTypeIdentifiers
 
 public struct AppPreferences: Codable, Sendable {
@@ -49,6 +50,7 @@ public struct AppPreferences: Codable, Sendable {
 @MainActor
 public final class ClipStore: ObservableObject {
     @Published public private(set) var clips: [Clip] = []
+    @Published public private(set) var recentClips: [Clip] = []
     @Published public private(set) var vaultStatus: VaultStatus?
     @Published public private(set) var isUnlocked: Bool = false
     @Published public private(set) var isBusy: Bool = false
@@ -76,6 +78,7 @@ public final class ClipStore: ObservableObject {
     private var previewTask: Task<Void, Never>?
     private var activePreviewInputURL: URL?
     private var searchRevision = 0
+    private var vaultRevision = 0
 
     public init(
         vaultURL: URL? = nil,
@@ -150,6 +153,7 @@ public final class ClipStore: ObservableObject {
         searchRevision += 1
         isUnlocked = false
         clips = []
+        recentClips = []
         vaultStatus = nil
         lastError = nil
         mediaCache.removeAllObjects()
@@ -167,27 +171,26 @@ public final class ClipStore: ObservableObject {
     }
 
     public func refreshStateFromVault() async {
-        guard let vault else { return }
+        guard let vault, !isBusy else { return }
+        let revision = vaultRevision
         let unlocked = await vault.isUnlocked
-        guard self.vault === vault else { return }
+        guard self.vault === vault, revision == vaultRevision else { return }
         if unlocked {
             do {
                 let allClips = try await vault.loadAllClips()
-                guard self.vault === vault else { return }
+                guard self.vault === vault, revision == vaultRevision else { return }
                 try await searchIndex.replaceAll(with: allClips)
-                guard self.vault === vault else { return }
+                guard self.vault === vault, revision == vaultRevision else { return }
                 self.isUnlocked = true
-                try await reloadSearchResults()
-                let status = await vault.status(clipCount: allClips.count, lastSyncedAt: Date())
-                guard self.vault === vault else { return }
-                self.vaultStatus = status
+                try await reloadLibrary(for: vault)
                 self.lastError = nil
             } catch {
-                self.lastError = error.localizedDescription
+                if self.vault === vault, revision == vaultRevision { self.lastError = error.localizedDescription }
             }
         } else {
             self.isUnlocked = false
             self.clips = []
+            self.recentClips = []
             let status = await vault.status(clipCount: 0, lastSyncedAt: nil)
             guard self.vault === vault else { return }
             self.vaultStatus = status
@@ -195,6 +198,7 @@ public final class ClipStore: ObservableObject {
     }
 
     public func reloadSearchResults() async throws {
+        guard isUnlocked else { return }
         searchRevision += 1
         let revision = searchRevision
         let results = try await searchIndex.search(
@@ -205,6 +209,17 @@ public final class ClipStore: ObservableObject {
         if revision == searchRevision {
             clips = results
         }
+    }
+
+    private func reloadLibrary(for vault: EncryptedVault) async throws {
+        let revision = vaultRevision
+        try await reloadSearchResults()
+        let recent = try await searchIndex.search(query: "", limit: 12, sort: .newest)
+        let count = try await searchIndex.clipCount()
+        let status = await vault.status(clipCount: count, lastSyncedAt: Date())
+        guard self.vault === vault, revision == vaultRevision else { return }
+        recentClips = recent
+        vaultStatus = status
     }
 
     public func setSortMode(_ mode: SortMode) {
@@ -273,12 +288,14 @@ public final class ClipStore: ObservableObject {
         notes: String = "",
         attachedImageData: Data? = nil,
         attachedImageMime: String = "image/png",
-        attachedFile: PinAttachment? = nil
+        attachedFile: PinAttachment? = nil,
+        archiveInBackground: Bool = false
     ) async -> Clip? {
         guard !isBusy, let vault else { return nil }
         isBusy = true
+        vaultRevision += 1
         lastError = nil
-        statusMessage = "Extracting post, @username & media…"
+        statusMessage = "Saving pin…"
         defer {
             isBusy = false
             statusMessage = nil
@@ -293,9 +310,17 @@ public final class ClipStore: ObservableObject {
                 enablePlatformAPIFallbacks: preferences.enablePlatformAPIFallbacks
             )
 
-            let normalizedInput = PostExtractor.normalizeInputURL(rawURL)
+            let input = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            let normalizedInput = PostExtractor.normalizeInputURL(input)
+            let preview = activePreview.flatMap { candidate -> LivePostPreview? in
+                guard let normalizedInput,
+                      normalizedInput == activePreviewInputURL || normalizedInput.absoluteString == candidate.draft.url
+                else { return nil }
+                return candidate
+            }
             if isPreviewLoading { clearPreview() }
             let draft: ExtractedPostDraft
+            var deferredURL: URL?
             var archivedMedia: [ArchivedMedia] = []
 
             if let attachment, rawURL == Clip.clipboardImageURL || rawURL == Clip.clipboardFileURL {
@@ -306,22 +331,19 @@ public final class ClipStore: ObservableObject {
                     publishedAt: nil, mediaCandidates: [], archiveStatus: .complete
                 )
                 statusMessage = "Encrypting attachment…"
-            } else if let preview = activePreview,
-               let normalizedInput,
-               normalizedInput == activePreviewInputURL || normalizedInput.absoluteString == preview.draft.url {
+            } else if let normalizedInput, archiveInBackground {
+                draft = preview?.draft ?? PostExtractor.linkOnlyDraft(for: normalizedInput)
+                deferredURL = normalizedInput
+            } else if let preview {
                 draft = preview.draft
                 statusMessage = "Encrypting media & post to vault…"
-                for item in preview.media {
-                    if let stored = try? await vault.storeMedia(
-                        data: item.data,
-                        originalURL: item.originalURL,
-                        mimeType: item.mimeType,
-                        kind: item.kind,
-                        altText: item.altText
-                    ) {
-                        archivedMedia.append(stored)
-                    }
-                }
+                archivedMedia = await archivePreviewMedia(preview, in: vault)
+            } else if archiveInBackground, normalizedInput == nil, !input.isEmpty {
+                draft = ExtractedPostDraft(
+                    url: Clip.clipboardTextURL, title: "", postText: input, rawExtractedText: input,
+                    uploaderHandle: nil, uploaderDisplayName: nil, platform: "note",
+                    publishedAt: nil, mediaCandidates: [], archiveStatus: .complete
+                )
             } else {
                 draft = try await extractor.extractPost(from: rawURL, options: options)
                 statusMessage = "Encrypting media & post to vault…"
@@ -345,6 +367,12 @@ public final class ClipStore: ObservableObject {
             }
 
             let chosenHandle = Clip.normalizeHandle(manualHandle) ?? draft.uploaderHandle
+            let archiveStatus: ArchiveStatus
+            if deferredURL != nil {
+                archiveStatus = .partial
+            } else {
+                archiveStatus = archivedMedia.isEmpty ? draft.archiveStatus : .complete
+            }
             let clip = Clip(
                 url: draft.url,
                 title: draft.title,
@@ -357,16 +385,20 @@ public final class ClipStore: ObservableObject {
                 media: archivedMedia,
                 tags: tags.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty },
                 notes: notes,
-                archiveStatus: (!archivedMedia.isEmpty || draft.archiveStatus == .complete) ? .complete : draft.archiveStatus,
+                archiveStatus: archiveStatus,
                 usedStructuredExtraction: draft.usedStructuredExtraction
             )
 
             try await vault.saveClip(clip)
-            try await searchIndex.upsert(clip)
-            try await reloadSearchResults()
-            let total = try await searchIndex.search(query: "", filter: .all, limit: 10_000, sort: .newest).count
-            self.vaultStatus = await vault.status(clipCount: total, lastSyncedAt: Date())
-            clearPreview()
+            if self.vault === vault {
+                clearPreview()
+                await indexSavedClip(clip, in: vault)
+            }
+            if let url = deferredURL {
+                Task { [weak self] in
+                    await self?.archiveCapture(clip, from: url, preview: preview, options: options, in: vault)
+                }
+            }
             return clip
         } catch {
             self.lastError = error.localizedDescription
@@ -374,40 +406,100 @@ public final class ClipStore: ObservableObject {
         }
     }
 
-    public func updateClip(_ clip: Clip) async {
-        guard let vault else { return }
-        var updated = clip
-        updated.updatedAt = Date()
-        updated.uploaderHandle = Clip.normalizeHandle(clip.uploaderHandle)
+    private func archivePreviewMedia(_ preview: LivePostPreview, in vault: EncryptedVault) async -> [ArchivedMedia] {
+        var archived: [ArchivedMedia] = []
+        for item in preview.media {
+            if let media = try? await vault.storeMedia(
+                data: item.data, originalURL: item.originalURL,
+                mimeType: item.mimeType, kind: item.kind, altText: item.altText
+            ) {
+                archived.append(media)
+            }
+        }
+        return archived
+    }
+
+    private func archiveCapture(
+        _ original: Clip, from url: URL, preview: LivePostPreview?,
+        options: ExtractionOptions, in vault: EncryptedVault
+    ) async {
+        let draft: ExtractedPostDraft
+        let media: [ArchivedMedia]
+        if let preview {
+            draft = preview.draft
+            media = await archivePreviewMedia(preview, in: vault)
+        } else {
+            draft = (try? await extractor.extractPost(from: url.absoluteString, options: options))
+                ?? PostExtractor.linkOnlyDraft(for: url)
+            media = await extractor.downloadAndEncryptMedia(candidates: draft.mediaCandidates, into: vault, options: options)
+        }
+
         do {
-            try await vault.saveClip(updated)
-            try await searchIndex.upsert(updated)
-            try await reloadSearchResults()
-            self.lastError = nil
+            if self.vault === vault { vaultRevision += 1 }
+            guard let updated = try await vault.editClip(id: original.id, { clip in
+                clip.title = draft.title
+                clip.postText = draft.postText
+                clip.rawExtractedText = draft.rawExtractedText
+                if clip.uploaderHandle == original.uploaderHandle {
+                    clip.uploaderHandle = original.uploaderHandle ?? draft.uploaderHandle
+                }
+                clip.uploaderDisplayName = draft.uploaderDisplayName
+                clip.platform = draft.platform
+                clip.publishedAt = draft.publishedAt
+                clip.usedStructuredExtraction = draft.usedStructuredExtraction
+                clip.media += media
+                clip.archiveStatus = clip.media.isEmpty ? draft.archiveStatus : .complete
+            }), self.vault === vault else { return }
+            await indexSavedClip(updated, in: vault)
         } catch {
-            self.lastError = error.localizedDescription
+            if self.vault === vault { self.lastError = "Pin saved. Media archiving failed. \(error.localizedDescription)" }
+        }
+    }
+
+    private func indexSavedClip(_ clip: Clip, in vault: EncryptedVault) async {
+        do {
+            try await searchIndex.upsert(clip)
+            try await reloadLibrary(for: vault)
+        } catch {
+            if self.vault === vault { self.lastError = "Pin saved. The library needs a refresh. \(error.localizedDescription)" }
+        }
+    }
+
+    public func updateClip(_ clip: Clip) async {
+        await editClip(id: clip.id) { $0 = clip }
+    }
+
+    public func editClip(id: UUID, _ edit: @Sendable (inout Clip) -> Void) async {
+        guard let vault else { return }
+        vaultRevision += 1
+        do {
+            guard let updated = try await vault.editClip(id: id, { clip in
+                edit(&clip)
+                clip.uploaderHandle = Clip.normalizeHandle(clip.uploaderHandle)
+            }), self.vault === vault else { return }
+            self.lastError = nil
+            await indexSavedClip(updated, in: vault)
+        } catch {
+            if self.vault === vault { self.lastError = error.localizedDescription }
         }
     }
 
     public func toggleFavorite(_ clip: Clip) async {
-        var copy = clip
-        copy.isFavorite.toggle()
-        await updateClip(copy)
+        await editClip(id: clip.id) { $0.isFavorite.toggle() }
     }
 
     public func toggleArchived(_ clip: Clip) async {
-        var copy = clip
-        copy.isArchived.toggle()
-        await updateClip(copy)
+        await editClip(id: clip.id) { $0.isArchived.toggle() }
     }
 
     public func deleteClip(_ clip: Clip) async {
         guard let vault else { return }
+        vaultRevision += 1
         do {
             try await vault.deleteClip(clip)
+            guard self.vault === vault else { return }
             try await searchIndex.delete(id: clip.id)
-            try await reloadSearchResults()
-            self.vaultStatus = await vault.status(clipCount: clips.count, lastSyncedAt: Date())
+            try await reloadLibrary(for: vault)
             self.lastError = nil
         } catch {
             self.lastError = error.localizedDescription
@@ -533,10 +625,13 @@ public final class ClipStore: ObservableObject {
 
     public func restoreFromLegacyKeychain() async {
         guard let vault else { return }
+        self.lastError = nil
         do {
             try await vault.restoreFromLegacyKeychain()
             guard self.vault === vault else { return }
             await refreshStateFromVault()
+        } catch let error as LAError where [.userCancel, .systemCancel, .appCancel].contains(error.code) {
+            return
         } catch {
             guard self.vault === vault else { return }
             self.lastError = error.localizedDescription

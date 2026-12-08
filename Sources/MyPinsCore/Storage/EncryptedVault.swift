@@ -229,10 +229,11 @@ public actor EncryptedVault {
         try restoreKey(key, verifying: recoveryRecord())
     }
 
-    func restoreFromLegacyKeychain() throws {
+    func restoreFromLegacyKeychain() async throws {
         guard masterKey == nil else { return }
         let record = try recoveryRecord()
-        guard let key = try LegacyVaultKeychain().loadKey() else { throw EncryptedVaultError.legacyKeyNotFound }
+        guard let key = try await LegacyVaultKeychain().loadKey() else { throw EncryptedVaultError.legacyKeyNotFound }
+        guard masterKey == nil else { return }
         try restoreKey(key, verifying: record)
     }
 
@@ -315,6 +316,19 @@ public actor EncryptedVault {
         let encrypted = try VaultCrypto.seal(plaintext, using: masterKey)
         let destination = clipsDirectory.appendingPathComponent("\(clip.id.uuidString).clip.enc")
         try encrypted.write(to: destination, options: .atomic)
+    }
+
+    /// Updates a pin in place so asynchronous archive work cannot recreate a deleted pin.
+    func editClip(id: UUID, _ edit: @Sendable (inout Clip) -> Void) throws -> Clip? {
+        guard let masterKey else { throw EncryptedVaultError.vaultLocked }
+        let url = clipsDirectory.appendingPathComponent("\(id.uuidString).clip.enc")
+        guard fileManager.fileExists(atPath: url.path) else { return nil }
+        let encrypted = try Data(contentsOf: url)
+        var clip = try decoder.decode(Clip.self, from: VaultCrypto.open(encrypted, using: masterKey))
+        edit(&clip)
+        clip.updatedAt = Date()
+        try saveClip(clip)
+        return clip
     }
 
     public func deleteClip(_ clip: Clip) throws {

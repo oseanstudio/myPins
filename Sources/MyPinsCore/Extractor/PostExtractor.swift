@@ -165,10 +165,11 @@ public final class PostExtractor: Sendable {
             }
         }
 
-        if !trimmed.contains("://"), trimmed.contains(".") {
-            return URL(string: "https://\(trimmed)")
+        if !trimmed.contains("://"), trimmed.contains("."), !trimmed.contains(where: \.isWhitespace),
+           let url = URL(string: "https://\(trimmed)"), let host = url.host, !host.isEmpty {
+            return url
         }
-        if let url = URL(string: trimmed),
+        if let url = URL(string: trimmed), let host = url.host, !host.isEmpty,
            let scheme = url.scheme?.lowercased(),
            scheme == "http" || scheme == "https" {
             return url
@@ -249,14 +250,18 @@ public final class PostExtractor: Sendable {
             // Network/TLS/timeout failure falls through to offline link-only fallback.
         }
 
-        return ExtractedPostDraft(
+        return Self.linkOnlyDraft(for: url)
+    }
+
+    static func linkOnlyDraft(for url: URL) -> ExtractedPostDraft {
+        ExtractedPostDraft(
             url: url.absoluteString,
             title: url.host ?? url.absoluteString,
             postText: "",
             rawExtractedText: url.absoluteString,
-            uploaderHandle: urlHandle,
+            uploaderHandle: HTMLMetadataParser.inferHandleFromURL(url),
             uploaderDisplayName: nil,
-            platform: platform,
+            platform: HTMLMetadataParser.inferPlatform(from: url),
             publishedAt: nil,
             mediaCandidates: [],
             archiveStatus: .offlineLinkOnly

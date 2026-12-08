@@ -11,13 +11,9 @@ struct AppServicesSettingsView: View {
     @EnvironmentObject private var loginItem: LoginItem
 
     var body: some View {
-        GroupBox("App") {
-            VStack(alignment: .leading, spacing: 8) {
-                loginControls
-                Divider()
-                updateControls
-            }
-            .padding(4)
+        Section("App") {
+            loginControls
+            updateControls
         }
         .onAppear { loginItem.refresh() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -42,9 +38,7 @@ struct AppServicesSettingsView: View {
     }
 
     @ViewBuilder private var updateControls: some View {
-        Text(updater.currentVersion.map { "myPins \($0)" } ?? "myPins development build")
-            .font(.caption)
-            .foregroundStyle(.secondary)
+        LabeledContent("Version", value: updater.currentVersion.map { $0.description } ?? "Development build")
         Toggle("Automatically check for updates", isOn: $updater.automaticallyChecks)
 
         HStack {
@@ -52,6 +46,7 @@ struct AppServicesSettingsView: View {
                 Task { await updater.check() }
             }
             .disabled(updater.isBusy || updater.currentVersion == nil)
+            Spacer()
             Link("GitHub Releases", destination: AppUpdateRelease.releasesPage)
         }
         .controlSize(.small)

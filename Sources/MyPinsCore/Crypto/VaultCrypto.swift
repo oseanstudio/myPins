@@ -3,6 +3,7 @@
 import CommonCrypto
 import CryptoKit
 import Foundation
+import LocalAuthentication
 import Security
 
 public enum VaultCryptoError: Error, LocalizedError {
@@ -139,15 +140,19 @@ struct LegacyVaultKeychain {
         self.account = account
     }
 
-    func loadKey() throws -> SymmetricKey? {
-        if let synced = try queryKey(synchronizable: true) {
+    func loadKey() async throws -> SymmetricKey? {
+        let context = LAContext()
+        guard try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Restore the vault key saved on this Mac.")
+        else { return nil }
+
+        if let synced = try queryKey(synchronizable: true, context: context) {
             return synced
         }
-        return try queryKey(synchronizable: false)
+        return try queryKey(synchronizable: false, context: context)
     }
 
-    private func queryKey(synchronizable: Bool) throws -> SymmetricKey? {
-        let query: [String: Any] = [
+    private func queryKey(synchronizable: Bool, context: LAContext) throws -> SymmetricKey? {
+        var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: account,
@@ -155,6 +160,10 @@ struct LegacyVaultKeychain {
             kSecReturnData as String: true,
             kSecMatchLimit as String: kSecMatchLimitOne
         ]
+        // The older file-based Keychain uses its own macOS authorization dialog.
+        if synchronizable {
+            query[kSecUseAuthenticationContext as String] = context
+        }
         var item: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &item)
         if status == errSecItemNotFound || status == errSecMissingEntitlement {

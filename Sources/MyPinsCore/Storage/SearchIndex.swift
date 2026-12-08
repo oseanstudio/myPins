@@ -357,6 +357,16 @@ public actor SearchIndex {
         }
     }
 
+    func clipCount() throws -> Int {
+        guard let db else { return 0 }
+        let statement = try Self.prepare("SELECT COUNT(*) FROM clips;", db: db)
+        defer { sqlite3_finalize(statement) }
+        guard sqlite3_step(statement) == SQLITE_ROW else {
+            throw SearchIndexError.stepFailed(String(cString: sqlite3_errmsg(db)))
+        }
+        return Int(sqlite3_column_int64(statement, 0))
+    }
+
     public func search(query: String, filter: ClipFilter = .all, limit: Int = 200, sort: SortMode = .smart) throws -> [Clip] {
         guard let db else { return [] }
         let ftsQuery = Self.buildFTSQuery(from: query)
