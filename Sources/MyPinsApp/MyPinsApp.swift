@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import AppKit
-import Carbon
 import MyPinsCore
 import SwiftUI
 
@@ -60,8 +59,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var mainWindow: NSWindow?
     private var store: ClipStore?
     private var captureDraft: PinCaptureDraft?
-    private var hotKeyRef: EventHotKeyRef?
-    private var eventHandlerRef: EventHandlerRef?
     private let updater = AppUpdater()
     private let basicClips = BasicClipsHandoff()
     private let loginItem = LoginItem()
@@ -89,7 +86,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
             let popover = NSPopover()
             popover.contentSize = Self.popoverSize
-            popover.behavior = .semitransient
+            popover.behavior = .transient
             popover.animates = true
             popover.contentViewController = hostingController
             self.popover = popover
@@ -99,7 +96,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 button.image = NSImage(systemSymbolName: "pin.fill", accessibilityDescription: "myPins")
                 button.action = #selector(togglePopover(_:))
                 button.target = self
-                button.toolTip = "myPins (⌘⇧P) · Right-click for more options"
+                button.toolTip = "myPins · Right-click for more options"
                 let menu = makeStatusMenu()
                 button.menu = menu
                 let dropTarget = MenuDropTarget(button: button, draft: captureDraft) { [weak self] in
@@ -110,7 +107,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             }
             self.statusItem = item
 
-            registerGlobalHotKey()
             loginItem.registerByDefault()
             updater.start()
             basicClips.start(using: store)
@@ -124,14 +120,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
     }
 
+    func applicationDidResignActive(_ notification: Notification) {
+        popover?.performClose(nil)
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         store?.cleanupTempMediaFiles()
-        if let hotKeyRef {
-            UnregisterEventHotKey(hotKeyRef)
-        }
-        if let eventHandlerRef {
-            RemoveEventHandler(eventHandlerRef)
-        }
     }
 
     @objc private func togglePopover(_ sender: Any?) {
@@ -173,7 +167,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     @objc private func checkForUpdates(_ sender: Any?) {
-        openSettingsFromMenu(sender)
+        showCapture()
         Task { await updater.check() }
     }
 
@@ -248,41 +242,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         guard let window = notification.object as? NSWindow, window === mainWindow else { return }
         mainWindow = nil
         NSApp.setActivationPolicy(.accessory)
-    }
-
-    private func registerGlobalHotKey() {
-        var eventSpec = EventTypeSpec(
-            eventClass: OSType(kEventClassKeyboard),
-            eventKind: UInt32(kEventHotKeyPressed)
-        )
-
-        let selfPtr = Unmanaged.passUnretained(self).toOpaque()
-        let status = InstallEventHandler(
-            GetApplicationEventTarget(),
-            { _, _, userData in
-                guard let userData else { return noErr }
-                let delegate = Unmanaged<AppDelegate>.fromOpaque(userData).takeUnretainedValue()
-                Task { @MainActor in
-                    delegate.togglePopover(nil)
-                }
-                return noErr
-            },
-            1,
-            &eventSpec,
-            selfPtr,
-            &eventHandlerRef
-        )
-        guard status == noErr else { return }
-
-        let hotKeyID = EventHotKeyID(signature: OSType(0x4D50494E), id: 1) // 'MPIN'
-        RegisterEventHotKey(
-            UInt32(kVK_ANSI_P),
-            UInt32(cmdKey | shiftKey),
-            hotKeyID,
-            GetApplicationEventTarget(),
-            0,
-            &hotKeyRef
-        )
     }
 }
 

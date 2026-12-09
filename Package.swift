@@ -33,7 +33,6 @@ let package = Package(
             name: "MyPinsApp",
             dependencies: ["MyPinsCore"],
             linkerSettings: [
-                .linkedFramework("Carbon"),
                 .linkedFramework("AVKit"),
                 .linkedFramework("AVFoundation")
             ]

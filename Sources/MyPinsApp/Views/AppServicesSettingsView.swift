@@ -6,14 +6,19 @@ import ServiceManagement
 import SwiftUI
 
 struct AppServicesSettingsView: View {
-    @ObservedObject var store: ClipStore
     @EnvironmentObject private var updater: AppUpdater
     @EnvironmentObject private var loginItem: LoginItem
 
     var body: some View {
-        Section("App") {
+        Section("General") {
             loginControls
-            updateControls
+            LabeledContent("Version") {
+                HStack(spacing: 10) {
+                    Text(updater.currentVersion?.description ?? "Development build")
+                        .foregroundStyle(.secondary)
+                    Link("GitHub Releases", destination: AppUpdateRelease.releasesPage)
+                }
+            }
         }
         .onAppear { loginItem.refresh() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -33,42 +38,6 @@ struct AppServicesSettingsView: View {
             .disabled(!loginItem.canRegister)
         }
         if let message = loginItem.message {
-            Text(message).font(.caption).foregroundStyle(.secondary)
-        }
-    }
-
-    @ViewBuilder private var updateControls: some View {
-        LabeledContent("Version", value: updater.currentVersion.map { $0.description } ?? "Development build")
-        Toggle("Automatically check for updates", isOn: $updater.automaticallyChecks)
-
-        HStack {
-            Button("Check for Updates") {
-                Task { await updater.check() }
-            }
-            .disabled(updater.isBusy || updater.currentVersion == nil)
-            Spacer()
-            Link("GitHub Releases", destination: AppUpdateRelease.releasesPage)
-        }
-        .controlSize(.small)
-
-        if let update = updater.available {
-            Text("myPins \(update.version.description) is available.")
-                .font(.caption.weight(.medium))
-            HStack {
-                Button("Download Update…") {
-                    Task { await updater.downloadUpdate() }
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(updater.isBusy)
-                Button("Install & Relaunch") {
-                    Task { await updater.install(whileIdle: store) }
-                }
-                .disabled(updater.isBusy || store.isBusy)
-            }
-            .controlSize(.small)
-        }
-
-        if let message = updater.message {
             Text(message).font(.caption).foregroundStyle(.secondary)
         }
     }

@@ -18,11 +18,22 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
-            AppServicesSettingsView(store: store)
+            AppServicesSettingsView()
+            basicClipsSection
+            vaultSection
+            Section("Advanced") {
+                DisclosureGroup("Library and Capture") {
+                    libraryOptions
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
 
-            Section("BasicClips on iPhone") {
-                LabeledContent("Default destination", value: "BasicClips")
-                LabeledContent("Direct web links", value: basicClips.directWebLinkStatus)
+    private var basicClipsSection: some View {
+        Section("BasicClips on iPhone") {
+            LabeledContent("Direct Web Links", value: basicClips.directWebLinkStatus)
+            DisclosureGroup("Sync Details") {
                 if let status = basicClips.status {
                     Text(status)
                         .font(.callout)
@@ -38,97 +49,106 @@ struct SettingsView: View {
                     Link("Sync Help", destination: URL(string: "https://github.com/oseanstudio/myPins/blob/main/docs/setup.md#basicclips-on-iphone")!)
                 }
             }
+        }
+    }
 
-            Section("Vault Location") {
-                if let status = store.vaultStatus {
-                    LabeledContent("Location", value: status.locationKind.rawValue)
-                    Text(status.vaultURL.path)
+    private var vaultSection: some View {
+        Section("Vault") {
+            if let status = store.vaultStatus {
+                LabeledContent("Location", value: status.locationKind.rawValue)
+            }
+            if store.vaultStatus?.locationKind != .iCloudDrive {
+                Button("Open iCloud Vault") { openVault(at: nil, locationKind: .iCloudDrive) }
+            }
+            if let locationError {
+                Text(locationError)
+                    .font(.callout)
+                    .foregroundStyle(.red)
+            }
+
+            DisclosureGroup("Vault Options") {
+                if let url = store.vaultStatus?.vaultURL {
+                    Text(url.path)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .textSelection(.enabled)
                 }
                 HStack {
                     Button("Use Local Vault") { openVault(at: nil) }
-                    Button("Open iCloud Vault") { openVault(at: nil, locationKind: .iCloudDrive) }
                     Button("Choose Folder…", action: chooseVaultFolder)
+                    Button("Reveal in Finder") {
+                        if let url = store.vaultStatus?.vaultURL {
+                            NSWorkspace.shared.activateFileViewerSelecting([url])
+                        }
+                    }
+                    .disabled(store.vaultStatus == nil)
                 }
                 .controlSize(.small)
 
-                if let locationError {
-                    Text(locationError)
-                        .font(.callout)
-                        .foregroundStyle(.red)
-                }
-
-                Button("Reveal in Finder") {
-                    if let url = store.vaultStatus?.vaultURL {
-                        NSWorkspace.shared.activateFileViewerSelecting([url])
-                    }
-                }
-                .disabled(store.vaultStatus == nil)
-            }
-            .disabled(store.isBusy || isAuthenticating)
-
-            Section("Vault Recovery") {
-                Button("Copy Recovery Key…", systemImage: "touchid", action: copyRecoveryKey)
-                    .disabled(isAuthenticating)
-                if let recoveryFeedback {
-                    Text(recoveryFeedback)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                }
-                DisclosureGroup("myPins Sync Passphrase") {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Create a separate passphrase to unlock this vault on another Mac.")
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                        SecureField("New myPins passphrase", text: $syncPassphrase)
-                        SecureField("Confirm passphrase", text: $confirmPassphrase)
-                        Button("Save Sync Passphrase", action: saveSyncPassphrase)
-                            .disabled(syncPassphrase.isEmpty || syncPassphrase != confirmPassphrase)
-                        if let passphraseFeedback {
-                            Text(passphraseFeedback)
-                                .font(.callout)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .textFieldStyle(.roundedBorder)
-                    .padding(.vertical, 6)
-                }
-            }
-            .disabled(!store.isUnlocked || store.isBusy)
-
-            Section("Library") {
-                Picker("Browse order", selection: Binding(
-                    get: { store.preferences.sortMode },
-                    set: { store.setSortMode($0) }
-                )) {
-                    ForEach(SortMode.browseModes) { mode in
-                        Label(mode.rawValue, systemImage: mode.systemImage).tag(mode)
-                    }
-                }
-                Toggle("Use public post APIs", isOn: Binding(
-                    get: { store.preferences.enablePlatformAPIFallbacks },
-                    set: {
-                        store.preferences.enablePlatformAPIFallbacks = $0
-                        store.savePreferences()
-                    }
-                ))
-                .help("Fetch public posts from supported services such as Bluesky, Mastodon, Reddit, YouTube, and X.")
-                Stepper(
-                    "Max images per post: \(store.preferences.maxImagesPerPost)",
-                    value: Binding(
-                        get: { store.preferences.maxImagesPerPost },
-                        set: {
-                            store.preferences.maxImagesPerPost = $0
-                            store.savePreferences()
-                        }
-                    ),
-                    in: 1...30
-                )
+                vaultRecoveryOptions
             }
         }
-        .formStyle(.grouped)
+        .disabled(store.isBusy || isAuthenticating)
+    }
+
+    private var vaultRecoveryOptions: some View {
+        Group {
+            Button("Copy Recovery Key…", systemImage: "touchid", action: copyRecoveryKey)
+            if let recoveryFeedback {
+                Text(recoveryFeedback)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            DisclosureGroup("myPins Sync Passphrase") {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Create a separate passphrase to unlock this vault on another Mac.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    SecureField("New myPins passphrase", text: $syncPassphrase)
+                    SecureField("Confirm passphrase", text: $confirmPassphrase)
+                    Button("Save Sync Passphrase", action: saveSyncPassphrase)
+                        .disabled(syncPassphrase.isEmpty || syncPassphrase != confirmPassphrase)
+                    if let passphraseFeedback {
+                        Text(passphraseFeedback)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .textFieldStyle(.roundedBorder)
+                .padding(.vertical, 6)
+            }
+        }
+        .disabled(!store.isUnlocked)
+    }
+
+    @ViewBuilder private var libraryOptions: some View {
+        Picker("Browse Order", selection: Binding(
+            get: { store.preferences.sortMode },
+            set: { store.setSortMode($0) }
+        )) {
+            ForEach(SortMode.browseModes) { mode in
+                Label(mode.rawValue, systemImage: mode.systemImage).tag(mode)
+            }
+        }
+        Toggle("Use Public Post APIs", isOn: Binding(
+            get: { store.preferences.enablePlatformAPIFallbacks },
+            set: {
+                store.preferences.enablePlatformAPIFallbacks = $0
+                store.savePreferences()
+            }
+        ))
+        .help("Fetch public posts from supported services such as Bluesky, Mastodon, Reddit, YouTube, and X.")
+        Stepper(
+            "Max images per post: \(store.preferences.maxImagesPerPost)",
+            value: Binding(
+                get: { store.preferences.maxImagesPerPost },
+                set: {
+                    store.preferences.maxImagesPerPost = $0
+                    store.savePreferences()
+                }
+            ),
+            in: 1...30
+        )
     }
 
     private func chooseVaultFolder() {

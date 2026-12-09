@@ -32,6 +32,10 @@ struct PinsRootView: View {
         VStack(spacing: 0) {
             headerBar
             Divider()
+            if !navigation.showSettings, let message = updater.message {
+                updateStatus(message)
+                Divider()
+            }
 
             if navigation.showSettings {
                 SettingsView(store: store)
@@ -103,12 +107,7 @@ struct PinsRootView: View {
                 }
                 .keyboardShortcut(.escape, modifiers: [])
             } else {
-                if let update = updater.available {
-                    toolbarButton("myPins \(update.version) available", icon: "arrow.down.circle.fill") {
-                        navigation.showSettings = true
-                    }
-                    .foregroundStyle(.tint)
-                }
+                updateButton
                 toolbarButton("Refresh vault", icon: "arrow.clockwise") {
                     Task { await store.refreshStateFromVault() }
                 }
@@ -124,6 +123,50 @@ struct PinsRootView: View {
         .padding(.horizontal, 14)
         .frame(height: 42)
         .background(.bar)
+    }
+
+    private var updateButton: some View {
+        let update = updater.available
+        let canInstall = !store.isBusy && !draft.isSaving
+
+        return Button(
+            update == nil ? "Update" : "Download & Install",
+            systemImage: update == nil ? "arrow.down.circle" : "arrow.down.to.line"
+        ) {
+            Task {
+                if update == nil {
+                    await updater.check()
+                } else {
+                    await updater.install(whileIdle: store, draft: draft)
+                }
+            }
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .labelStyle(.titleAndIcon)
+        .fixedSize()
+        .disabled(updater.isBusy || updater.currentVersion == nil || (update != nil && !canInstall))
+        .help(update.map { "Install myPins \($0.version) and relaunch" } ?? "Check for Updates")
+    }
+
+    private func updateStatus(_ message: String) -> some View {
+        HStack(spacing: 8) {
+            if updater.isBusy {
+                ProgressView().controlSize(.small)
+            }
+            Text(message)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            if !updater.isBusy {
+                toolbarButton("Dismiss update message", icon: "xmark") {
+                    updater.dismissMessage()
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 5)
     }
 
     private func toolbarButton(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
