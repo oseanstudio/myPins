@@ -16,13 +16,13 @@ Click the window icon to open the library and browse recently saved pins. Right-
 
 Your default vault is local at `~/Library/Application Support/myPins/Vault`. In **Settings → Vault**, choose **Open iCloud Vault**, or expand **Vault Options** to choose another folder. Pin records and media use AES-256-GCM. Each vault key stays in an owner-only file on the Mac outside the selected vault. Software running under your Mac account can read those files.
 
-If a vault is locked, enter its myPins Sync Passphrase or Recovery Key. myPins verifies the key before saving it for future launches. To export a key from an unlocked vault, choose **Settings → Vault → Vault Options → Copy Recovery Key**.
+myPins generates a key when it creates a vault. If a vault is locked, enter its myPins Sync Passphrase or choose **Use a Recovery Key** and enter a key you previously copied. myPins verifies the key before saving it for future launches. To export a key from an unlocked vault, choose **Settings → Vault → Vault Options → Copy Recovery Key**.
 
 ### Recovering an older vault
 
 If this vault is already unlocked on another Mac, copy its recovery key there and enter it on the locked Mac. A saved sync passphrase works as well.
 
-Some older builds stored the vault key in the macOS login Keychain. If that entry is the only remaining copy, quit myPins and open [myPins 0.4.5](https://github.com/oseanstudio/myPins/releases/tag/v0.4.5) on the Mac that has the key. Open the same vault and choose **Restore from This Mac**. macOS can ask for one-time permission to read the entry. After the vault opens, quit 0.4.5 and reopen the current release. Both versions use the same local key file for that vault.
+Some older builds stored the vault key in the macOS login Keychain. If that entry is the only remaining copy, quit myPins and open [myPins 0.4.5](https://github.com/oseanstudio/myPins/releases/tag/v0.4.5) on the Mac that has the key. Keep the older app in a separate folder so your installed copy is available afterward. Open the same vault and choose **Restore from This Mac**. If macOS asks for Keychain access, choose **Allow Once**. After the vault opens, quit 0.4.5 and reopen the current release. Both versions use the same local key file for that vault.
 
 ## BasicClips on iPhone
 

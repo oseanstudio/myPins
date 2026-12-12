@@ -218,6 +218,7 @@ struct UnlockVaultView: View {
     @ObservedObject var store: ClipStore
     @State private var passphrase = ""
     @State private var recoveryKey = ""
+    @State private var showRecoveryKey = false
     @State private var isUnlocking = false
 
     private var hasSyncPassphrase: Bool { store.vaultStatus?.hasPassphraseBackup == true }
@@ -231,11 +232,12 @@ struct UnlockVaultView: View {
                     .accessibilityHidden(true)
                 Text("Vault Locked")
                     .font(.title2.weight(.semibold))
-                Text(hasSyncPassphrase
-                     ? "Enter the recovery key or myPins sync passphrase for this vault."
-                     : "Enter the myPins recovery key for this vault.")
+                Text("myPins made a recovery key when it created this vault. If you never copied it, see how to recover an older vault.")
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
+
+                Link("Recover an Older Vault", destination: URL(string: "https://github.com/oseanstudio/myPins/blob/main/docs/setup.md#recovering-an-older-vault")!)
+                    .font(.callout)
 
                 VStack(alignment: .leading, spacing: 8) {
                     if hasSyncPassphrase {
@@ -245,16 +247,18 @@ struct UnlockVaultView: View {
                         }
                         .disabled(passphrase.isEmpty)
                     }
-                    SecureField("myPins Recovery Key", text: $recoveryKey)
-                    Button("Unlock with Recovery Key") {
-                        unlock { _ = await store.unlockWithRecoveryKey(recoveryKey) }
+                    DisclosureGroup("Use a Recovery Key", isExpanded: $showRecoveryKey) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            SecureField("myPins Recovery Key", text: $recoveryKey)
+                            Button("Unlock with Recovery Key") {
+                                unlock { _ = await store.unlockWithRecoveryKey(recoveryKey) }
+                            }
+                            .disabled(recoveryKey.isEmpty)
+                        }
+                        .padding(.top, 6)
                     }
-                    .disabled(recoveryKey.isEmpty)
                 }
                 .textFieldStyle(.roundedBorder)
-
-                Link("Recover an Older Vault", destination: URL(string: "https://github.com/oseanstudio/myPins/blob/main/docs/setup.md#recovering-an-older-vault")!)
-                    .font(.callout)
 
                 if let error = store.lastError {
                     Text(error)
