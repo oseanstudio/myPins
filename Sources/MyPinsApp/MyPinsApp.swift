@@ -62,6 +62,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var store: ClipStore?
     private var captureDraft: PinCaptureDraft?
     private var vaultStatusObserver: AnyCancellable?
+    private var cloudRefresh: Task<Void, Never>?
     private let updater = AppUpdater()
     private let basicClips = BasicClipsHandoff()
     private let loginItem = LoginItem()
@@ -71,6 +72,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         do {
             let store = try ClipStore(automaticallyRecoverLegacyKeys: true, protectNewVaultKeysWithTouchID: true)
             self.store = store
+            cloudRefresh = Task { [weak store] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(30))
+                    guard !Task.isCancelled, let store else { return }
+                    if store.vaultStatus?.locationKind == .iCloudDrive, store.isUnlocked {
+                        await store.refreshStateFromVault()
+                    }
+                }
+            }
             vaultStatusObserver = store.$vaultStatus.sink { [weak self] _ in
                 Task { await self?.enableTouchIDForVisibleVault() }
             }
@@ -135,6 +145,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        cloudRefresh?.cancel()
         store?.cleanupTempMediaFiles()
     }
 

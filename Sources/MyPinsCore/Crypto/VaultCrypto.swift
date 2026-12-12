@@ -174,7 +174,11 @@ struct LocalVaultKeyStore: KeyStoreProtocol {
         try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
         let stagedKey = directory.appendingPathComponent(".\(UUID().uuidString).key")
         defer { try? fm.removeItem(at: stagedKey) }
+        #if os(iOS)
+        try data.write(to: stagedKey, options: [.withoutOverwriting, .completeFileProtection])
+        #else
         try data.write(to: stagedKey, options: .withoutOverwriting)
+        #endif
         try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: stagedKey.path)
         guard Darwin.rename(stagedKey.path, keyURL.path) == 0 else {
             throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)

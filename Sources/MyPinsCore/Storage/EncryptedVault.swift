@@ -7,6 +7,7 @@ public struct VaultManifest: Codable, Sendable {
     public var version: Int = 1
     public var saltBase64: String?
     public var wrappedKeyBase64: String?
+    public var keyCheckBase64: String?
     public var createdAt: Date
 
     public init(
@@ -53,6 +54,8 @@ public enum EncryptedVaultError: Error, LocalizedError {
     case iCloudDriveUnavailable
     case vaultContainsKeyDirectory
     case mediaNotFound(String)
+    case missingVault
+    case iCloudVaultAlreadyExists
 
     public var errorDescription: String? {
         switch self {
@@ -78,6 +81,10 @@ public enum EncryptedVaultError: Error, LocalizedError {
             return "Choose a vault folder outside the folder used for local vault keys."
         case .mediaNotFound(let name):
             return "Encrypted media blob not found: \(name)."
+        case .missingVault:
+            return "The selected folder does not have a myPins vault yet. Choose iCloud Drive → myPins after it has synced from your Mac."
+        case .iCloudVaultAlreadyExists:
+            return "iCloud Drive already contains a separate myPins vault. Open it in myPins on your Mac to connect that library, or move the existing folder in Finder before copying this library."
         }
     }
 }
@@ -93,6 +100,8 @@ public actor EncryptedVault {
     private let fileManager = FileManager.default
     private let encoder: JSONEncoder
     private let decoder: JSONDecoder
+    private let files: VaultFileAccess
+    private let folderScope: VaultFolderScope?
 
     public let clipsDirectory: URL
     public let mediaDirectory: URL
@@ -102,7 +111,9 @@ public actor EncryptedVault {
         vaultURL: URL? = nil,
         locationKind: VaultLocationKind? = nil,
         keyStore: KeyStoreProtocol,
-        protectNewKeyWithTouchID: Bool = false
+        protectNewKeyWithTouchID: Bool = false,
+        openExisting: Bool = false,
+        useSecurityScope: Bool = false
     ) throws {
         let resolved: (URL, VaultLocationKind) = if let vaultURL {
             (vaultURL, locationKind ?? .customFolder)
@@ -113,6 +124,8 @@ public actor EncryptedVault {
         let mediaDir = resolved.0.appendingPathComponent("media", isDirectory: true)
         let metaURL = resolved.0.appendingPathComponent("vault-meta.json")
         let fm = FileManager.default
+        let access = VaultFileAccess(coordinated: resolved.1 == .iCloudDrive)
+        let scope = try useSecurityScope ? VaultFolderScope(resolved.0) : nil
 
         let enc = JSONEncoder()
         enc.dateEncodingStrategy = .iso8601
@@ -121,8 +134,15 @@ public actor EncryptedVault {
         let dec = JSONDecoder()
         dec.dateDecodingStrategy = .iso8601
 
-        try fm.createDirectory(at: clipsDir, withIntermediateDirectories: true)
-        try fm.createDirectory(at: mediaDir, withIntermediateDirectories: true)
+        if openExisting {
+            guard fm.fileExists(atPath: metaURL.path)
+                || fm.fileExists(atPath: resolved.0.appendingPathComponent(".vault-meta.json.icloud").path) else {
+                throw EncryptedVaultError.missingVault
+            }
+        } else {
+            try fm.createDirectory(at: clipsDir, withIntermediateDirectories: true)
+            try fm.createDirectory(at: mediaDir, withIntermediateDirectories: true)
+        }
 
         let localKeyStore = keyStore as? LocalVaultKeyStore
         var touchIDKey = try localKeyStore?.readTouchIDKey()
@@ -130,7 +150,14 @@ public actor EncryptedVault {
         if touchIDKey != nil {
             initialKey = nil
         } else if let existingKey = try keyStore.loadKey() {
-            initialKey = existingKey
+            if openExisting, let data = try? access.data(at: metaURL),
+               let check = (try? dec.decode(VaultManifest.self, from: data))?.keyCheckBase64.flatMap({ Data(base64Encoded: $0) }) {
+                initialKey = (try? VaultCrypto.open(check, using: existingKey)) == Self.keyCheck ? existingKey : nil
+            } else {
+                initialKey = existingKey
+            }
+        } else if openExisting {
+            initialKey = nil
         } else {
             let manifestData = try? Data(contentsOf: metaURL)
             let manifest = manifestData.flatMap { try? dec.decode(VaultManifest.self, from: $0) }
@@ -167,6 +194,8 @@ public actor EncryptedVault {
         self.touchIDKey = touchIDKey
         self.encoder = enc
         self.decoder = dec
+        self.files = access
+        self.folderScope = scope
         self.masterKey = initialKey
     }
 
@@ -182,11 +211,15 @@ public actor EncryptedVault {
     }
 
     static func iCloudDriveVaultURL() throws -> URL {
+        #if os(macOS)
         let fm = FileManager.default
         let iCloudDocs = fm.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs", isDirectory: true)
         guard fm.fileExists(atPath: iCloudDocs.path) else { throw EncryptedVaultError.iCloudDriveUnavailable }
         return iCloudDocs.appendingPathComponent("myPins", isDirectory: true)
+        #else
+        throw EncryptedVaultError.iCloudDriveUnavailable
+        #endif
     }
 
     public var isUnlocked: Bool {
@@ -200,7 +233,7 @@ public actor EncryptedVault {
 
     public func currentManifest() -> VaultManifest {
         try? triggerUbiquitousDownloadIfNeeded(at: manifestURL)
-        guard let data = try? Data(contentsOf: manifestURL),
+        guard let data = try? files.data(at: manifestURL),
               let manifest = try? decoder.decode(VaultManifest.self, from: data) else {
             return VaultManifest()
         }
@@ -220,7 +253,7 @@ public actor EncryptedVault {
         manifest.saltBase64 = salt.base64EncodedString()
         manifest.wrappedKeyBase64 = wrapped.base64EncodedString()
         let data = try encoder.encode(manifest)
-        try data.write(to: manifestURL, options: .atomic)
+        try files.write(data, to: manifestURL)
     }
 
     public func unlockWithSyncPassphrase(_ passphrase: String) throws {
@@ -246,8 +279,63 @@ public actor EncryptedVault {
     public func unlockWithRecoveryKey(_ base64: String) throws {
         guard masterKey == nil else { return }
         let key = try VaultCrypto.importKeyBase64(base64)
+        if let check = currentManifest().keyCheckBase64.flatMap({ Data(base64Encoded: $0) }) {
+            guard (try? VaultCrypto.open(check, using: key)) == Self.keyCheck else {
+                throw EncryptedVaultError.wrongRecoveryKey
+            }
+            if touchIDKey == nil { try keyStore.saveKey(key) }
+            masterKey = key
+            return
+        }
         try restoreKey(key, verifying: recoveryRecord())
     }
+
+    private static let keyCheck = Data("myPins vault key check v1".utf8)
+
+    #if os(macOS)
+    /// Copies the encrypted archive into a new iCloud folder and links the unlocked key to that copy.
+    /// The original library remains a backup. An existing independent library is never replaced.
+    func prepareIPhoneSync(at destination: URL, destinationKeyStore: KeyStoreProtocol) throws -> String {
+        guard let masterKey else { throw EncryptedVaultError.vaultLocked }
+        var manifest = currentManifest()
+        if manifest.keyCheckBase64 == nil {
+            manifest.keyCheckBase64 = try VaultCrypto.seal(Self.keyCheck, using: masterKey).base64EncodedString()
+        }
+        let manifestData = try encoder.encode(manifest)
+        if destination.standardizedFileURL.resolvingSymlinksInPath() == vaultURL.standardizedFileURL.resolvingSymlinksInPath() {
+            try files.write(manifestData, to: manifestURL)
+            return VaultCrypto.exportKeyBase64(masterKey)
+        }
+        guard !fileManager.fileExists(atPath: destination.path) else { throw EncryptedVaultError.iCloudVaultAlreadyExists }
+        let stage = destination.deletingLastPathComponent()
+            .appendingPathComponent(".mypins-sync-\(UUID().uuidString)", isDirectory: true)
+        try fileManager.createDirectory(at: stage, withIntermediateDirectories: false)
+        defer { try? fileManager.removeItem(at: stage) }
+        try copyRecords(in: clipsDirectory, into: stage.appendingPathComponent("clips"), suffix: ".clip.enc")
+        try copyRecords(in: mediaDirectory, into: stage.appendingPathComponent("media"), suffix: ".media.enc")
+        try manifestData.write(to: stage.appendingPathComponent("vault-meta.json"), options: .atomic)
+        try fileManager.moveItem(at: stage, to: destination)
+        if let localStore = destinationKeyStore as? LocalVaultKeyStore, let touchIDKey {
+            try localStore.saveTouchIDKey(touchIDKey)
+        } else {
+            try destinationKeyStore.saveKey(masterKey)
+        }
+        return VaultCrypto.exportKeyBase64(masterKey)
+    }
+
+    private func copyRecords(in directory: URL, into destination: URL, suffix: String) throws {
+        try fileManager.createDirectory(at: destination, withIntermediateDirectories: false)
+        for file in try files.files(in: directory) {
+            let name = file.lastPathComponent
+            if name.hasSuffix(suffix + ".icloud") {
+                try? triggerUbiquitousDownloadIfNeeded(at: directory.appendingPathComponent(String(name.dropFirst().dropLast(".icloud".count))))
+                throw EncryptedVaultError.recoveryNeedsDownloadedPin
+            }
+            guard name.hasSuffix(suffix), !name.hasPrefix(".") else { continue }
+            try files.data(at: file).write(to: destination.appendingPathComponent(name), options: .atomic)
+        }
+    }
+    #endif
 
     func unlockWithTouchID() throws {
         guard masterKey == nil else { return }
@@ -274,6 +362,7 @@ public actor EncryptedVault {
         touchIDKey = protectedKey
     }
 
+    #if os(macOS)
     func restoreLegacyKey(
         allowingInteraction: Bool,
         readKey: @Sendable (Bool) throws -> SymmetricKey? = LegacyVaultKeychain.loadKey
@@ -285,6 +374,7 @@ public actor EncryptedVault {
         try restoreKey(key, verifying: record)
         return true
     }
+    #endif
 
     private func recoveryRecord() throws -> URL {
         let record = try recoveryRecord(in: clipsDirectory, suffix: ".clip.enc")
@@ -294,7 +384,7 @@ public actor EncryptedVault {
     }
 
     private func restoreKey(_ key: SymmetricKey, verifying record: URL) throws {
-        let ciphertext = try Data(contentsOf: record)
+        let ciphertext = try files.data(at: record)
         guard (try? VaultCrypto.open(ciphertext, using: key)) != nil else {
             throw EncryptedVaultError.wrongRecoveryKey
         }
@@ -334,7 +424,7 @@ public actor EncryptedVault {
         let destination = mediaDirectory.appendingPathComponent(filename)
         if !fileManager.fileExists(atPath: destination.path) {
             let encrypted = try VaultCrypto.seal(data, using: masterKey)
-            try encrypted.write(to: destination, options: .atomic)
+            try files.write(encrypted, to: destination)
         }
         return ArchivedMedia(
             originalURL: originalURL,
@@ -350,12 +440,16 @@ public actor EncryptedVault {
 
     public func loadMediaData(for media: ArchivedMedia) throws -> Data {
         guard let masterKey else { throw EncryptedVaultError.vaultLocked }
+        guard media.encryptedFilename == "\(media.sha256).media.enc", media.sha256.count == 64,
+              media.sha256.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else {
+            throw EncryptedVaultError.mediaNotFound(media.encryptedFilename)
+        }
         let fileURL = mediaDirectory.appendingPathComponent(media.encryptedFilename)
         try triggerUbiquitousDownloadIfNeeded(at: fileURL)
         guard fileManager.fileExists(atPath: fileURL.path) else {
             throw EncryptedVaultError.mediaNotFound(media.encryptedFilename)
         }
-        let encrypted = try Data(contentsOf: fileURL)
+        let encrypted = try files.data(at: fileURL)
         return try VaultCrypto.open(encrypted, using: masterKey)
     }
 
@@ -364,7 +458,13 @@ public actor EncryptedVault {
         let plaintext = try encoder.encode(clip)
         let encrypted = try VaultCrypto.seal(plaintext, using: masterKey)
         let destination = clipsDirectory.appendingPathComponent("\(clip.id.uuidString).clip.enc")
-        try encrypted.write(to: destination, options: .atomic)
+        try files.write(encrypted, to: destination)
+    }
+
+    func containsClip(id: UUID) -> Bool {
+        let name = "\(id.uuidString).clip.enc"
+        return fileManager.fileExists(atPath: clipsDirectory.appendingPathComponent(name).path)
+            || fileManager.fileExists(atPath: clipsDirectory.appendingPathComponent(".\(name).icloud").path)
     }
 
     /// Updates a pin in place so asynchronous archive work cannot recreate a deleted pin.
@@ -372,7 +472,7 @@ public actor EncryptedVault {
         guard let masterKey else { throw EncryptedVaultError.vaultLocked }
         let url = clipsDirectory.appendingPathComponent("\(id.uuidString).clip.enc")
         guard fileManager.fileExists(atPath: url.path) else { return nil }
-        let encrypted = try Data(contentsOf: url)
+        let encrypted = try files.data(at: url)
         var clip = try decoder.decode(Clip.self, from: VaultCrypto.open(encrypted, using: masterKey))
         edit(&clip)
         clip.updatedAt = Date()
@@ -388,8 +488,9 @@ public actor EncryptedVault {
         // Only remove unreferenced media blobs.
         let remainingNames = try fileManager.contentsOfDirectory(atPath: clipsDirectory.path)
         guard !remainingNames.contains(where: { $0.hasSuffix(".clip.enc.icloud") }) else { return }
-        let allRemaining = try loadAllClips()
-        let referenced = Set(allRemaining.flatMap { $0.media.map(\.encryptedFilename) })
+        let remaining = try scanClips()
+        guard !remaining.downloadsPending else { return }
+        let referenced = Set(remaining.clips.flatMap { $0.media.map(\.encryptedFilename) })
         for item in clip.media where !referenced.contains(item.encryptedFilename) {
             let mediaFile = mediaDirectory.appendingPathComponent(item.encryptedFilename)
             if fileManager.fileExists(atPath: mediaFile.path) {
@@ -406,11 +507,7 @@ public actor EncryptedVault {
 
     func scanClips() throws -> (clips: [Clip], downloadsPending: Bool) {
         guard let masterKey else { throw EncryptedVaultError.vaultLocked }
-        let contents = try fileManager.contentsOfDirectory(
-            at: clipsDirectory,
-            includingPropertiesForKeys: nil,
-            options: []
-        )
+        let contents = try files.files(in: clipsDirectory)
 
         var clips: [Clip] = []
         var downloadsPending = false
@@ -423,7 +520,14 @@ public actor EncryptedVault {
                 continue
             }
             guard !name.hasPrefix("."), name.hasSuffix(".clip.enc") else { continue }
-            let encrypted = try Data(contentsOf: url)
+            if (try? url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey]).ubiquitousItemDownloadingStatus) == .notDownloaded {
+                downloadsPending = true
+                try? fileManager.startDownloadingUbiquitousItem(at: url)
+                continue
+            }
+            let encrypted: Data
+            do { encrypted = try files.data(at: url) }
+            catch CocoaError.fileReadNoSuchFile { continue }
             let plaintext = try VaultCrypto.open(encrypted, using: masterKey)
             let clip = try decoder.decode(Clip.self, from: plaintext)
             clips.append(clip)

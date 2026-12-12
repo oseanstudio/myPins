@@ -1,0 +1,72 @@
+name: iOS build and release
+
+on:
+  push:
+    branches: [main]
+    tags: ['ios-v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build myPins for iPhone and iPad
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Build and package
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            version="${GITHUB_REF_NAME#ios-v}"
+            export MYPINS_IOS_VERSION="${version%%-*}"
+          fi
+          bash scripts/build-ios.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: myPins-iOS-LiveContainer
+          path: |
+            dist/myPins-iOS-LiveContainer.ipa
+            dist/myPins-iOS-LiveContainer.ipa.sha256
+          if-no-files-found: error
+
+  release:
+    name: Publish the iOS preview
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: myPins-iOS-LiveContainer
+          path: release
+      - name: Verify and publish the iOS preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cd release
+          asset=myPins-iOS-LiveContainer.ipa
+          tag="$GITHUB_REF_NAME"
+          sha256sum --check "$asset.sha256"
+          if draft=$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null); then
+            if [[ "$draft" == false ]]; then exit 0; fi
+            gh release upload "$tag" "$asset" "$asset.sha256" --clobber
+          else
+            gh release create "$tag" "$asset" "$asset.sha256" --verify-tag --draft --prerelease --latest=false \
+              --title "myPins for iOS ${tag#ios-v}" \
+              --notes "Import the IPA into LiveContainer. To sync an existing library, get the setup code in myPins on your Mac and choose iCloud Drive → myPins on your iPhone. To save from the Share Sheet, choose LiveContainer → myPins."
+          fi
+          api_url=$(gh release view "$tag" --json apiUrl --jq .apiUrl)
+          actual=$(gh api "$api_url" --jq ".assets[] | select(.name == \"$asset\" and .state == \"uploaded\") | .digest")
+          [[ "$actual" == "sha256:$(cut -d ' ' -f 1 "$asset.sha256")" ]]
+          gh release edit "$tag" --draft=false

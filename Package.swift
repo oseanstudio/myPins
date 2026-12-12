@@ -6,7 +6,7 @@ import PackageDescription
 let package = Package(
     name: "myPins",
     platforms: [
-        .macOS(.v14)
+        .macOS(.v14), .iOS(.v17)
     ],
     products: [
         .library(
@@ -25,7 +25,7 @@ let package = Package(
                 .linkedLibrary("sqlite3"),
                 .linkedFramework("Security"),
                 .linkedFramework("CryptoKit"),
-                .linkedFramework("AppKit"),
+                .linkedFramework("AppKit", .when(platforms: [.macOS])),
                 .linkedFramework("LocalAuthentication")
             ]
         ),

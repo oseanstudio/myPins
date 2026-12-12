@@ -30,6 +30,15 @@ Older versions saved the vault key in macOS Keychain. When myPins opens a locked
 
 If this vault is already unlocked on another Mac, copy its recovery key there and enter it on the locked Mac. A saved sync passphrase works as well.
 
+## myPins on iPhone and iPad
+
+1. Update myPins on the Mac. Open **Settings → myPins on iPhone → Copy iPhone Setup Code**. If the library is local, myPins copies the encrypted pins and attachments to **iCloud Drive → myPins** and opens that copy for future saves. An existing iCloud vault is preserved.
+2. Download the [myPins iOS preview](https://github.com/oseanstudio/myPins/releases/tag/ios-v0.1.0) and import its IPA into LiveContainer. myPins requires iOS or iPadOS 17 or newer.
+3. On the phone, tap **Choose iCloud Folder** and open **iCloud Drive → myPins**. Paste the setup code once to unlock the library. If Universal Clipboard is unavailable, reveal the code on the Mac with **Show Setup Code**. Keep the code private.
+4. To save a web link or file, use **Share → LiveContainer → myPins**. LiveContainer 3.8 or later must have its Share extension installed. myPins saves the incoming item when it opens. iCloud Drive syncs the encrypted library to both devices, and the open app refreshes automatically.
+
+For a native build, run `xcodegen generate --spec iOS/project.yml` with XcodeGen installed and open `iOS/myPinsMobile.xcodeproj`. Sign the **myPins** and **myPinsShare** targets with the same Apple Developer team and App Group. If you change their identifiers, use the app’s bundle ID as the prefix of the extension’s. Set `MYPINS_APP_GROUP` to the same registered group on both targets. The native **myPins** Share Sheet action queues incoming items for the next time the app runs.
+
 ## BasicClips on iPhone
 
 Install [BasicClips](https://apps.apple.com/us/app/basicclips/id6781124119) on your Mac and iPhone and enable iCloud sync in BasicClips using the same Apple Account. BasicClips requires macOS 26 and iOS 26 or later. BasicClips syncs its own private CloudKit library. Selecting an iCloud Drive folder in myPins syncs myPins vault files and does not import them into BasicClips.

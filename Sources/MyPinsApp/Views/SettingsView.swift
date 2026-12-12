@@ -16,10 +16,13 @@ struct SettingsView: View {
     @State private var touchIDError: String?
     @State private var isAuthenticating = false
     @State private var locationError: String?
+    @State private var iPhoneFeedback: String?
+    @State private var iPhoneSetupCode: String?
 
     var body: some View {
         Form {
             AppServicesSettingsView()
+            iPhoneSyncSection
             basicClipsSection
             vaultSection
             Section("Advanced") {
@@ -29,6 +32,28 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+    }
+
+    private var iPhoneSyncSection: some View {
+        Section("myPins on iPhone") {
+            Text("Keep this encrypted library in iCloud Drive and open it on your iPhone.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            Button("Copy iPhone Setup Code…", systemImage: "iphone.and.arrow.forward", action: setUpIPhone)
+                .disabled(!store.isUnlocked || store.isBusy || isAuthenticating)
+            if let iPhoneFeedback {
+                Text(iPhoneFeedback)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            if let iPhoneSetupCode {
+                DisclosureGroup("Show Setup Code") {
+                    Text(iPhoneSetupCode)
+                        .font(.callout.monospaced())
+                        .textSelection(.enabled)
+                }
+            }
+        }
     }
 
     private var basicClipsSection: some View {
@@ -212,6 +237,31 @@ struct SettingsView: View {
         }
     }
 
+    private func setUpIPhone() {
+        isAuthenticating = true
+        iPhoneFeedback = nil
+        iPhoneSetupCode = nil
+        Task {
+            defer { isAuthenticating = false }
+            do {
+                let context = LAContext()
+                let url = store.vaultStatus?.vaultURL
+                guard try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Connect this myPins library to your iPhone."),
+                      store.vaultStatus?.vaultURL == url else { return }
+                let code = try await store.prepareIPhoneSync()
+                iPhoneSetupCode = code
+                let copied = copySecret(code)
+                iPhoneFeedback = copied
+                    ? "Code copied. In myPins on your iPhone, choose iCloud Drive → myPins, then paste the code."
+                    : "The iCloud library is ready. Try copying the setup code again."
+            } catch let error as LAError where [.userCancel, .systemCancel, .appCancel].contains(error.code) {
+                return
+            } catch {
+                iPhoneFeedback = error.localizedDescription
+            }
+        }
+    }
+
     private func copyRecoveryKey() {
         isAuthenticating = true
         recoveryFeedback = nil
@@ -222,11 +272,7 @@ struct SettingsView: View {
                 let context = LAContext()
                 guard try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Copy your vault recovery key."),
                       store.vaultStatus?.vaultURL == vaultURL, let key = await store.exportRecoveryKey() else { return }
-                let item = NSPasteboardItem()
-                item.setString(key, forType: .string)
-                item.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
-                NSPasteboard.general.clearContents()
-                if NSPasteboard.general.writeObjects([item]) {
+                if copySecret(key) {
                     recoveryFeedback = "Recovery key copied."
                 }
             } catch let error as LAError where [.userCancel, .systemCancel, .appCancel].contains(error.code) {
@@ -235,6 +281,14 @@ struct SettingsView: View {
                 recoveryFeedback = error.localizedDescription
             }
         }
+    }
+
+    private func copySecret(_ value: String) -> Bool {
+        let item = NSPasteboardItem()
+        item.setString(value, forType: .string)
+        item.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
+        NSPasteboard.general.clearContents()
+        return NSPasteboard.general.writeObjects([item])
     }
 }
 

@@ -2,5 +2,6 @@
 .swiftpm/
 dist/
 *.xcuserdata
+iOS/myPinsMobile.xcodeproj/
 .DS_Store
 ._*

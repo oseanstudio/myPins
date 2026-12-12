@@ -102,6 +102,51 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(loadedMedia, pngHeader)
     }
 
+    func testIPhoneSyncPreservesLocalPinsAndMedia() async throws {
+        let directory = try makeTempDir()
+        let local = try EncryptedVault(vaultURL: directory.appendingPathComponent("Local"), keyStore: MemoryKeyStore())
+        let content = Data("archived attachment".utf8)
+        let media = try await local.storeMedia(data: content, originalURL: "https://example.com/file", mimeType: "text/plain")
+        let original = Clip(url: "https://example.com/post", media: [media], folder: "Ideas")
+        try await local.saveClip(original)
+
+        let cloudURL = directory.appendingPathComponent("Cloud", isDirectory: true)
+        let macKey = MemoryKeyStore()
+        let code = try await local.prepareIPhoneSync(at: cloudURL, destinationKeyStore: macKey)
+        let phoneKey = MemoryKeyStore()
+        let phone = try EncryptedVault(vaultURL: cloudURL, keyStore: phoneKey, openExisting: true)
+        let initiallyLocked = await !phone.isUnlocked
+        XCTAssertTrue(initiallyLocked)
+        do {
+            try await phone.unlockWithRecoveryKey(VaultCrypto.exportKeyBase64(VaultCrypto.generateMasterKey()))
+            XCTFail("An incorrect setup code must not unlock the vault")
+        } catch EncryptedVaultError.wrongRecoveryKey {
+            XCTAssertNil(try phoneKey.loadKey())
+        }
+        try await phone.unlockWithRecoveryKey(code)
+        let shared = try await phone.loadAllClips()
+        XCTAssertEqual(shared.map(\.id), [original.id])
+        XCTAssertEqual(shared.first?.folder, "Ideas")
+        let syncedMedia = try await phone.loadMediaData(for: media)
+        XCTAssertEqual(syncedMedia, content)
+
+        let newPin = Clip(url: "https://example.com/from-iphone")
+        try await phone.saveClip(newPin)
+        let mac = try EncryptedVault(vaultURL: cloudURL, keyStore: macKey, openExisting: true)
+        let macPins = try await mac.loadAllClips()
+        XCTAssertEqual(Set(macPins.map(\.id)), [original.id, newPin.id])
+        let backup = try await local.loadAllClips()
+        XCTAssertEqual(backup.map(\.id), [original.id])
+
+        do {
+            _ = try await local.prepareIPhoneSync(at: cloudURL, destinationKeyStore: MemoryKeyStore())
+            XCTFail("An existing vault must not be replaced")
+        } catch EncryptedVaultError.iCloudVaultAlreadyExists {
+            let preserved = try await mac.loadAllClips()
+            XCTAssertEqual(Set(preserved.map(\.id)), [original.id, newPin.id])
+        }
+    }
+
     @MainActor
     func testLocalDefaultAndExplicitRecoveryOfAnOlderVault() async throws {
         let dir = try makeTempDir()

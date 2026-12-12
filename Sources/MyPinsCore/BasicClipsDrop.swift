@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+#if os(macOS)
 import AppKit
 import UniformTypeIdentifiers
 
@@ -91,3 +92,4 @@ public enum BasicClipsDrop {
         }
     }
 }
+#endif

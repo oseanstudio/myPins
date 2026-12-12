@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import AppKit
+import Combine
 import Foundation
 import UniformTypeIdentifiers
+#if os(macOS)
+import AppKit
+#endif
 
 public struct AppPreferences: Codable, Sendable {
     public var customVaultPath: String?
@@ -73,8 +76,13 @@ public final class ClipStore: ObservableObject {
     private let keyStore: KeyStoreProtocol?
     private let automaticallyRecoverLegacyKeys: Bool
     private let protectNewVaultKeysWithTouchID: Bool
+    private let openExistingVault: Bool
+    private let useSecurityScopedVault: Bool
+    private let searchResultLimit: Int
     private let appSupportDirectory: URL
+    #if os(macOS)
     private let mediaCache = NSCache<NSString, NSImage>()
+    #endif
     private let mediaBytesCache = NSCache<NSString, NSData>()
     private let preferencesURL: URL
     private let tempMediaDirectory: URL
@@ -82,6 +90,7 @@ public final class ClipStore: ObservableObject {
     private var activePreviewInputURL: URL?
     private var searchRevision = 0
     private var vaultRevision = 0
+    private var pendingArchives = 0
 
     public init(
         vaultURL: URL? = nil,
@@ -90,7 +99,11 @@ public final class ClipStore: ObservableObject {
         keyStore: KeyStoreProtocol? = nil,
         httpClient: HTTPClient = URLSessionHTTPClient(),
         automaticallyRecoverLegacyKeys: Bool = false,
-        protectNewVaultKeysWithTouchID: Bool = false
+        protectNewVaultKeysWithTouchID: Bool = false,
+        openExistingVault: Bool = false,
+        useSecurityScopedVault: Bool = false,
+        keepIndexInMemory: Bool = false,
+        searchResultLimit: Int = 200
     ) throws {
         let appDir: URL
         if let appSupportDirectory {
@@ -107,20 +120,25 @@ public final class ClipStore: ObservableObject {
         self.keyStore = keyStore
         self.automaticallyRecoverLegacyKeys = automaticallyRecoverLegacyKeys
         self.protectNewVaultKeysWithTouchID = protectNewVaultKeysWithTouchID
+        self.openExistingVault = openExistingVault
+        self.useSecurityScopedVault = useSecurityScopedVault
+        self.searchResultLimit = searchResultLimit
         self.appSupportDirectory = appDir
         self.extractor = PostExtractor(http: httpClient)
         self.searchIndex = try SearchIndex(
             databaseURL: indexDatabaseURL ?? appDir.appendingPathComponent("index.sqlite"),
-            inMemory: protectNewVaultKeysWithTouchID
+            inMemory: protectNewVaultKeysWithTouchID || keepIndexInMemory
         )
         self.tempMediaDirectory = FileManager.default.temporaryDirectory
             .appendingPathComponent("mypins-media-\(UUID().uuidString)", isDirectory: true)
+        #if os(macOS)
         self.mediaCache.countLimit = 250
+        #endif
         self.mediaBytesCache.countLimit = 100
         self.mediaBytesCache.totalCostLimit = 128 * 1024 * 1024
 
         if let vaultURL {
-            try openVault(at: vaultURL)
+            try openVault(at: vaultURL, locationKind: useSecurityScopedVault ? .iCloudDrive : nil)
         } else if let path = preferences.customVaultPath {
             try openVault(at: URL(fileURLWithPath: path, isDirectory: true))
         } else if preferences.useICloudDrive {
@@ -158,7 +176,9 @@ public final class ClipStore: ObservableObject {
             vaultURL: url,
             locationKind: kind,
             keyStore: keyStore ?? LocalVaultKeyStore(directory: keyDirectory, vaultURL: url),
-            protectNewKeyWithTouchID: protectNewVaultKeysWithTouchID
+            protectNewKeyWithTouchID: protectNewVaultKeysWithTouchID,
+            openExisting: openExistingVault,
+            useSecurityScope: useSecurityScopedVault
         )
         self.vault = newVault
         searchRevision += 1
@@ -169,7 +189,9 @@ public final class ClipStore: ObservableObject {
         selectedFolder = nil
         vaultStatus = nil
         lastError = nil
+        #if os(macOS)
         mediaCache.removeAllObjects()
+        #endif
         mediaBytesCache.removeAllObjects()
 
         if persistLocation {
@@ -186,10 +208,14 @@ public final class ClipStore: ObservableObject {
     public func refreshStateFromVault() async {
         guard let vault, !isBusy else { return }
         let revision = vaultRevision
+        #if os(macOS)
         var unlocked = await vault.isUnlocked
         if !unlocked, automaticallyRecoverLegacyKeys {
             unlocked = (try? await vault.restoreLegacyKey(allowingInteraction: false)) == true
         }
+        #else
+        let unlocked = await vault.isUnlocked
+        #endif
         guard self.vault === vault, revision == vaultRevision else { return }
         if unlocked {
             do {
@@ -222,6 +248,7 @@ public final class ClipStore: ObservableObject {
         let results = try await searchIndex.search(
             query: searchQuery,
             filter: selectedFilter,
+            limit: searchResultLimit,
             sort: sortMode,
             folder: selectedFolder
         )
@@ -314,7 +341,8 @@ public final class ClipStore: ObservableObject {
         attachedImageData: Data? = nil,
         attachedImageMime: String = "image/png",
         attachedFile: PinAttachment? = nil,
-        archiveInBackground: Bool = false
+        archiveInBackground: Bool = false,
+        pinID: UUID = UUID()
     ) async -> Clip? {
         guard !isBusy, let vault else { return nil }
         isBusy = true
@@ -399,6 +427,7 @@ public final class ClipStore: ObservableObject {
                 archiveStatus = archivedMedia.isEmpty ? draft.archiveStatus : .complete
             }
             let clip = Clip(
+                id: pinID,
                 url: draft.url,
                 title: draft.title,
                 postText: draft.postText,
@@ -420,8 +449,11 @@ public final class ClipStore: ObservableObject {
                 await indexSavedClip(clip, in: vault)
             }
             if let url = deferredURL {
+                pendingArchives += 1
                 Task { [weak self] in
-                    await self?.archiveCapture(clip, from: url, preview: preview, options: options, in: vault)
+                    guard let self else { return }
+                    defer { self.pendingArchives -= 1 }
+                    await self.archiveCapture(clip, from: url, preview: preview, options: options, in: vault)
                 }
             }
             return clip
@@ -429,6 +461,11 @@ public final class ClipStore: ObservableObject {
             self.lastError = error.localizedDescription
             return nil
         }
+    }
+
+    public func containsPin(withID id: UUID) async -> Bool {
+        guard let vault else { return false }
+        return await vault.containsClip(id: id)
     }
 
     private func archivePreviewMedia(_ preview: LivePostPreview, in vault: EncryptedVault) async -> [ArchivedMedia] {
@@ -540,6 +577,7 @@ public final class ClipStore: ObservableObject {
         }
     }
 
+    #if os(macOS)
     public func loadDecryptedImage(for media: ArchivedMedia) async -> NSImage? {
         if let cached = mediaCache.object(forKey: media.sha256 as NSString) {
             return cached
@@ -555,6 +593,7 @@ public final class ClipStore: ObservableObject {
         }
         return nil
     }
+    #endif
 
     public func loadDecryptedMediaBytes(for media: ArchivedMedia) async throws -> Data {
         if let cached = mediaBytesCache.object(forKey: media.sha256 as NSString) {
@@ -594,7 +633,11 @@ public final class ClipStore: ObservableObject {
                 )
             }
             if !FileManager.default.fileExists(atPath: target.path) {
+                #if os(iOS)
+                try data.write(to: target, options: [.atomic, .completeFileProtection])
+                #else
                 try data.write(to: target, options: .atomic)
+                #endif
             }
             return target
         } catch {
@@ -662,6 +705,7 @@ public final class ClipStore: ObservableObject {
         return try? await vault.currentRecoveryKeyBase64()
     }
 
+    #if os(macOS)
     public func restoreFromThisMac() async {
         guard let vault else { return }
         do {
@@ -675,6 +719,30 @@ public final class ClipStore: ObservableObject {
             lastError = error.localizedDescription
         }
     }
+
+    public func prepareIPhoneSync() async throws -> String {
+        guard let vault, isUnlocked else { throw EncryptedVaultError.vaultLocked }
+        guard !isBusy, pendingArchives == 0 else {
+            throw CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: "Wait for the current save or archive to finish, then try again."])
+        }
+        isBusy = true
+        defer { isBusy = false }
+        let destination = try EncryptedVault.iCloudDriveVaultURL()
+        let destinationKeyStore = LocalVaultKeyStore(
+            directory: appSupportDirectory.appendingPathComponent("Vault Keys", isDirectory: true), vaultURL: destination
+        )
+        let code = try await vault.prepareIPhoneSync(at: destination, destinationKeyStore: destinationKeyStore)
+        if vault.locationKind != .iCloudDrive {
+            try openVault(at: destination, locationKind: .iCloudDrive)
+            if let syncedVault = self.vault {
+                try await syncedVault.unlockWithRecoveryKey(code)
+            }
+        }
+        isBusy = false
+        await refreshStateFromVault()
+        return code
+    }
+    #endif
 
     public func unlockWithTouchID() async {
         guard let vault else { return }
