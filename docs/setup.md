@@ -4,7 +4,7 @@ Download the [universal macOS DMG](https://github.com/oseanstudio/myPins/release
 
 myPins registers itself as a login item on its first installed launch. You can change **Launch at Login** in myPins Settings or macOS **System Settings → General → Login Items & Extensions**. If macOS asks for approval, use **Approve Launch at Login** in myPins Settings.
 
-myPins checks GitHub for stable releases in the background. Click **Update** in the capture popup to check now. When an update is available, the button changes to **Download & Install**. It verifies the installer’s SHA-256 digest, installs the update, and relaunches myPins.
+myPins checks GitHub for stable releases in the background. Click **Check for Updates** in the capture popup to check now. When an update is available, the button changes to **Download & Install**. It verifies the installer’s SHA-256 digest, installs the update, and relaunches myPins.
 
 ## Capture and search
 

@@ -108,10 +108,6 @@ struct PinsRootView: View {
                 .keyboardShortcut(.escape, modifiers: [])
             } else {
                 updateButton
-                toolbarButton("Refresh vault", icon: "arrow.clockwise") {
-                    Task { await store.refreshStateFromVault() }
-                }
-                .disabled(store.isBusy)
                 toolbarButton("Settings", icon: "gearshape") {
                     navigation.showSettings = true
                 }
@@ -130,7 +126,7 @@ struct PinsRootView: View {
         let canInstall = !store.isBusy && !draft.isSaving
 
         return Button(
-            update == nil ? "Update" : "Download & Install",
+            update == nil ? "Check for Updates" : "Download & Install",
             systemImage: update == nil ? "arrow.down.circle" : "arrow.down.to.line"
         ) {
             Task {
