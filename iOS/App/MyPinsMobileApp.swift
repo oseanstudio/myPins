@@ -13,6 +13,9 @@ struct MyPinsMobileApp: App {
         WindowGroup {
             MobileRootView(library: library)
                 .onOpenURL { url in Task { await library.receive(url) } }
+                .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
+                    if let url = activity.webpageURL { Task { await library.receive(url) } }
+                }
                 .task(id: scenePhase) {
                     guard scenePhase == .active else { return }
                     await library.restore()
