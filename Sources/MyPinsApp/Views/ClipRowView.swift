@@ -45,6 +45,7 @@ struct ClipRowView: View {
         .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: isCompact ? 8 : 12))
         .contentShape(Rectangle())
         .onTapGesture(perform: onSelect)
+        .pinFolderMenu(clip: clip, store: store)
     }
 
     private var pinMetadata: some View {
@@ -85,7 +86,7 @@ struct ClipRowView: View {
                         .fixedSize()
                 }
 
-                Text(clip.savedAt, style: .relative)
+                Text(clip.savedAt, format: .dateTime.month(.abbreviated).day().year())
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -99,6 +100,13 @@ struct ClipRowView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(clip.isFavorite ? "Remove from favorites" : "Add to favorites")
+            }
+
+            if let folder = clip.folder {
+                Label(folder, systemImage: "folder")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
 
             if !isCompact, clip.media.isEmpty, !clip.postText.isEmpty, clip.postText != clip.displayTitle {

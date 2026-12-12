@@ -18,6 +18,17 @@ public enum SortMode: String, Codable, Sendable, CaseIterable, Identifiable {
 
     public static let browseModes: [Self] = [.smart, .newest, .mostMedia]
     public var id: String { rawValue }
+    public var title: String { self == .smart ? "Recommended" : rawValue }
+
+    public var explanation: String {
+        switch self {
+        case .smart: "Boosts favorites, recently saved pins, and pins with media."
+        case .newest: "Shows recently saved pins first."
+        case .mostMedia: "Shows pins with the most attachments first."
+        case .relevance: "Shows the closest matches to your search first."
+        }
+    }
+
     public var systemImage: String {
         switch self {
         case .smart:    return "sparkles"
@@ -130,6 +141,7 @@ public actor SearchIndex {
             uploader_display_name TEXT NOT NULL,
             platform TEXT NOT NULL,
             tags TEXT NOT NULL,
+            folder TEXT NOT NULL DEFAULT '',
             notes TEXT NOT NULL,
             media_count INTEGER NOT NULL DEFAULT 0,
             smart_base_score INTEGER NOT NULL DEFAULT 0,
@@ -160,18 +172,27 @@ public actor SearchIndex {
         """
         try transaction(db: db) { db in
             try executeSQL(schema, db: db)
+            if try !hasClipColumn("folder", db: db) {
+                try executeSQL("ALTER TABLE clips ADD COLUMN folder TEXT NOT NULL DEFAULT '';", db: db)
+            }
             try backfillSmartScoresIfNeeded(db: db)
         }
     }
 
-    private static func backfillSmartScoresIfNeeded(db: OpaquePointer) throws {
-        let column = try prepare("SELECT 1 FROM pragma_table_info('clips') WHERE name = 'smart_base_score';", db: db)
+    private static func hasClipColumn(_ name: String, db: OpaquePointer) throws -> Bool {
+        let column = try prepare("SELECT 1 FROM pragma_table_info('clips') WHERE name = ?1;", db: db)
+        defer { sqlite3_finalize(column) }
+        bindText(column, index: 1, value: name)
         let status = sqlite3_step(column)
-        sqlite3_finalize(column)
-        if status == SQLITE_ROW { return }
+        if status == SQLITE_ROW { return true }
         guard status == SQLITE_DONE else {
             throw SearchIndexError.stepFailed(String(cString: sqlite3_errmsg(db)))
         }
+        return false
+    }
+
+    private static func backfillSmartScoresIfNeeded(db: OpaquePointer) throws {
+        guard try !hasClipColumn("smart_base_score", db: db) else { return }
         try executeSQL("ALTER TABLE clips ADD COLUMN smart_base_score INTEGER NOT NULL DEFAULT 0;", db: db)
 
         let select = try prepare("SELECT rowid, json_blob FROM clips;", db: db)
@@ -254,8 +275,8 @@ public actor SearchIndex {
             uploader_handle, uploader_display_name, platform,
             tags, notes, media_count, smart_base_score,
             is_favorite, is_archived,
-            saved_at, updated_at, json_blob
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
+            saved_at, updated_at, json_blob, folder
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
         ON CONFLICT(id) DO UPDATE SET
             url = excluded.url,
             title = excluded.title,
@@ -272,7 +293,8 @@ public actor SearchIndex {
             is_archived = excluded.is_archived,
             saved_at = excluded.saved_at,
             updated_at = excluded.updated_at,
-            json_blob = excluded.json_blob;
+            json_blob = excluded.json_blob,
+            folder = excluded.folder;
         """
 
         let stmt = try Self.prepare(upsertSQL, db: db)
@@ -302,6 +324,7 @@ public actor SearchIndex {
         jsonData.withUnsafeBytes { bytes in
             _ = sqlite3_bind_blob(stmt, 17, bytes.baseAddress, Int32(jsonData.count), sqliteTransient)
         }
+        bindText(stmt, index: 18, value: clip.folder ?? "")
 
         guard sqlite3_step(stmt) == SQLITE_DONE else {
             throw SearchIndexError.stepFailed(String(cString: sqlite3_errmsg(db)))
@@ -368,7 +391,27 @@ public actor SearchIndex {
         return Int(sqlite3_column_int64(statement, 0))
     }
 
-    public func search(query: String, filter: ClipFilter = .all, limit: Int = 200, sort: SortMode = .smart) throws -> [Clip] {
+    func folderNames() throws -> [String] {
+        guard let db else { return [] }
+        let statement = try Self.prepare("SELECT DISTINCT folder FROM clips WHERE folder <> '' ORDER BY folder COLLATE NOCASE, folder;", db: db)
+        defer { sqlite3_finalize(statement) }
+        var names: [String] = []
+        var status = sqlite3_step(statement)
+        while status == SQLITE_ROW {
+            if let name = sqlite3_column_text(statement, 0) {
+                names.append(String(cString: name))
+            }
+            status = sqlite3_step(statement)
+        }
+        guard status == SQLITE_DONE else {
+            throw SearchIndexError.stepFailed(String(cString: sqlite3_errmsg(db)))
+        }
+        return names
+    }
+
+    public func search(
+        query: String, filter: ClipFilter = .all, limit: Int = 200, sort: SortMode = .smart, folder: String? = nil
+    ) throws -> [Clip] {
         guard let db else { return [] }
         let ftsQuery = Self.buildFTSQuery(from: query)
 
@@ -383,6 +426,7 @@ public actor SearchIndex {
         case .archived:
             conditions.append("c.is_archived = 1")
         }
+        if folder != nil { conditions.append("c.folder = ?3") }
 
         let newestOrder = "c.saved_at DESC, c.id ASC"
         let smartOrder = "\(Self.smartScoreSQL), \(newestOrder)"
@@ -421,7 +465,7 @@ public actor SearchIndex {
             FROM clips c
             WHERE \(whereClause)
             ORDER BY \(orderBy)
-            LIMIT ?1;
+            LIMIT ?2;
             """
         }
 
@@ -430,10 +474,9 @@ public actor SearchIndex {
 
         if let ftsQuery {
             Self.bindText(stmt, index: 1, value: ftsQuery)
-            sqlite3_bind_int64(stmt, 2, Int64(limit))
-        } else {
-            sqlite3_bind_int64(stmt, 1, Int64(limit))
         }
+        sqlite3_bind_int64(stmt, 2, Int64(limit))
+        if let folder { Self.bindText(stmt, index: 3, value: folder) }
 
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601

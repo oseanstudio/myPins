@@ -50,6 +50,7 @@ public struct AppPreferences: Codable, Sendable {
 public final class ClipStore: ObservableObject {
     @Published public private(set) var clips: [Clip] = []
     @Published public private(set) var recentClips: [Clip] = []
+    @Published public private(set) var folders: [String] = []
     @Published public private(set) var vaultStatus: VaultStatus?
     @Published public private(set) var isUnlocked: Bool = false
     @Published public private(set) var isBusy: Bool = false
@@ -60,6 +61,7 @@ public final class ClipStore: ObservableObject {
 
     @Published public var searchQuery: String = ""
     @Published public var selectedFilter: ClipFilter = .all
+    @Published public var selectedFolder: String?
     @Published public var preferences: AppPreferences
     public var sortMode: SortMode {
         searchQuery.contains(where: { !$0.isWhitespace }) ? .relevance : preferences.sortMode
@@ -163,6 +165,8 @@ public final class ClipStore: ObservableObject {
         isUnlocked = false
         clips = []
         recentClips = []
+        folders = []
+        selectedFolder = nil
         vaultStatus = nil
         lastError = nil
         mediaCache.removeAllObjects()
@@ -203,6 +207,8 @@ public final class ClipStore: ObservableObject {
             self.isUnlocked = false
             self.clips = []
             self.recentClips = []
+            self.folders = []
+            self.selectedFolder = nil
             let status = await vault.status(clipCount: 0, lastSyncedAt: nil)
             guard self.vault === vault else { return }
             self.vaultStatus = status
@@ -216,7 +222,8 @@ public final class ClipStore: ObservableObject {
         let results = try await searchIndex.search(
             query: searchQuery,
             filter: selectedFilter,
-            sort: sortMode
+            sort: sortMode,
+            folder: selectedFolder
         )
         if revision == searchRevision {
             clips = results
@@ -225,6 +232,12 @@ public final class ClipStore: ObservableObject {
 
     private func reloadLibrary(for vault: EncryptedVault) async throws {
         let revision = vaultRevision
+        let names = try await searchIndex.folderNames()
+        guard self.vault === vault, revision == vaultRevision else { return }
+        folders = names
+        if let selectedFolder, !names.contains(selectedFolder) {
+            self.selectedFolder = nil
+        }
         try await reloadSearchResults()
         let recent = try await searchIndex.search(query: "", limit: 12, sort: .newest)
         let count = try await searchIndex.clipCount()
@@ -498,6 +511,15 @@ public final class ClipStore: ObservableObject {
 
     public func toggleFavorite(_ clip: Clip) async {
         await editClip(id: clip.id) { $0.isFavorite.toggle() }
+    }
+
+    public func moveClip(_ clip: Clip, toFolder folder: String?) async {
+        let trimmed = folder?.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed != "" else { return }
+        let name = trimmed.map { candidate in
+            folders.first { $0.caseInsensitiveCompare(candidate) == .orderedSame } ?? candidate
+        }
+        await editClip(id: clip.id) { $0.folder = name }
     }
 
     public func toggleArchived(_ clip: Clip) async {

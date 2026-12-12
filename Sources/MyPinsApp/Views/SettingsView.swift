@@ -138,9 +138,12 @@ struct SettingsView: View {
             set: { store.setSortMode($0) }
         )) {
             ForEach(SortMode.browseModes) { mode in
-                Label(mode.rawValue, systemImage: mode.systemImage).tag(mode)
+                Label(mode.title, systemImage: mode.systemImage).tag(mode)
             }
         }
+        Text(store.preferences.sortMode.explanation)
+            .font(.callout)
+            .foregroundStyle(.secondary)
         Toggle("Use Public Post APIs", isOn: Binding(
             get: { store.preferences.enablePlatformAPIFallbacks },
             set: {

@@ -12,6 +12,8 @@ Click the menu bar icon to open the capture popup. Click another window to dismi
 
 Click the window icon to open the library and browse recently saved pins. Right-click or Control-click the menu bar icon for **Open Library**, **Settings**, **Check for Updates**, and **Quit myPins**.
 
+Right-click a saved pin and choose **Move to Folder** to assign it to a folder or create one. Use **All Folders** under search to browse a folder. **Recommended** browse order boosts favorites, recently saved pins, and pins with media. Choose **Newest** to sort by date.
+
 ## Vaults
 
 Your default vault is local at `~/Library/Application Support/myPins/Vault`. In **Settings → Vault**, choose **Open iCloud Vault**, or expand **Vault Options** to choose another folder. Pin records and media use AES-256-GCM. The vault key file stays on the Mac, outside the selected vault.
@@ -30,7 +32,7 @@ If this vault is already unlocked on another Mac, copy its recovery key there an
 
 ## BasicClips on iPhone
 
-Install [BasicClips](https://apps.apple.com/us/app/basicclips/id6781124119) on your Mac and iPhone and enable iCloud sync in BasicClips using the same Apple Account. BasicClips requires macOS 26 and iOS 26 or later. Its CloudKit library and the myPins encrypted vault are separate.
+Install [BasicClips](https://apps.apple.com/us/app/basicclips/id6781124119) on your Mac and iPhone and enable iCloud sync in BasicClips using the same Apple Account. BasicClips requires macOS 26 and iOS 26 or later. BasicClips syncs its own private CloudKit library. Selecting an iCloud Drive folder in myPins syncs myPins vault files and does not import them into BasicClips.
 
 BasicClips is the default destination for compatible links and files. myPins sends new captures and earlier pins from the unlocked vault when the installed BasicClips app registers to accept them. This route works without a shortcut. BasicClips fetches available media from each web link, and dropped files keep their original names and formats.
 

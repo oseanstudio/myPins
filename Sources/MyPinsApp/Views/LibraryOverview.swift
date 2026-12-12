@@ -26,7 +26,7 @@ struct LibraryOverview: View {
                     Spacer()
                     if let date = store.recentClips.first?.savedAt {
                         Label {
-                            Text("Latest \(date, style: .relative) ago")
+                            Text("Last saved \(date, format: .dateTime.month(.abbreviated).day().year())")
                         } icon: {
                             Image(systemName: "clock")
                         }
@@ -128,6 +128,7 @@ struct LibraryOverview: View {
         }
         .buttonStyle(.plain)
         .help(clip.displayTitle)
+        .pinFolderMenu(clip: clip, store: store)
     }
 
     private func thumbnailSymbol(for clip: Clip) -> String {

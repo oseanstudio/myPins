@@ -70,6 +70,7 @@ public struct Clip: Codable, Identifiable, Hashable, Sendable {
     public var updatedAt: Date
     public var media: [ArchivedMedia]
     public var tags: [String]
+    public var folder: String?
     public var notes: String
     public var isFavorite: Bool
     public var isArchived: Bool
@@ -95,7 +96,8 @@ public struct Clip: Codable, Identifiable, Hashable, Sendable {
         isFavorite: Bool = false,
         isArchived: Bool = false,
         archiveStatus: ArchiveStatus = .complete,
-        usedStructuredExtraction: Bool? = nil
+        usedStructuredExtraction: Bool? = nil,
+        folder: String? = nil
     ) {
         self.id = id
         self.url = url
@@ -110,6 +112,7 @@ public struct Clip: Codable, Identifiable, Hashable, Sendable {
         self.updatedAt = updatedAt
         self.media = media
         self.tags = tags
+        self.folder = folder
         self.notes = notes
         self.isFavorite = isFavorite
         self.isArchived = isArchived

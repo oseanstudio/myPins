@@ -384,6 +384,12 @@ struct PinsRootView: View {
                     browseSortMenu
                 }
             }
+            if !store.folders.isEmpty {
+                HStack {
+                    folderFilterMenu
+                    Spacer()
+                }
+            }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 9)
@@ -396,22 +402,42 @@ struct PinsRootView: View {
                 set: { store.setSortMode($0) }
             )) {
                 ForEach(SortMode.browseModes) { mode in
-                    Label(mode.rawValue, systemImage: mode.systemImage).tag(mode)
+                    Label(mode.title, systemImage: mode.systemImage).tag(mode)
                 }
             }
+            Divider()
+            Text(store.preferences.sortMode.explanation)
         } label: {
-            Label(store.preferences.sortMode.rawValue, systemImage: store.preferences.sortMode.systemImage)
+            Label(store.preferences.sortMode.title, systemImage: store.preferences.sortMode.systemImage)
                 .font(.caption)
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
-        .help("Browse order")
+        .help(store.preferences.sortMode.explanation)
+    }
+
+    private var folderFilterMenu: some View {
+        Menu {
+            Picker("Folder", selection: $store.selectedFolder) {
+                Text("All Folders").tag(nil as String?)
+                ForEach(store.folders, id: \.self) { folder in
+                    Text(folder).tag(folder as String?)
+                }
+            }
+        } label: {
+            Label(store.selectedFolder ?? "All Folders", systemImage: "folder")
+                .font(.caption)
+                .lineLimit(1)
+        }
+        .menuStyle(.borderlessButton)
+        .help("Filter by folder")
+        .onChange(of: store.selectedFolder) { _, _ in reloadSearchResults() }
     }
 
     private var clipsFeedSection: some View {
         Group {
             if store.clips.isEmpty {
-                let hasFilter = !store.searchQuery.isEmpty || store.selectedFilter != .all
+                let hasFilter = !store.searchQuery.isEmpty || store.selectedFilter != .all || store.selectedFolder != nil
                 ContentUnavailableView {
                     Label(hasFilter ? "No matching pins" : "No pins yet",
                           systemImage: hasFilter ? "magnifyingglass" : "pin")
@@ -433,7 +459,7 @@ struct PinsRootView: View {
                         .padding(10)
                     } else {
                         VStack(alignment: .leading, spacing: 16) {
-                            if store.searchQuery.isEmpty, store.selectedFilter == .all {
+                            if store.searchQuery.isEmpty, store.selectedFilter == .all, store.selectedFolder == nil {
                                 LibraryOverview(store: store) { navigation.selectedClip = $0 }
                                 Text("All Pins")
                                     .font(.headline)

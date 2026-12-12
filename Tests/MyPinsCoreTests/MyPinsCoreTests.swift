@@ -279,6 +279,38 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(loaded, mediaData)
     }
 
+    @MainActor
+    func testMovePinToFolderPersistsAndFiltersSearch() async throws {
+        let directory = try makeTempDir()
+        let vaultURL = directory.appendingPathComponent("Vault")
+        let keys = MemoryKeyStore()
+        let vault = try EncryptedVault(vaultURL: vaultURL, keyStore: keys)
+        let pin = Clip(url: "https://example.com/paper", title: "Research paper")
+        let other = Clip(url: "https://example.com/notes", title: "Research notes")
+        try await vault.saveClip(pin)
+        try await vault.saveClip(other)
+
+        let store = try ClipStore(vaultURL: vaultURL, appSupportDirectory: directory, keyStore: keys)
+        await store.refreshStateFromVault()
+        await store.moveClip(pin, toFolder: "  Reading List  ")
+        XCTAssertEqual(store.folders, ["Reading List"])
+        let savedPins = try await vault.loadAllClips()
+        XCTAssertEqual(savedPins.first { $0.id == pin.id }?.folder, "Reading List")
+        XCTAssertNil(savedPins.first { $0.id == other.id }?.folder)
+
+        store.selectedFolder = "Reading List"
+        try await store.reloadSearchResults()
+        XCTAssertEqual(store.clips.map(\.id), [pin.id])
+        store.searchQuery = "Research"
+        try await store.reloadSearchResults()
+        XCTAssertEqual(store.clips.map(\.id), [pin.id])
+
+        await store.moveClip(pin, toFolder: nil)
+        XCTAssertTrue(store.folders.isEmpty)
+        XCTAssertNil(store.selectedFolder)
+        XCTAssertEqual(Set(store.clips.map(\.id)), [pin.id, other.id])
+    }
+
     func testSearchIndexFTS5HandlesAtUsernamesAndDeadLinks() async throws {
         let dir = try makeTempDir()
         let index = try SearchIndex(databaseURL: dir.appendingPathComponent("index.sqlite"))
