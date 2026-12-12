@@ -218,8 +218,9 @@ struct UnlockVaultView: View {
     @ObservedObject var store: ClipStore
     @State private var passphrase = ""
     @State private var recoveryKey = ""
-    @State private var showRecoveryOptions = false
     @State private var isUnlocking = false
+
+    private var hasSyncPassphrase: Bool { store.vaultStatus?.hasPassphraseBackup == true }
 
     var body: some View {
         ScrollView {
@@ -230,34 +231,30 @@ struct UnlockVaultView: View {
                     .accessibilityHidden(true)
                 Text("Vault Locked")
                     .font(.title2.weight(.semibold))
-                Text("Restore a vault key saved on this Mac, or use your myPins recovery information.")
+                Text(hasSyncPassphrase
+                     ? "Enter the recovery key or myPins sync passphrase for this vault."
+                     : "Enter the myPins recovery key for this vault.")
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
 
-                Button("Restore from This Mac…", systemImage: "touchid") {
-                    unlock { await store.restoreFromLegacyKeychain() }
-                }
-                .buttonStyle(.borderedProminent)
-                .help("Authenticate with macOS to restore an older vault key")
-
-                DisclosureGroup("Other Unlock Options", isExpanded: $showRecoveryOptions) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        if store.vaultStatus?.hasPassphraseBackup == true {
-                            SecureField("myPins Sync Passphrase", text: $passphrase)
-                            Button("Unlock with Sync Passphrase") {
-                                unlock { _ = await store.unlockWithSyncPassphrase(passphrase) }
-                            }
-                            .disabled(passphrase.isEmpty)
+                VStack(alignment: .leading, spacing: 8) {
+                    if hasSyncPassphrase {
+                        SecureField("myPins Sync Passphrase", text: $passphrase)
+                        Button("Unlock with Sync Passphrase") {
+                            unlock { _ = await store.unlockWithSyncPassphrase(passphrase) }
                         }
-                        SecureField("myPins Recovery Key", text: $recoveryKey)
-                        Button("Unlock with Recovery Key") {
-                            unlock { _ = await store.unlockWithRecoveryKey(recoveryKey) }
-                        }
-                        .disabled(recoveryKey.isEmpty)
+                        .disabled(passphrase.isEmpty)
                     }
-                    .textFieldStyle(.roundedBorder)
-                    .padding(.top, 8)
+                    SecureField("myPins Recovery Key", text: $recoveryKey)
+                    Button("Unlock with Recovery Key") {
+                        unlock { _ = await store.unlockWithRecoveryKey(recoveryKey) }
+                    }
+                    .disabled(recoveryKey.isEmpty)
                 }
+                .textFieldStyle(.roundedBorder)
+
+                Link("Recover an Older Vault", destination: URL(string: "https://github.com/oseanstudio/myPins/blob/main/docs/setup.md#recovering-an-older-vault")!)
+                    .font(.callout)
 
                 if let error = store.lastError {
                     Text(error)

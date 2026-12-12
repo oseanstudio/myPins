@@ -2,7 +2,6 @@
 
 import AppKit
 import Foundation
-import LocalAuthentication
 import UniformTypeIdentifiers
 
 public struct AppPreferences: Codable, Sendable {
@@ -620,21 +619,6 @@ public final class ClipStore: ObservableObject {
         } catch {
             self.lastError = error.localizedDescription
             return false
-        }
-    }
-
-    public func restoreFromLegacyKeychain() async {
-        guard let vault else { return }
-        self.lastError = nil
-        do {
-            try await vault.restoreFromLegacyKeychain()
-            guard self.vault === vault else { return }
-            await refreshStateFromVault()
-        } catch let error as LAError where [.userCancel, .systemCancel, .appCancel].contains(error.code) {
-            return
-        } catch {
-            guard self.vault === vault else { return }
-            self.lastError = error.localizedDescription
         }
     }
 

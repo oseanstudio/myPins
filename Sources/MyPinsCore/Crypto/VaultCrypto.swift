@@ -3,14 +3,12 @@
 import CommonCrypto
 import CryptoKit
 import Foundation
-import LocalAuthentication
 import Security
 
 public enum VaultCryptoError: Error, LocalizedError {
     case invalidEnvelope
     case unsupportedVersion(UInt8)
     case keyDerivationFailed
-    case keychainFailure(OSStatus)
     case invalidKeyLength
     case invalidRecoveryKey
 
@@ -22,8 +20,6 @@ public enum VaultCryptoError: Error, LocalizedError {
             return "Unsupported encryption format version: \(version)."
         case .keyDerivationFailed:
             return "Failed to derive encryption key from passphrase."
-        case .keychainFailure(let status):
-            return "Keychain operation failed with status \(status)."
         case .invalidKeyLength:
             return "Master encryption key must be 256 bits (32 bytes)."
         case .invalidRecoveryKey:
@@ -128,52 +124,6 @@ public protocol KeyStoreProtocol: Sendable {
     func loadKey() throws -> SymmetricKey?
     func saveKey(_ key: SymmetricKey) throws
     func deleteKey() throws
-}
-
-/// Reads the item written by older versions, only during user-initiated recovery.
-struct LegacyVaultKeychain {
-    private let service: String
-    private let account: String
-
-    init(service: String = "org.mypins.vault.masterkey", account: String = "default") {
-        self.service = service
-        self.account = account
-    }
-
-    func loadKey() async throws -> SymmetricKey? {
-        let context = LAContext()
-        guard try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Restore the vault key saved on this Mac.")
-        else { return nil }
-
-        if let synced = try queryKey(synchronizable: true, context: context) {
-            return synced
-        }
-        return try queryKey(synchronizable: false, context: context)
-    }
-
-    private func queryKey(synchronizable: Bool, context: LAContext) throws -> SymmetricKey? {
-        var query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            kSecAttrSynchronizable as String: synchronizable ? kCFBooleanTrue! : kCFBooleanFalse!,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne
-        ]
-        // The older file-based Keychain uses its own macOS authorization dialog.
-        if synchronizable {
-            query[kSecUseAuthenticationContext as String] = context
-        }
-        var item: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &item)
-        if status == errSecItemNotFound || status == errSecMissingEntitlement {
-            return nil
-        }
-        guard status == errSecSuccess, let data = item as? Data, data.count == 32 else {
-            throw VaultCryptoError.keychainFailure(status)
-        }
-        return SymmetricKey(data: data)
-    }
 }
 
 /// Keeps each vault's key in the local app support directory, outside the vault itself.

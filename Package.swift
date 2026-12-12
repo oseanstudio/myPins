@@ -25,8 +25,7 @@ let package = Package(
                 .linkedLibrary("sqlite3"),
                 .linkedFramework("Security"),
                 .linkedFramework("CryptoKit"),
-                .linkedFramework("AppKit"),
-                .linkedFramework("LocalAuthentication")
+                .linkedFramework("AppKit")
             ]
         ),
         .executableTarget(
@@ -34,7 +33,8 @@ let package = Package(
             dependencies: ["MyPinsCore"],
             linkerSettings: [
                 .linkedFramework("AVKit"),
-                .linkedFramework("AVFoundation")
+                .linkedFramework("AVFoundation"),
+                .linkedFramework("LocalAuthentication")
             ]
         ),
         .testTarget(
