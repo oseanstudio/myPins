@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import AppKit
+import Combine
 import MyPinsCore
 import SwiftUI
 
@@ -54,11 +55,13 @@ enum MyPinsEntryPoint {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
     private static let popoverSize = NSSize(width: 470, height: 650)
+    private static let offeredTouchIDVaultsKey = "OfferedTouchIDVaults"
     private var statusItem: NSStatusItem?
     private var popover: NSPopover?
     private var mainWindow: NSWindow?
     private var store: ClipStore?
     private var captureDraft: PinCaptureDraft?
+    private var vaultStatusObserver: AnyCancellable?
     private let updater = AppUpdater()
     private let basicClips = BasicClipsHandoff()
     private let loginItem = LoginItem()
@@ -68,6 +71,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         do {
             let store = try ClipStore(automaticallyRecoverLegacyKeys: true, protectNewVaultKeysWithTouchID: true)
             self.store = store
+            vaultStatusObserver = store.$vaultStatus.sink { [weak self] _ in
+                Task { await self?.enableTouchIDForVisibleVault() }
+            }
             let captureDraft = PinCaptureDraft(store: store, basicClips: basicClips)
             self.captureDraft = captureDraft
 
@@ -122,6 +128,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     func applicationDidResignActive(_ notification: Notification) {
         popover?.performClose(nil)
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        Task { await enableTouchIDForVisibleVault() }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -191,6 +201,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 if prefillClipboard, popover.isShown, !popoverNavigation.showSettings, popoverNavigation.selectedClip == nil {
                     captureDraft?.prefillFromClipboard()
                 }
+                await enableTouchIDForVisibleVault()
             }
         }
     }
@@ -236,6 +247,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
+        Task { await enableTouchIDForVisibleVault() }
+    }
+
+    private func enableTouchIDForVisibleVault() async {
+        guard NSApp.isActive, popover?.isShown == true || mainWindow?.isKeyWindow == true,
+              let store, let vaultURL = store.vaultStatus?.vaultURL,
+              !store.isBusy, captureDraft?.isSaving != true, !updater.isBusy,
+              store.canEnableTouchID else { return }
+
+        let path = vaultURL.standardizedFileURL.resolvingSymlinksInPath().path
+        let defaults = UserDefaults.standard
+        var offered = defaults.stringArray(forKey: Self.offeredTouchIDVaultsKey) ?? []
+        guard !offered.contains(path) else { return }
+        offered.append(path)
+        defaults.set(offered, forKey: Self.offeredTouchIDVaultsKey)
+        _ = await store.enableTouchID(reportError: false)
     }
 
     func windowWillClose(_ notification: Notification) {

@@ -671,11 +671,11 @@ public final class ClipStore: ObservableObject {
         isUnlocked && vaultStatus?.hasTouchIDKey == false && TouchIDVaultKey.isAvailable
     }
 
-    public func enableTouchID() async -> Bool {
+    public func enableTouchID(reportError: Bool = true) async -> Bool {
         guard let vault, let status = vaultStatus, isUnlocked, !isBusy else { return false }
         isBusy = true
         defer { isBusy = false }
-        lastError = nil
+        if reportError { lastError = nil }
         do {
             try await vault.enableTouchID()
             let updated = await vault.status(clipCount: status.clipCount, lastSyncedAt: status.lastSyncedAt)
@@ -683,7 +683,7 @@ public final class ClipStore: ObservableObject {
             vaultStatus = updated
             return true
         } catch {
-            if self.vault === vault { lastError = error.localizedDescription }
+            if reportError, self.vault === vault { lastError = error.localizedDescription }
             return false
         }
     }

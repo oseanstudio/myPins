@@ -18,7 +18,7 @@ Your default vault is local at `~/Library/Application Support/myPins/Vault`. In 
 
 For new vaults, myPins protects the local key with the Secure Enclave when Touch ID is enrolled and available. After restarting myPins, choose **Unlock with Touch ID**. macOS can offer its normal device password when Touch ID is unavailable. Other vaults can use an owner-only local key file, which software running as your Mac account can read. The searchable index stays in memory while myPins runs.
 
-To enable Touch ID on an existing vault, unlock it and choose **Settings → Vault → Enable Touch ID**. myPins verifies that the protected copy opens before replacing the local key file. The vault uses the same encrypted pin files and recovery key.
+When you first open an unlocked existing vault on a Mac with Touch ID enrolled, myPins asks once to enable Touch ID. It verifies that the protected copy opens before replacing the local key file. If you cancel setup, you can enable it later under **Settings → Vault → Enable Touch ID**. The vault uses the same encrypted pin files and recovery key.
 
 myPins generates a key when it creates a vault. A Sync Passphrase or Recovery Key can unlock the vault on another Mac. To export a key from an unlocked vault, choose **Settings → Vault → Vault Options → Copy Recovery Key**.
 
