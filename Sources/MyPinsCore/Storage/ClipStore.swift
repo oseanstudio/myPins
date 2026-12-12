@@ -69,6 +69,7 @@ public final class ClipStore: ObservableObject {
     private let searchIndex: SearchIndex
     private let extractor: PostExtractor
     private let keyStore: KeyStoreProtocol?
+    private let automaticallyRecoverLegacyKeys: Bool
     private let appSupportDirectory: URL
     private let mediaCache = NSCache<NSString, NSImage>()
     private let mediaBytesCache = NSCache<NSString, NSData>()
@@ -84,7 +85,8 @@ public final class ClipStore: ObservableObject {
         indexDatabaseURL: URL? = nil,
         appSupportDirectory: URL? = nil,
         keyStore: KeyStoreProtocol? = nil,
-        httpClient: HTTPClient = URLSessionHTTPClient()
+        httpClient: HTTPClient = URLSessionHTTPClient(),
+        automaticallyRecoverLegacyKeys: Bool = false
     ) throws {
         let appDir: URL
         if let appSupportDirectory {
@@ -99,6 +101,7 @@ public final class ClipStore: ObservableObject {
         self.preferencesURL = appDir.appendingPathComponent("preferences.json")
         self.preferences = Self.loadPreferences(from: preferencesURL)
         self.keyStore = keyStore
+        self.automaticallyRecoverLegacyKeys = automaticallyRecoverLegacyKeys
         self.appSupportDirectory = appDir
         self.extractor = PostExtractor(http: httpClient)
         self.searchIndex = try SearchIndex(databaseURL: indexDatabaseURL ?? appDir.appendingPathComponent("index.sqlite"))
@@ -172,7 +175,10 @@ public final class ClipStore: ObservableObject {
     public func refreshStateFromVault() async {
         guard let vault, !isBusy else { return }
         let revision = vaultRevision
-        let unlocked = await vault.isUnlocked
+        var unlocked = await vault.isUnlocked
+        if !unlocked, automaticallyRecoverLegacyKeys {
+            unlocked = (try? await vault.restoreLegacyKey(allowingInteraction: false)) == true
+        }
         guard self.vault === vault, revision == vaultRevision else { return }
         if unlocked {
             do {
@@ -625,6 +631,20 @@ public final class ClipStore: ObservableObject {
     public func exportRecoveryKey() async -> String? {
         guard let vault else { return nil }
         return try? await vault.currentRecoveryKeyBase64()
+    }
+
+    public func restoreFromThisMac() async {
+        guard let vault else { return }
+        do {
+            guard try await vault.restoreLegacyKey(allowingInteraction: true) else {
+                throw EncryptedVaultError.legacyKeyNotFound
+            }
+            guard self.vault === vault else { return }
+            await refreshStateFromVault()
+        } catch {
+            guard self.vault === vault else { return }
+            lastError = error.localizedDescription
+        }
     }
 
     public func savePreferences() {

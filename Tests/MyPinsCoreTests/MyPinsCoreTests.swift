@@ -156,6 +156,41 @@ final class MyPinsCoreTests: XCTestCase {
         }
     }
 
+    func testLegacyRecoveryVerifiesTheKeyAndSkipsFurtherReadsOnceUnlocked() async throws {
+        let directory = try makeTempDir()
+        let originalKey = VaultCrypto.generateMasterKey()
+        let original = try EncryptedVault(vaultURL: directory, keyStore: MemoryKeyStore(initialKey: originalKey))
+        let pin = Clip(url: "https://example.com/legacy", title: "Legacy pin")
+        try await original.saveClip(pin)
+
+        let localKeys = MemoryKeyStore()
+        let vault = try EncryptedVault(vaultURL: directory, keyStore: localKeys)
+        do {
+            _ = try await vault.restoreLegacyKey(allowingInteraction: false) { allowInteraction in
+                XCTAssertFalse(allowInteraction)
+                return VaultCrypto.generateMasterKey()
+            }
+            XCTFail("A key for another vault must be rejected.")
+        } catch EncryptedVaultError.wrongRecoveryKey {
+            XCTAssertNil(try localKeys.loadKey())
+        }
+
+        let recovered = try await vault.restoreLegacyKey(allowingInteraction: false) { allowInteraction in
+            XCTAssertFalse(allowInteraction)
+            return originalKey
+        }
+        XCTAssertTrue(recovered)
+
+        let reopened = try EncryptedVault(vaultURL: directory, keyStore: localKeys)
+        let alreadyUnlocked = try await reopened.restoreLegacyKey(allowingInteraction: false) { _ in
+            XCTFail("A saved local key should avoid consulting Keychain.")
+            return nil
+        }
+        XCTAssertTrue(alreadyUnlocked)
+        let pins = try await reopened.loadAllClips()
+        XCTAssertEqual(pins.map(\.id), [pin.id])
+    }
+
     func testVaultWithOnlyEncryptedMediaRequiresRecovery() async throws {
         let dir = try makeTempDir()
         let earlier = try EncryptedVault(vaultURL: dir, keyStore: MemoryKeyStore())

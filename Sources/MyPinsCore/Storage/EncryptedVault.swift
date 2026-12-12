@@ -45,6 +45,7 @@ public enum EncryptedVaultError: Error, LocalizedError {
     case noWrappedKeyInVault
     case wrongSyncPassphrase
     case wrongRecoveryKey
+    case legacyKeyNotFound
     case recoveryNeedsDownloadedPin
     case iCloudDriveUnavailable
     case vaultContainsKeyDirectory
@@ -60,6 +61,8 @@ public enum EncryptedVaultError: Error, LocalizedError {
             return "Incorrect Sync Passphrase for this iCloud vault."
         case .wrongRecoveryKey:
             return "This Recovery Key could not decrypt the vault."
+        case .legacyKeyNotFound:
+            return "No saved myPins vault key could be read on this Mac. Try the Mac where you first saved these pins."
         case .recoveryNeedsDownloadedPin:
             return "Recovery needs a downloaded pin or media file to verify the key. Try again after iCloud Drive downloads the vault, or use your Sync Passphrase."
         case .iCloudDriveUnavailable:
@@ -224,6 +227,17 @@ public actor EncryptedVault {
         guard masterKey == nil else { return }
         let key = try VaultCrypto.importKeyBase64(base64)
         try restoreKey(key, verifying: recoveryRecord())
+    }
+
+    func restoreLegacyKey(
+        allowingInteraction: Bool,
+        readKey: @Sendable (Bool) throws -> SymmetricKey? = LegacyVaultKeychain.loadKey
+    ) throws -> Bool {
+        if masterKey != nil { return true }
+        let record = try recoveryRecord()
+        guard let key = try readKey(allowingInteraction) else { return false }
+        try restoreKey(key, verifying: record)
+        return true
     }
 
     private func recoveryRecord() throws -> URL {

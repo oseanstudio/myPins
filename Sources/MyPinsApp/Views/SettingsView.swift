@@ -232,12 +232,14 @@ struct UnlockVaultView: View {
                     .accessibilityHidden(true)
                 Text("Vault Locked")
                     .font(.title2.weight(.semibold))
-                Text("myPins made a recovery key when it created this vault. If you never copied it, see how to recover an older vault.")
+                Text("If an older version saved this vault’s key on this Mac, myPins can recover it. macOS may ask for one-time Keychain access.")
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
 
-                Link("Recover an Older Vault", destination: URL(string: "https://github.com/oseanstudio/myPins/blob/main/docs/setup.md#recovering-an-older-vault")!)
-                    .font(.callout)
+                Button("Recover from This Mac", systemImage: "key") {
+                    unlock { await store.restoreFromThisMac() }
+                }
+                .buttonStyle(.borderedProminent)
 
                 VStack(alignment: .leading, spacing: 8) {
                     if hasSyncPassphrase {

@@ -20,9 +20,9 @@ myPins generates a key when it creates a vault. If a vault is locked, enter its 
 
 ### Recovering an older vault
 
-If this vault is already unlocked on another Mac, copy its recovery key there and enter it on the locked Mac. A saved sync passphrase works as well.
+Older versions saved the vault key in macOS Keychain. When myPins opens a locked vault, it tries to recover that key silently. If the vault stays locked, click **Recover from This Mac**. If macOS asks for Keychain access, choose **Allow Once**. myPins verifies the key against the encrypted vault before saving a local copy for future launches.
 
-Some older builds stored the vault key in the macOS login Keychain. If that entry is the only remaining copy, quit myPins and open [myPins 0.4.5](https://github.com/oseanstudio/myPins/releases/tag/v0.4.5) on the Mac that has the key. Keep the older app in a separate folder so your installed copy is available afterward. Open the same vault and choose **Restore from This Mac**. If macOS asks for Keychain access, choose **Allow Once**. After the vault opens, quit 0.4.5 and reopen the current release. Both versions use the same local key file for that vault.
+If this vault is already unlocked on another Mac, copy its recovery key there and enter it on the locked Mac. A saved sync passphrase works as well.
 
 ## BasicClips on iPhone
 
