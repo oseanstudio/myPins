@@ -20,6 +20,7 @@ struct TouchIDVaultKey: Codable, Sendable {
     }
 
     static func wrap(_ key: SymmetricKey) throws -> Self {
+        guard isAvailable else { throw EncryptedVaultError.touchIDUnavailable }
         guard let access = SecAccessControlCreateWithFlags(
             nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly, [.privateKeyUsage, .userPresence], nil
         ) else {
@@ -35,9 +36,9 @@ struct TouchIDVaultKey: Codable, Sendable {
         )
     }
 
-    func unlock() throws -> SymmetricKey {
+    func unlock(localizedReason: String = "Unlock your myPins vault.") throws -> SymmetricKey {
         let context = LAContext()
-        context.localizedReason = "Unlock your myPins vault."
+        context.localizedReason = localizedReason
         let deviceKey = try SecureEnclave.P256.KeyAgreement.PrivateKey(
             dataRepresentation: enclaveKey, authenticationContext: context
         )

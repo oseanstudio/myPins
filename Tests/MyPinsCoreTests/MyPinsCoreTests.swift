@@ -225,6 +225,43 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(try keyStore.readTouchIDKey()?.sealedVaultKey, protectedKey.sealedVaultKey)
     }
 
+    func testEnablingTouchIDOnlyReplacesTheExistingKeyAfterVerification() async throws {
+        let directory = try makeTempDir()
+        let vaultURL = directory.appendingPathComponent("Vault")
+        let keyStore = LocalVaultKeyStore(directory: directory.appendingPathComponent("Keys"), vaultURL: vaultURL)
+        let vault = try EncryptedVault(vaultURL: vaultURL, keyStore: keyStore)
+        let originalKey = try XCTUnwrap(keyStore.loadKey())
+        let pin = Clip(url: "https://example.com/existing", title: "Existing pin")
+        try await vault.saveClip(pin)
+        let protectedKey = TouchIDVaultKey(
+            enclaveKey: Data("device-bound representation".utf8),
+            ephemeralPublicKey: Data("public key".utf8),
+            sealedVaultKey: Data("ciphertext".utf8)
+        )
+
+        do {
+            try await vault.enableTouchID(wrap: { _ in protectedKey }, authenticate: { _ in
+                VaultCrypto.generateMasterKey()
+            })
+            XCTFail("Verification must reject a different key.")
+        } catch EncryptedVaultError.touchIDVerificationFailed {
+            XCTAssertEqual(try keyStore.loadKey(), originalKey)
+            XCTAssertNil(try keyStore.readTouchIDKey())
+        }
+
+        try await vault.enableTouchID(wrap: { key in
+            XCTAssertEqual(key, originalKey)
+            return protectedKey
+        }, authenticate: { _ in originalKey })
+        XCTAssertNil(try keyStore.loadKey())
+        let reopened = try EncryptedVault(vaultURL: vaultURL, keyStore: keyStore)
+        let status = await reopened.status(clipCount: 0, lastSyncedAt: nil)
+        XCTAssertTrue(status.hasTouchIDKey)
+        try await reopened.unlockWithRecoveryKey(VaultCrypto.exportKeyBase64(originalKey))
+        let pins = try await reopened.loadAllClips()
+        XCTAssertEqual(pins.map(\.id), [pin.id])
+    }
+
     func testVaultWithOnlyEncryptedMediaRequiresRecovery() async throws {
         let dir = try makeTempDir()
         let earlier = try EncryptedVault(vaultURL: dir, keyStore: MemoryKeyStore())

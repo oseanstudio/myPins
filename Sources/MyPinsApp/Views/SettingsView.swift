@@ -13,6 +13,7 @@ struct SettingsView: View {
     @State private var confirmPassphrase = ""
     @State private var passphraseFeedback: String?
     @State private var recoveryFeedback: String?
+    @State private var touchIDError: String?
     @State private var isAuthenticating = false
     @State private var locationError: String?
 
@@ -58,7 +59,14 @@ struct SettingsView: View {
                 LabeledContent("Location", value: status.locationKind.rawValue)
                 if status.hasTouchIDKey {
                     LabeledContent("Key Protection", value: "Touch ID")
+                } else if store.canEnableTouchID {
+                    Button("Enable Touch ID…", systemImage: "touchid", action: enableTouchID)
                 }
+            }
+            if let touchIDError {
+                Text(touchIDError)
+                    .font(.callout)
+                    .foregroundStyle(.red)
             }
             if store.vaultStatus?.locationKind != .iCloudDrive {
                 Button("Open iCloud Vault") { openVault(at: nil, locationKind: .iCloudDrive) }
@@ -173,6 +181,7 @@ struct SettingsView: View {
             syncPassphrase = ""
             confirmPassphrase = ""
             recoveryFeedback = nil
+            touchIDError = nil
         } catch {
             locationError = error.localizedDescription
         }
@@ -187,6 +196,15 @@ struct SettingsView: View {
                 confirmPassphrase = ""
             } else {
                 passphraseFeedback = store.lastError
+            }
+        }
+    }
+
+    private func enableTouchID() {
+        touchIDError = nil
+        Task {
+            if !(await store.enableTouchID()) {
+                touchIDError = store.lastError
             }
         }
     }

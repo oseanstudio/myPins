@@ -2,6 +2,7 @@
 
 import CommonCrypto
 import CryptoKit
+import Darwin
 import Foundation
 import Security
 
@@ -171,9 +172,13 @@ struct LocalVaultKeyStore: KeyStoreProtocol {
         let fm = FileManager.default
         try fm.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
-        let url = keyURL
-        try data.write(to: url, options: .atomic)
-        try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        let stagedKey = directory.appendingPathComponent(".\(UUID().uuidString).key")
+        defer { try? fm.removeItem(at: stagedKey) }
+        try data.write(to: stagedKey, options: .withoutOverwriting)
+        try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: stagedKey.path)
+        guard Darwin.rename(stagedKey.path, keyURL.path) == 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
     }
 
     func deleteKey() throws {

@@ -47,6 +47,8 @@ public enum EncryptedVaultError: Error, LocalizedError {
     case wrongSyncPassphrase
     case wrongRecoveryKey
     case legacyKeyNotFound
+    case touchIDUnavailable
+    case touchIDVerificationFailed
     case recoveryNeedsDownloadedPin
     case iCloudDriveUnavailable
     case vaultContainsKeyDirectory
@@ -64,6 +66,10 @@ public enum EncryptedVaultError: Error, LocalizedError {
             return "This Recovery Key could not decrypt the vault."
         case .legacyKeyNotFound:
             return "No saved myPins vault key could be read on this Mac. Try the Mac where you first saved these pins."
+        case .touchIDUnavailable:
+            return "Set up Touch ID on this Mac to enable it for the vault."
+        case .touchIDVerificationFailed:
+            return "myPins couldn’t verify the Touch ID key. Try again."
         case .recoveryNeedsDownloadedPin:
             return "Recovery needs a downloaded pin or media file to verify the key. Try again after iCloud Drive downloads the vault, or use your Sync Passphrase."
         case .iCloudDriveUnavailable:
@@ -82,7 +88,7 @@ public actor EncryptedVault {
     public let vaultURL: URL
     public let locationKind: VaultLocationKind
     private let keyStore: KeyStoreProtocol
-    private let touchIDKey: TouchIDVaultKey?
+    private var touchIDKey: TouchIDVaultKey?
     private var masterKey: SymmetricKey?
     private let fileManager = FileManager.default
     private let encoder: JSONEncoder
@@ -139,7 +145,7 @@ public actor EncryptedVault {
                 if manifest == nil {
                     try enc.encode(VaultManifest()).write(to: metaURL, options: .atomic)
                 }
-                if protectNewKeyWithTouchID, let localKeyStore, TouchIDVaultKey.isAvailable,
+                if protectNewKeyWithTouchID, let localKeyStore,
                    let protectedKey = try? TouchIDVaultKey.wrap(freshKey) {
                     try localKeyStore.saveTouchIDKey(protectedKey)
                     touchIDKey = protectedKey
@@ -247,6 +253,25 @@ public actor EncryptedVault {
         guard masterKey == nil else { return }
         guard let touchIDKey else { throw EncryptedVaultError.vaultLocked }
         masterKey = try touchIDKey.unlock()
+    }
+
+    func enableTouchID(
+        wrap: @Sendable (SymmetricKey) throws -> TouchIDVaultKey = TouchIDVaultKey.wrap,
+        authenticate: @Sendable (TouchIDVaultKey) throws -> SymmetricKey = {
+            try $0.unlock(localizedReason: "Enable Touch ID for this myPins vault.")
+        }
+    ) throws {
+        if touchIDKey != nil { return }
+        guard let masterKey else { throw EncryptedVaultError.vaultLocked }
+        guard let localKeyStore = keyStore as? LocalVaultKeyStore else {
+            throw EncryptedVaultError.touchIDUnavailable
+        }
+        let protectedKey = try wrap(masterKey)
+        guard try authenticate(protectedKey) == masterKey else {
+            throw EncryptedVaultError.touchIDVerificationFailed
+        }
+        try localKeyStore.saveTouchIDKey(protectedKey)
+        touchIDKey = protectedKey
     }
 
     func restoreLegacyKey(

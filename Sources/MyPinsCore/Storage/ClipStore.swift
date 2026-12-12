@@ -667,6 +667,27 @@ public final class ClipStore: ObservableObject {
         }
     }
 
+    public var canEnableTouchID: Bool {
+        isUnlocked && vaultStatus?.hasTouchIDKey == false && TouchIDVaultKey.isAvailable
+    }
+
+    public func enableTouchID() async -> Bool {
+        guard let vault, let status = vaultStatus, isUnlocked, !isBusy else { return false }
+        isBusy = true
+        defer { isBusy = false }
+        lastError = nil
+        do {
+            try await vault.enableTouchID()
+            let updated = await vault.status(clipCount: status.clipCount, lastSyncedAt: status.lastSyncedAt)
+            guard self.vault === vault else { return false }
+            vaultStatus = updated
+            return true
+        } catch {
+            if self.vault === vault { lastError = error.localizedDescription }
+            return false
+        }
+    }
+
     public func savePreferences() {
         if let data = try? JSONEncoder().encode(preferences) {
             try? data.write(to: preferencesURL, options: .atomic)
