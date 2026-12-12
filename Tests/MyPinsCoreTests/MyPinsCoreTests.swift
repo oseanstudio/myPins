@@ -191,6 +191,40 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(pins.map(\.id), [pin.id])
     }
 
+    func testTouchIDKeyStaysProtectedDuringStartupAndRecovery() async throws {
+        let directory = try makeTempDir()
+        let vaultURL = directory.appendingPathComponent("Vault")
+        let keyStore = LocalVaultKeyStore(directory: directory.appendingPathComponent("Keys"), vaultURL: vaultURL)
+        let original = try EncryptedVault(vaultURL: vaultURL, keyStore: keyStore)
+        let recoveryKey = try await original.currentRecoveryKeyBase64()
+        // A fixture for the on-disk format. GitHub's virtual machines have no Touch ID sensor.
+        let protectedKey = TouchIDVaultKey(
+            enclaveKey: Data("device-bound representation".utf8),
+            ephemeralPublicKey: Data("public key".utf8),
+            sealedVaultKey: Data("ciphertext".utf8)
+        )
+        try keyStore.saveTouchIDKey(protectedKey)
+
+        let lockedEmptyVault = try EncryptedVault(vaultURL: vaultURL, keyStore: keyStore)
+        let initialStatus = await lockedEmptyVault.status(clipCount: 0, lastSyncedAt: nil)
+        XCTAssertTrue(initialStatus.hasTouchIDKey)
+        let isUnlocked = await lockedEmptyVault.isUnlocked
+        XCTAssertFalse(isUnlocked)
+        let legacyRecovered = try await lockedEmptyVault.restoreLegacyKey(allowingInteraction: false) { _ in
+            XCTFail("A Touch ID vault should not consult the legacy Keychain.")
+            return nil
+        }
+        XCTAssertFalse(legacyRecovered)
+
+        let pin = Clip(url: "https://example.com/touch-id", title: "Protected pin")
+        try await original.saveClip(pin)
+        try await lockedEmptyVault.unlockWithRecoveryKey(recoveryKey)
+        let pins = try await lockedEmptyVault.loadAllClips()
+        XCTAssertEqual(pins.map(\.id), [pin.id])
+        XCTAssertNil(try keyStore.loadKey())
+        XCTAssertEqual(try keyStore.readTouchIDKey()?.sealedVaultKey, protectedKey.sealedVaultKey)
+    }
+
     func testVaultWithOnlyEncryptedMediaRequiresRecovery() async throws {
         let dir = try makeTempDir()
         let earlier = try EncryptedVault(vaultURL: dir, keyStore: MemoryKeyStore())

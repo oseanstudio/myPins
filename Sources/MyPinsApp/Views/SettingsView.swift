@@ -56,6 +56,9 @@ struct SettingsView: View {
         Section("Vault") {
             if let status = store.vaultStatus {
                 LabeledContent("Location", value: status.locationKind.rawValue)
+                if status.hasTouchIDKey {
+                    LabeledContent("Key Protection", value: "Touch ID")
+                }
             }
             if store.vaultStatus?.locationKind != .iCloudDrive {
                 Button("Open iCloud Vault") { openVault(at: nil, locationKind: .iCloudDrive) }
@@ -232,14 +235,20 @@ struct UnlockVaultView: View {
                     .accessibilityHidden(true)
                 Text("Vault Locked")
                     .font(.title2.weight(.semibold))
-                Text("If an older version saved this vault’s key on this Mac, myPins can recover it. macOS may ask for one-time Keychain access.")
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-
-                Button("Recover from This Mac", systemImage: "key") {
-                    unlock { await store.restoreFromThisMac() }
+                if store.vaultStatus?.hasTouchIDKey == true {
+                    Button("Unlock with Touch ID", systemImage: "touchid") {
+                        unlock { await store.unlockWithTouchID() }
+                    }
+                    .buttonStyle(.borderedProminent)
+                } else {
+                    Text("If an older version saved this vault’s key on this Mac, myPins can recover it. macOS may ask for one-time Keychain access.")
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                    Button("Recover from This Mac", systemImage: "key") {
+                        unlock { await store.restoreFromThisMac() }
+                    }
+                    .buttonStyle(.borderedProminent)
                 }
-                .buttonStyle(.borderedProminent)
 
                 VStack(alignment: .leading, spacing: 8) {
                     if hasSyncPassphrase {

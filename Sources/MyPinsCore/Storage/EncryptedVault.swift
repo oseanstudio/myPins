@@ -37,6 +37,7 @@ public struct VaultStatus: Sendable {
     public let locationKind: VaultLocationKind
     public let clipCount: Int
     public let hasPassphraseBackup: Bool
+    public let hasTouchIDKey: Bool
     public let lastSyncedAt: Date?
 }
 
@@ -81,6 +82,7 @@ public actor EncryptedVault {
     public let vaultURL: URL
     public let locationKind: VaultLocationKind
     private let keyStore: KeyStoreProtocol
+    private let touchIDKey: TouchIDVaultKey?
     private var masterKey: SymmetricKey?
     private let fileManager = FileManager.default
     private let encoder: JSONEncoder
@@ -93,7 +95,8 @@ public actor EncryptedVault {
     public init(
         vaultURL: URL? = nil,
         locationKind: VaultLocationKind? = nil,
-        keyStore: KeyStoreProtocol
+        keyStore: KeyStoreProtocol,
+        protectNewKeyWithTouchID: Bool = false
     ) throws {
         let resolved: (URL, VaultLocationKind) = if let vaultURL {
             (vaultURL, locationKind ?? .customFolder)
@@ -115,8 +118,12 @@ public actor EncryptedVault {
         try fm.createDirectory(at: clipsDir, withIntermediateDirectories: true)
         try fm.createDirectory(at: mediaDir, withIntermediateDirectories: true)
 
+        let localKeyStore = keyStore as? LocalVaultKeyStore
+        var touchIDKey = try localKeyStore?.readTouchIDKey()
         let initialKey: SymmetricKey?
-        if let existingKey = try keyStore.loadKey() {
+        if touchIDKey != nil {
+            initialKey = nil
+        } else if let existingKey = try keyStore.loadKey() {
             initialKey = existingKey
         } else {
             let manifestData = try? Data(contentsOf: metaURL)
@@ -132,7 +139,13 @@ public actor EncryptedVault {
                 if manifest == nil {
                     try enc.encode(VaultManifest()).write(to: metaURL, options: .atomic)
                 }
-                try keyStore.saveKey(freshKey)
+                if protectNewKeyWithTouchID, let localKeyStore, TouchIDVaultKey.isAvailable,
+                   let protectedKey = try? TouchIDVaultKey.wrap(freshKey) {
+                    try localKeyStore.saveTouchIDKey(protectedKey)
+                    touchIDKey = protectedKey
+                } else {
+                    try keyStore.saveKey(freshKey)
+                }
                 initialKey = freshKey
             } else {
                 initialKey = nil
@@ -145,6 +158,7 @@ public actor EncryptedVault {
         self.mediaDirectory = mediaDir
         self.manifestURL = metaURL
         self.keyStore = keyStore
+        self.touchIDKey = touchIDKey
         self.encoder = enc
         self.decoder = dec
         self.masterKey = initialKey
@@ -216,7 +230,7 @@ public actor EncryptedVault {
             let rawMaster = try VaultCrypto.open(wrapped, using: wrappingKey)
             guard rawMaster.count == 32 else { throw VaultCryptoError.invalidKeyLength }
             let key = SymmetricKey(data: rawMaster)
-            try keyStore.saveKey(key)
+            if touchIDKey == nil { try keyStore.saveKey(key) }
             self.masterKey = key
         } catch {
             throw EncryptedVaultError.wrongSyncPassphrase
@@ -229,11 +243,18 @@ public actor EncryptedVault {
         try restoreKey(key, verifying: recoveryRecord())
     }
 
+    func unlockWithTouchID() throws {
+        guard masterKey == nil else { return }
+        guard let touchIDKey else { throw EncryptedVaultError.vaultLocked }
+        masterKey = try touchIDKey.unlock()
+    }
+
     func restoreLegacyKey(
         allowingInteraction: Bool,
         readKey: @Sendable (Bool) throws -> SymmetricKey? = LegacyVaultKeychain.loadKey
     ) throws -> Bool {
         if masterKey != nil { return true }
+        guard touchIDKey == nil else { return false }
         let record = try recoveryRecord()
         guard let key = try readKey(allowingInteraction) else { return false }
         try restoreKey(key, verifying: record)
@@ -252,7 +273,7 @@ public actor EncryptedVault {
         guard (try? VaultCrypto.open(ciphertext, using: key)) != nil else {
             throw EncryptedVaultError.wrongRecoveryKey
         }
-        try keyStore.saveKey(key)
+        if touchIDKey == nil { try keyStore.saveKey(key) }
         masterKey = key
     }
 
@@ -391,6 +412,7 @@ public actor EncryptedVault {
             locationKind: locationKind,
             clipCount: clipCount,
             hasPassphraseBackup: currentManifest().hasPassphraseSync,
+            hasTouchIDKey: touchIDKey != nil,
             lastSyncedAt: lastSyncedAt
         )
     }

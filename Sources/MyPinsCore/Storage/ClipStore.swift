@@ -70,6 +70,7 @@ public final class ClipStore: ObservableObject {
     private let extractor: PostExtractor
     private let keyStore: KeyStoreProtocol?
     private let automaticallyRecoverLegacyKeys: Bool
+    private let protectNewVaultKeysWithTouchID: Bool
     private let appSupportDirectory: URL
     private let mediaCache = NSCache<NSString, NSImage>()
     private let mediaBytesCache = NSCache<NSString, NSData>()
@@ -86,7 +87,8 @@ public final class ClipStore: ObservableObject {
         appSupportDirectory: URL? = nil,
         keyStore: KeyStoreProtocol? = nil,
         httpClient: HTTPClient = URLSessionHTTPClient(),
-        automaticallyRecoverLegacyKeys: Bool = false
+        automaticallyRecoverLegacyKeys: Bool = false,
+        protectNewVaultKeysWithTouchID: Bool = false
     ) throws {
         let appDir: URL
         if let appSupportDirectory {
@@ -102,9 +104,13 @@ public final class ClipStore: ObservableObject {
         self.preferences = Self.loadPreferences(from: preferencesURL)
         self.keyStore = keyStore
         self.automaticallyRecoverLegacyKeys = automaticallyRecoverLegacyKeys
+        self.protectNewVaultKeysWithTouchID = protectNewVaultKeysWithTouchID
         self.appSupportDirectory = appDir
         self.extractor = PostExtractor(http: httpClient)
-        self.searchIndex = try SearchIndex(databaseURL: indexDatabaseURL ?? appDir.appendingPathComponent("index.sqlite"))
+        self.searchIndex = try SearchIndex(
+            databaseURL: indexDatabaseURL ?? appDir.appendingPathComponent("index.sqlite"),
+            inMemory: protectNewVaultKeysWithTouchID
+        )
         self.tempMediaDirectory = FileManager.default.temporaryDirectory
             .appendingPathComponent("mypins-media-\(UUID().uuidString)", isDirectory: true)
         self.mediaCache.countLimit = 250
@@ -149,7 +155,8 @@ public final class ClipStore: ObservableObject {
         let newVault = try EncryptedVault(
             vaultURL: url,
             locationKind: kind,
-            keyStore: keyStore ?? LocalVaultKeyStore(directory: keyDirectory, vaultURL: url)
+            keyStore: keyStore ?? LocalVaultKeyStore(directory: keyDirectory, vaultURL: url),
+            protectNewKeyWithTouchID: protectNewVaultKeysWithTouchID
         )
         self.vault = newVault
         searchRevision += 1
@@ -644,6 +651,19 @@ public final class ClipStore: ObservableObject {
         } catch {
             guard self.vault === vault else { return }
             lastError = error.localizedDescription
+        }
+    }
+
+    public func unlockWithTouchID() async {
+        guard let vault else { return }
+        lastError = nil
+        do {
+            try await vault.unlockWithTouchID()
+            guard self.vault === vault else { return }
+            await refreshStateFromVault()
+        } catch {
+            guard self.vault === vault else { return }
+            lastError = "Couldn’t unlock the vault. Try Touch ID again or use your recovery information."
         }
     }
 

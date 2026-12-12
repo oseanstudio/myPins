@@ -14,9 +14,11 @@ Click the window icon to open the library and browse recently saved pins. Right-
 
 ## Vaults
 
-Your default vault is local at `~/Library/Application Support/myPins/Vault`. In **Settings → Vault**, choose **Open iCloud Vault**, or expand **Vault Options** to choose another folder. Pin records and media use AES-256-GCM. Each vault key stays in an owner-only file on the Mac outside the selected vault. Software running under your Mac account can read those files.
+Your default vault is local at `~/Library/Application Support/myPins/Vault`. In **Settings → Vault**, choose **Open iCloud Vault**, or expand **Vault Options** to choose another folder. Pin records and media use AES-256-GCM. The vault key file stays on the Mac, outside the selected vault.
 
-myPins generates a key when it creates a vault. If a vault is locked, enter its myPins Sync Passphrase or choose **Use a Recovery Key** and enter a key you previously copied. myPins verifies the key before saving it for future launches. To export a key from an unlocked vault, choose **Settings → Vault → Vault Options → Copy Recovery Key**.
+For new vaults, myPins protects the local key with the Secure Enclave when Touch ID is enrolled and available. After restarting myPins, choose **Unlock with Touch ID**. macOS can offer its normal device password when Touch ID is unavailable. Other vaults can use an owner-only local key file, which software running as your Mac account can read. The searchable index stays in memory while myPins runs.
+
+myPins generates a key when it creates a vault. A Sync Passphrase or Recovery Key can unlock the vault on another Mac. To export a key from an unlocked vault, choose **Settings → Vault → Vault Options → Copy Recovery Key**.
 
 ### Recovering an older vault
 

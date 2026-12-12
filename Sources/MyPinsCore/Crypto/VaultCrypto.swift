@@ -138,23 +138,41 @@ struct LocalVaultKeyStore: KeyStoreProtocol {
     }
 
     func loadKey() throws -> SymmetricKey? {
-        do {
-            let data = try Data(contentsOf: keyURL)
-            guard data.count == 32 else { throw VaultCryptoError.invalidKeyLength }
-            return SymmetricKey(data: data)
-        } catch CocoaError.fileReadNoSuchFile {
-            return nil
-        }
+        guard let data = try readKeyFile() else { return nil }
+        if data.count == 32 { return SymmetricKey(data: data) }
+        if data.starts(with: TouchIDVaultKey.fileHeader) { return nil }
+        throw VaultCryptoError.invalidKeyLength
+    }
+
+    func readTouchIDKey() throws -> TouchIDVaultKey? {
+        guard let data = try readKeyFile(), data.count > 32,
+              data.starts(with: TouchIDVaultKey.fileHeader) else { return nil }
+        return try JSONDecoder().decode(TouchIDVaultKey.self, from: data.dropFirst(TouchIDVaultKey.fileHeader.count))
+    }
+
+    func saveTouchIDKey(_ key: TouchIDVaultKey) throws {
+        var data = TouchIDVaultKey.fileHeader
+        data.append(try JSONEncoder().encode(key))
+        try writeKeyFile(data)
+    }
+
+    private func readKeyFile() throws -> Data? {
+        do { return try Data(contentsOf: keyURL) }
+        catch CocoaError.fileReadNoSuchFile { return nil }
     }
 
     func saveKey(_ key: SymmetricKey) throws {
         let raw = key.withUnsafeBytes { Data($0) }
         guard raw.count == 32 else { throw VaultCryptoError.invalidKeyLength }
+        try writeKeyFile(raw)
+    }
+
+    private func writeKeyFile(_ data: Data) throws {
         let fm = FileManager.default
         try fm.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
         let url = keyURL
-        try raw.write(to: url, options: .atomic)
+        try data.write(to: url, options: .atomic)
         try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     }
 

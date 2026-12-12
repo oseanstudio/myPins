@@ -59,8 +59,7 @@ private final class SQLiteHandle: @unchecked Sendable {
 }
 
 /// Nogon-inspired local SQLite + FTS5 full-text search index.
-/// Stored locally in Application Support (never uploaded to iCloud) so searching across
-/// `@usernames`, post captions, dead URLs, and full archived text is instantaneous.
+/// A local or in-memory index of `@usernames`, post captions, dead URLs, and full archived text.
 public actor SearchIndex {
     private let handle: SQLiteHandle
     private var db: OpaquePointer? { handle.pointer }
@@ -78,14 +77,15 @@ public actor SearchIndex {
      ) * (1 + c.is_favorite)) DESC
     """
 
-    public init(databaseURL: URL) throws {
+    public init(databaseURL: URL, inMemory: Bool = false) throws {
         self.databaseURL = databaseURL
-        let parent = databaseURL.deletingLastPathComponent()
-        try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
+        if !inMemory {
+            try FileManager.default.createDirectory(at: databaseURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        }
 
         var rawHandle: OpaquePointer?
         if sqlite3_open_v2(
-            databaseURL.path,
+            inMemory ? ":memory:" : databaseURL.path,
             &rawHandle,
             SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX,
             nil
@@ -97,6 +97,7 @@ public actor SearchIndex {
         guard let rawHandle else { throw SearchIndexError.openFailed("SQLite returned no connection") }
         self.handle = SQLiteHandle(rawHandle)
         sqlite3_busy_timeout(rawHandle, 5_000)
+        if inMemory { try Self.executeSQL("PRAGMA temp_store = MEMORY;", db: rawHandle) }
         try Self.registerRecencyScore(db: rawHandle)
         try Self.bootstrapSchema(db: rawHandle)
     }

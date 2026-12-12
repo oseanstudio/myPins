@@ -66,7 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         do {
-            let store = try ClipStore(automaticallyRecoverLegacyKeys: true)
+            let store = try ClipStore(automaticallyRecoverLegacyKeys: true, protectNewVaultKeysWithTouchID: true)
             self.store = store
             let captureDraft = PinCaptureDraft(store: store, basicClips: basicClips)
             self.captureDraft = captureDraft
