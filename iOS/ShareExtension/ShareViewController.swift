@@ -81,7 +81,7 @@ final class ShareViewController: UIViewController {
         }
         let text: String = try await withCheckedThrowingContinuation { continuation in
             _ = provider.loadObject(ofClass: NSString.self) { value, error in
-                if let value { continuation.resume(returning: String(value)) }
+                if let value = value as? NSString { continuation.resume(returning: value as String) }
                 else { continuation.resume(throwing: error ?? IncomingPin.CaptureError.unsupported) }
             }
         }
