@@ -67,7 +67,7 @@ public enum BasicClipsDrop {
         configuration.allowsRunningApplicationSubstitution = false
         configuration.promptsUserIfNeeded = false
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            NSWorkspace.shared.open([item], withApplicationAt: app, configuration: configuration) { running, error in
+            NSWorkspace.shared.open([item], withApplicationAt: app, configuration: configuration) { @Sendable running, error in
                 if let error {
                     continuation.resume(throwing: error)
                 } else if running == nil {
