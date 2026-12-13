@@ -30,6 +30,7 @@ struct PinCanvasView: View {
                     CanvasInput(session: canvas) { id in
                         if let clip = store.clips.first(where: { $0.id == id }) { open(clip) }
                     }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                     if store.clips.isEmpty {
                         ContentUnavailableView("No pins in this view", systemImage: "square.grid.2x2",
                                                description: Text("Try another filter or save a pin."))
@@ -95,14 +96,15 @@ struct PinCanvasView: View {
     }
 
     private var selectedFolder: String? {
-        guard let first = store.clips.first(where: { canvas.selection.contains($0.id) }) else { return nil }
-        return first.folder
+        let pins = store.clips.filter { canvas.selection.contains($0.id) }
+        guard let folder = pins.first?.folder, pins.allSatisfy({ $0.folder == folder }) else { return nil }
+        return folder
     }
 
     private var dotGrid: some View {
         let board = canvas.board
         return Canvas { context, size in
-            let step = 28 * pow(2, log2(board.zoom).truncatingRemainder(dividingBy: 1))
+            let step: CGFloat = 28 * pow(2, log2(board.zoom).truncatingRemainder(dividingBy: 1))
             var dots = Path()
             for x in stride(from: board.origin.x.truncatingRemainder(dividingBy: step), to: size.width, by: step) {
                 for y in stride(from: board.origin.y.truncatingRemainder(dividingBy: step), to: size.height, by: step) {

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import CoreGraphics
 import Foundation
 
 /// Local layout only. The pin records and attachments stay in the vault.
@@ -28,15 +29,19 @@ public struct PinBoard: Codable, Equatable {
     public var placements: [UUID: Placement] = [:]
     public var origin = CGPoint.zero
     public private(set) var zoom: CGFloat = 1
+    private var columns = 4
 
     public init() {}
 
     public mutating func arrangeNew(_ ids: [UUID]) {
+        if placements.isEmpty {
+            columns = max(2, Int(ceil(sqrt(Double(ids.count) * 1.25))))
+        }
         for id in ids where placements[id] == nil {
             let slot = placements.count
             placements[id] = Placement(center: CGPoint(
-                x: CGFloat(slot % 4) * 234 + 130,
-                y: CGFloat(slot / 4) * 198 + 112
+                x: CGFloat(slot % columns) * 234 + 130,
+                y: CGFloat(slot / columns) * 198 + 112
             ))
         }
     }
