@@ -307,6 +307,66 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(pins.map(\.id), [pin.id])
     }
 
+    func testRememberingVaultVerifiesReplacementAndPreservesEncryption() async throws {
+        let directory = try makeTempDir()
+        let url = directory.appendingPathComponent("Vault")
+        let keys = LocalVaultKeyStore(directory: directory.appendingPathComponent("Keys"), vaultURL: url)
+        let vault = try EncryptedVault(vaultURL: url, keyStore: keys)
+        let key = try XCTUnwrap(keys.loadKey())
+        let original = TouchIDVaultKey(enclaveKey: Data([1]), ephemeralPublicKey: Data([2]), sealedVaultKey: Data([3]))
+        try await vault.enableTouchID(wrap: { _ in original }, authenticate: { _ in key })
+        let remembered = TouchIDVaultKey(enclaveKey: Data([4]), ephemeralPublicKey: Data([5]),
+                                         sealedVaultKey: Data([6]), automatic: true)
+        do {
+            try await vault.rememberOnMac(wrap: { _ in remembered }, verify: { _ in VaultCrypto.generateMasterKey() })
+            XCTFail("A different vault key cannot be accepted.")
+        } catch EncryptedVaultError.touchIDVerificationFailed {
+            XCTAssertEqual(try keys.readTouchIDKey()?.sealedVaultKey, original.sealedVaultKey)
+        }
+        try await vault.rememberOnMac(wrap: { _ in remembered }, verify: { _ in key })
+        XCTAssertTrue(try keys.readTouchIDKey()?.automatic == true)
+        XCTAssertNil(try keys.loadKey())
+        try await vault.enableTouchID(wrap: { _ in original }, authenticate: { _ in key })
+        XCTAssertEqual(try keys.readTouchIDKey()?.sealedVaultKey, original.sealedVaultKey)
+    }
+
+    func testCanvasZoomSelectionAndLayoutRoundTrip() throws {
+        let a = UUID(), b = UUID()
+        var board = PinBoard()
+        board.arrangeNew([a, b])
+        let cursor = CGPoint(x: 140, y: 220)
+        let anchor = board.world(cursor)
+        board.zoom(by: 2, at: cursor)
+        XCTAssertEqual(board.world(cursor), anchor)
+        let first = try XCTUnwrap(board.placements[a])
+        let second = board.placements[b]
+        board.transform([a], around: first.center, translation: CGSize(width: 12, height: -5), scale: 2, angle: .pi / 2)
+        let changed = try XCTUnwrap(board.placements[a])
+        XCTAssertEqual(changed.center.x, first.center.x + 12)
+        XCTAssertEqual(changed.center.y, first.center.y - 5)
+        XCTAssertTrue(changed.contains(CGPoint(x: changed.center.x, y: changed.center.y + 190)))
+        XCTAssertFalse(changed.contains(CGPoint(x: changed.center.x + 190, y: changed.center.y)))
+        XCTAssertEqual(board.placements[b], second)
+        board.frame([a, b], in: CGSize(width: 640, height: 480))
+        let saved = try JSONEncoder().encode(board)
+        var restored = try JSONDecoder().decode(PinBoard.self, from: saved)
+        restored.arrangeNew([b, a])
+        XCTAssertEqual(restored, board)
+    }
+
+    @MainActor
+    func testCaptureIntoFolder() async throws {
+        let directory = try makeTempDir()
+        let store = try ClipStore(appSupportDirectory: directory, keyStore: MemoryKeyStore())
+        await store.refreshStateFromVault()
+        let first = await store.savePost(rawURL: "First note", folder: "  Ideas ", archiveInBackground: true)
+        XCTAssertEqual(first?.folder, "Ideas")
+        store.selectedFolder = "Ideas"
+        let second = await store.savePost(rawURL: "Second note", folder: "ideas", archiveInBackground: true)
+        XCTAssertEqual(second?.folder, "Ideas")
+        XCTAssertEqual(store.clips.count, 2)
+    }
+
     func testVaultWithOnlyEncryptedMediaRequiresRecovery() async throws {
         let dir = try makeTempDir()
         let earlier = try EncryptedVault(vaultURL: dir, keyStore: MemoryKeyStore())

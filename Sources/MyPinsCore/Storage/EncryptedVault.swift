@@ -39,6 +39,8 @@ public struct VaultStatus: Sendable {
     public let clipCount: Int
     public let hasPassphraseBackup: Bool
     public let hasTouchIDKey: Bool
+    public let unlocksAutomatically: Bool
+    public let suggestRemembering: Bool
     public let lastSyncedAt: Date?
 }
 
@@ -147,8 +149,8 @@ public actor EncryptedVault {
         let localKeyStore = keyStore as? LocalVaultKeyStore
         var touchIDKey = try localKeyStore?.readTouchIDKey()
         let initialKey: SymmetricKey?
-        if touchIDKey != nil {
-            initialKey = nil
+        if let protectedKey = touchIDKey {
+            initialKey = protectedKey.automatic == true ? try? protectedKey.unlock() : nil
         } else if let existingKey = try keyStore.loadKey() {
             if openExisting, let data = try? access.data(at: metaURL),
                let check = (try? dec.decode(VaultManifest.self, from: data))?.keyCheckBase64.flatMap({ Data(base64Encoded: $0) }) {
@@ -173,7 +175,8 @@ public actor EncryptedVault {
                     try enc.encode(VaultManifest()).write(to: metaURL, options: .atomic)
                 }
                 if protectNewKeyWithTouchID, let localKeyStore,
-                   let protectedKey = try? TouchIDVaultKey.wrap(freshKey) {
+                   let protectedKey = try? TouchIDVaultKey.wrap(freshKey, automatic: true),
+                   (try? protectedKey.unlock()) == freshKey {
                     try localKeyStore.saveTouchIDKey(protectedKey)
                     touchIDKey = protectedKey
                 } else {
@@ -350,7 +353,7 @@ public actor EncryptedVault {
             try $0.unlock(localizedReason: "Enable Touch ID for this myPins vault.")
         }
     ) throws {
-        if touchIDKey != nil { return }
+        if let touchIDKey, touchIDKey.automatic != true { return }
         guard let masterKey else { throw EncryptedVaultError.vaultLocked }
         guard let localKeyStore = keyStore as? LocalVaultKeyStore else {
             throw EncryptedVaultError.touchIDUnavailable
@@ -361,6 +364,21 @@ public actor EncryptedVault {
         }
         try localKeyStore.saveTouchIDKey(protectedKey)
         touchIDKey = protectedKey
+    }
+
+    func rememberOnMac(
+        wrap: @Sendable (SymmetricKey) throws -> TouchIDVaultKey = { try TouchIDVaultKey.wrap($0, automatic: true) },
+        verify: @Sendable (TouchIDVaultKey) throws -> SymmetricKey = { try $0.unlock() }
+    ) throws {
+        guard let masterKey, let local = keyStore as? LocalVaultKeyStore, touchIDKey != nil else {
+            throw EncryptedVaultError.vaultLocked
+        }
+        let replacement = try wrap(masterKey)
+        guard replacement.automatic == true, try verify(replacement) == masterKey else {
+            throw EncryptedVaultError.touchIDVerificationFailed
+        }
+        try local.saveTouchIDKey(replacement)
+        touchIDKey = replacement
     }
 
     #if os(macOS)
@@ -542,7 +560,9 @@ public actor EncryptedVault {
             locationKind: locationKind,
             clipCount: clipCount,
             hasPassphraseBackup: currentManifest().hasPassphraseSync,
-            hasTouchIDKey: touchIDKey != nil,
+            hasTouchIDKey: touchIDKey != nil && touchIDKey?.automatic != true,
+            unlocksAutomatically: touchIDKey?.automatic == true,
+            suggestRemembering: touchIDKey?.automatic == nil,
             lastSyncedAt: lastSyncedAt
         )
     }

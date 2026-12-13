@@ -52,6 +52,10 @@ final class PinCaptureDraft: ObservableObject {
     @Published var handle = ""
     @Published var tags = ""
     @Published var notes = ""
+    @Published var folder: String?
+    @Published var overrideFolder = false
+
+    var destination: String? { overrideFolder ? folder : store.selectedFolder }
     @Published private(set) var capturedAttachment: PinAttachment?
     @Published private(set) var pasteFeedback: String?
     @Published private(set) var isSaving = false
@@ -203,6 +207,8 @@ final class PinCaptureDraft: ObservableObject {
         handle = ""
         tags = ""
         notes = ""
+        folder = nil
+        overrideFolder = false
         removeAttachment()
         pasteFeedback = nil
     }
@@ -218,6 +224,7 @@ final class PinCaptureDraft: ObservableObject {
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
         let capturedNotes = notes
+        let capturedFolder = destination
         isSaving = true
 
         Task {
@@ -227,6 +234,7 @@ final class PinCaptureDraft: ObservableObject {
                 manualHandle: manualHandle,
                 tags: parsedTags,
                 notes: capturedNotes,
+                folder: capturedFolder,
                 attachedFile: attachment,
                 archiveInBackground: true
             ) != nil {

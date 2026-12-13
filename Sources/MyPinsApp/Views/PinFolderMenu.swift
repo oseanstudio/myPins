@@ -9,6 +9,71 @@ extension View {
     }
 }
 
+struct FolderButton: View {
+    let folders: [String]
+    let current: String?
+    var compact = false
+    let choose: (String?) -> Void
+    @State private var creating = false
+    @State private var name = ""
+
+    var body: some View {
+        Menu {
+            FolderChoices(folders: folders, current: current, choose: choose, create: {
+                name = ""
+                creating = true
+            })
+        } label: {
+            Label(current ?? "Folder", systemImage: current == nil ? "folder.badge.plus" : "folder.fill")
+                .lineLimit(1)
+                .labelStyle(FolderLabelStyle(compact: compact))
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help(current.map { "Change folder from \($0)" } ?? "Choose or create a folder")
+        .newFolderAlert(visible: $creating, name: $name, choose: choose)
+    }
+}
+
+private struct FolderLabelStyle: LabelStyle {
+    let compact: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 4) {
+            configuration.icon
+            if !compact { configuration.title.frame(maxWidth: 110, alignment: .leading) }
+        }
+    }
+}
+
+private struct FolderChoices: View {
+    let folders: [String]
+    let current: String?
+    let choose: (String?) -> Void
+    let create: () -> Void
+
+    var body: some View {
+        Button("New Folder…", systemImage: "folder.badge.plus", action: create)
+        if current != nil { Button("Remove from Folder") { choose(nil) } }
+        if !folders.isEmpty { Divider() }
+        ForEach(folders, id: \.self) { folder in
+            Button(folder, systemImage: folder == current ? "checkmark" : "folder") { choose(folder) }
+                .disabled(folder == current)
+        }
+    }
+}
+
+private extension View {
+    func newFolderAlert(visible: Binding<Bool>, name: Binding<String>, choose: @escaping (String?) -> Void) -> some View {
+        alert("New Folder", isPresented: visible) {
+            TextField("Folder Name", text: name)
+            Button("Create") { choose(name.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)) }
+                .disabled(name.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+}
+
 private struct PinFolderMenu: ViewModifier {
     let clip: Clip
     @ObservedObject var store: ClipStore
@@ -19,28 +84,13 @@ private struct PinFolderMenu: ViewModifier {
         content
             .contextMenu {
                 Menu("Move to Folder", systemImage: "folder") {
-                    ForEach(store.folders, id: \.self) { folder in
-                        Button(folder, systemImage: folder == clip.folder ? "checkmark" : "folder") {
-                            move(to: folder)
-                        }
-                        .disabled(folder == clip.folder)
-                    }
-                    if !store.folders.isEmpty { Divider() }
-                    Button("New Folder…", systemImage: "folder.badge.plus") {
+                    FolderChoices(folders: store.folders, current: clip.folder, choose: move) {
                         newFolderName = ""
                         showsNewFolder = true
                     }
-                    if clip.folder != nil {
-                        Button("Remove from Folder") { move(to: nil) }
-                    }
                 }
             }
-            .alert("New Folder", isPresented: $showsNewFolder) {
-                TextField("Folder Name", text: $newFolderName)
-                Button("Create & Move") { move(to: newFolderName) }
-                    .disabled(newFolderName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                Button("Cancel", role: .cancel) {}
-            }
+            .newFolderAlert(visible: $showsNewFolder, name: $newFolderName, choose: move)
     }
 
     private func move(to folder: String?) {

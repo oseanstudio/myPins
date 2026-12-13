@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import AppKit
-import Combine
 import MyPinsCore
 import SwiftUI
 
@@ -55,22 +54,21 @@ enum MyPinsEntryPoint {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
     private static let popoverSize = NSSize(width: 470, height: 650)
-    private static let offeredTouchIDVaultsKey = "OfferedTouchIDVaults"
     private var statusItem: NSStatusItem?
     private var popover: NSPopover?
     private var mainWindow: NSWindow?
     private var store: ClipStore?
     private var captureDraft: PinCaptureDraft?
-    private var vaultStatusObserver: AnyCancellable?
     private var cloudRefresh: Task<Void, Never>?
     private let updater = AppUpdater()
     private let basicClips = BasicClipsHandoff()
     private let loginItem = LoginItem()
     private let popoverNavigation = PinsNavigation()
+    private let libraryNavigation = PinsNavigation()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         do {
-            let store = try ClipStore(automaticallyRecoverLegacyKeys: true, protectNewVaultKeysWithTouchID: true)
+            let store = try ClipStore(automaticallyRecoverLegacyKeys: true, protectNewVaultKeysWithTouchID: true, searchResultLimit: .max)
             self.store = store
             cloudRefresh = Task { [weak store] in
                 while !Task.isCancelled {
@@ -81,9 +79,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                     }
                 }
             }
-            vaultStatusObserver = store.$vaultStatus.sink { [weak self] _ in
-                Task { await self?.enableTouchIDForVisibleVault() }
-            }
             let captureDraft = PinCaptureDraft(store: store, basicClips: basicClips)
             self.captureDraft = captureDraft
 
@@ -92,6 +87,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 draft: captureDraft,
                 presentation: .popover,
                 onOpenMainWindow: { [weak self] in self?.openMainWindow() },
+                onOpenCanvas: { [weak self] in self?.openMainWindow(canvas: true) },
                 navigation: popoverNavigation
             )
             .environmentObject(updater)
@@ -140,10 +136,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         popover?.performClose(nil)
     }
 
-    func applicationDidBecomeActive(_ notification: Notification) {
-        Task { await enableTouchIDForVisibleVault() }
-    }
-
     func applicationWillTerminate(_ notification: Notification) {
         cloudRefresh?.cancel()
         store?.cleanupTempMediaFiles()
@@ -163,6 +155,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         menu.delegate = self
         let entries: [(String, Selector)] = [
             ("Open Library", #selector(openLibraryFromMenu(_:))),
+            ("Open Canvas", #selector(openCanvasFromMenu(_:))),
             ("Settings…", #selector(openSettingsFromMenu(_:))),
             ("Check for Updates…", #selector(checkForUpdates(_:)))
         ]
@@ -180,6 +173,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     @objc private func openLibraryFromMenu(_ sender: Any?) {
         openMainWindow()
+    }
+
+    @objc private func openCanvasFromMenu(_ sender: Any?) {
+        openMainWindow(canvas: true)
     }
 
     @objc private func openSettingsFromMenu(_ sender: Any?) {
@@ -212,13 +209,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 if prefillClipboard, popover.isShown, !popoverNavigation.showSettings, popoverNavigation.selectedClip == nil {
                     captureDraft?.prefillFromClipboard()
                 }
-                await enableTouchIDForVisibleVault()
             }
         }
     }
 
-    private func openMainWindow() {
+    private func openMainWindow(canvas: Bool = false) {
         guard let store, let captureDraft else { return }
+        libraryNavigation.showSettings = false
+        libraryNavigation.selectedClip = nil
+        libraryNavigation.showCanvas = canvas
         popover?.performClose(nil)
         NSApp.setActivationPolicy(.regular)
 
@@ -239,7 +238,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 rootView: PinsRootView(
                     store: store,
                     draft: captureDraft,
-                    presentation: .window
+                    presentation: .window,
+                    navigation: libraryNavigation
                 )
                 .environmentObject(updater)
                 .environmentObject(loginItem)
@@ -258,22 +258,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
-        Task { await enableTouchIDForVisibleVault() }
-    }
-
-    private func enableTouchIDForVisibleVault() async {
-        guard NSApp.isActive, popover?.isShown == true || mainWindow?.isKeyWindow == true,
-              let store, let vaultURL = store.vaultStatus?.vaultURL,
-              !store.isBusy, captureDraft?.isSaving != true, !updater.isBusy,
-              store.canEnableTouchID else { return }
-
-        let path = vaultURL.standardizedFileURL.resolvingSymlinksInPath().path
-        let defaults = UserDefaults.standard
-        var offered = defaults.stringArray(forKey: Self.offeredTouchIDVaultsKey) ?? []
-        guard !offered.contains(path) else { return }
-        offered.append(path)
-        defaults.set(offered, forKey: Self.offeredTouchIDVaultsKey)
-        _ = await store.enableTouchID(reportError: false)
     }
 
     func windowWillClose(_ notification: Notification) {

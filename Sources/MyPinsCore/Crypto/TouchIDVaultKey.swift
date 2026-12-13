@@ -11,6 +11,8 @@ struct TouchIDVaultKey: Codable, Sendable {
     let enclaveKey: Data
     let ephemeralPublicKey: Data
     let sealedVaultKey: Data
+    // Older envelopes always require user presence.
+    var automatic: Bool? = nil
 
     static var isAvailable: Bool {
         guard SecureEnclave.isAvailable else { return false }
@@ -20,9 +22,14 @@ struct TouchIDVaultKey: Codable, Sendable {
     }
 
     static func wrap(_ key: SymmetricKey) throws -> Self {
-        guard isAvailable else { throw EncryptedVaultError.touchIDUnavailable }
+        try wrap(key, automatic: false)
+    }
+
+    static func wrap(_ key: SymmetricKey, automatic: Bool) throws -> Self {
+        guard automatic ? SecureEnclave.isAvailable : isAvailable else { throw EncryptedVaultError.touchIDUnavailable }
+        let flags: SecAccessControlCreateFlags = automatic ? [.privateKeyUsage] : [.privateKeyUsage, .userPresence]
         guard let access = SecAccessControlCreateWithFlags(
-            nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly, [.privateKeyUsage, .userPresence], nil
+            nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly, flags, nil
         ) else {
             throw VaultCryptoError.invalidEnvelope
         }
@@ -32,12 +39,14 @@ struct TouchIDVaultKey: Codable, Sendable {
         return Self(
             enclaveKey: deviceKey.dataRepresentation,
             ephemeralPublicKey: ephemeralKey.publicKey.x963Representation,
-            sealedVaultKey: try VaultCrypto.seal(key.withUnsafeBytes { Data($0) }, using: wrappingKey(secret))
+            sealedVaultKey: try VaultCrypto.seal(key.withUnsafeBytes { Data($0) }, using: wrappingKey(secret)),
+            automatic: automatic
         )
     }
 
     func unlock(localizedReason: String = "Unlock your myPins vault.") throws -> SymmetricKey {
         let context = LAContext()
+        context.interactionNotAllowed = automatic == true
         context.localizedReason = localizedReason
         let deviceKey = try SecureEnclave.P256.KeyAgreement.PrivateKey(
             dataRepresentation: enclaveKey, authenticationContext: context

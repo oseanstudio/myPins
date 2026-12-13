@@ -4,7 +4,7 @@ Download the [universal macOS DMG](https://github.com/oseanstudio/myPins/release
 
 myPins registers itself as a login item on its first installed launch. You can change **Launch at Login** in myPins Settings or macOS **System Settings → General → Login Items & Extensions**. If macOS asks for approval, use **Approve Launch at Login** in myPins Settings.
 
-myPins checks GitHub for stable releases in the background. Click **Check for Updates** in the capture popup to check now. When an update is available, the button changes to **Download & Install**. It verifies the installer’s SHA-256 digest, installs the update, and relaunches myPins.
+myPins checks GitHub for stable releases in the background. Click **Check for Updates** to see **Up to Date** or **Update** on the button. Click **Update** to download and verify the installer, install the update, and relaunch myPins.
 
 ## Capture and search
 
@@ -12,15 +12,21 @@ Click the menu bar icon to open the capture popup. Click another window to dismi
 
 Click the window icon to open the library and browse recently saved pins. Right-click or Control-click the menu bar icon for **Open Library**, **Settings**, **Check for Updates**, and **Quit myPins**.
 
-Right-click a saved pin and choose **Move to Folder** to assign it to a folder or create one. Use **All Folders** under search to browse a folder. **Recommended** browse order boosts favorites, recently saved pins, and pins with media. Choose **Newest** to sort by date.
+Use the folder button beside Save or on an existing pin to choose or create a folder. Click a folder under search to filter the library. New pins go to the selected folder by default. Click its name again to clear the filter. **Recommended** boosts favorites, recent pins, and pins with media. Choose **Newest** to sort by date.
+
+## Canvas
+
+Right-click the menu bar icon and choose **Open Canvas**, or switch between **Grid** and **Canvas** in the library. Drag the background to pan, scroll the mouse wheel or pinch to zoom, and double-click a pin to open it. Shift-click to select multiple pins and use the folder button to file the selection. The layout is saved on this Mac for each vault.
+
+With the canvas focused, press **G** to move, **R** to rotate, or **S** to scale. Move the pointer, then click or press Return to apply. Escape cancels. **X** and **Y** constrain movement. **A** selects all visible results and **Option-A** deselects. **Home** frames all, **.** frames the selection, and **⌘Z** undoes an arrangement.
 
 ## Vaults
 
 Your default vault is local at `~/Library/Application Support/myPins/Vault`. In **Settings → Vault**, choose **Open iCloud Vault**, or expand **Vault Options** to choose another folder. Pin records and media use AES-256-GCM. The vault key file stays on the Mac, outside the selected vault.
 
-For new vaults, myPins protects the local key with the Secure Enclave when Touch ID is enrolled and available. After restarting myPins, choose **Unlock with Touch ID**. macOS can offer its normal device password when Touch ID is unavailable. Other vaults can use an owner-only local key file, which software running as your Mac account can read. The searchable index stays in memory while myPins runs.
+New vaults open automatically. Where available, the Secure Enclave protects the local key and makes it available while your Mac is unlocked. Other Macs can use an owner-only local key file, which software running as your Mac account can read. The searchable index stays in memory while myPins runs.
 
-When you first open an unlocked existing vault on a Mac with Touch ID enrolled, myPins asks once to enable Touch ID. It verifies that the protected copy opens before replacing the local key file. If you cancel setup, you can enable it later under **Settings → Vault → Enable Touch ID**. The vault uses the same encrypted pin files and recovery key.
+For an existing Touch ID vault, leave **Remember on this Mac** checked and unlock once. Anyone using your unlocked Mac account can then open the library. To require authentication again, choose **Settings → Vault → Require Touch ID at Launch**. myPins verifies the new protected key before replacing the previous one.
 
 myPins generates a key when it creates a vault. A Sync Passphrase or Recovery Key can unlock the vault on another Mac. To export a key from an unlocked vault, choose **Settings → Vault → Vault Options → Copy Recovery Key**.
 

@@ -9,6 +9,7 @@ import SwiftUI
 @Observable
 final class PinsNavigation {
     var showSettings = false
+    var showCanvas = false
     var selectedClip: Clip?
 }
 
@@ -23,6 +24,7 @@ struct PinsRootView: View {
     @EnvironmentObject private var updater: AppUpdater
     let presentation: Presentation
     var onOpenMainWindow: (() -> Void)? = nil
+    var onOpenCanvas: (() -> Void)? = nil
     @State var navigation = PinsNavigation()
     @State private var isDropTargeted = false
 
@@ -32,10 +34,6 @@ struct PinsRootView: View {
         VStack(spacing: 0) {
             headerBar
             Divider()
-            if !navigation.showSettings, let message = updater.message {
-                updateStatus(message)
-                Divider()
-            }
 
             if navigation.showSettings {
                 SettingsView(store: store)
@@ -79,7 +77,11 @@ struct PinsRootView: View {
                     .allowsHitTesting(false)
             }
         }
-        .onChange(of: store.vaultStatus?.vaultURL) { _, _ in navigation.selectedClip = nil }
+        .onChange(of: store.vaultStatus?.vaultURL) { _, _ in
+            navigation.selectedClip = nil
+            draft.overrideFolder = false
+            draft.folder = nil
+        }
     }
 
     private var headerBar: some View {
@@ -90,10 +92,7 @@ struct PinsRootView: View {
                 .labelStyle(.titleAndIcon)
 
             if isCompact, !navigation.showSettings, let status = store.vaultStatus {
-                Label(
-                    status.locationKind == .iCloudDrive ? "iCloud Drive" : "Encrypted vault",
-                    systemImage: status.locationKind == .iCloudDrive ? "icloud" : "lock"
-                )
+                Image(systemName: status.locationKind == .iCloudDrive ? "icloud" : "lock")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .help(status.vaultURL.path)
@@ -107,6 +106,18 @@ struct PinsRootView: View {
                 }
                 .keyboardShortcut(.escape, modifiers: [])
             } else {
+                if let onOpenCanvas {
+                    toolbarButton("Open Canvas", icon: "rectangle.on.rectangle.angled", action: onOpenCanvas)
+                } else if store.isUnlocked {
+                    Picker("View", selection: $navigation.showCanvas) {
+                        Label("Grid", systemImage: "square.grid.2x2").tag(false)
+                        Label("Canvas", systemImage: "rectangle.on.rectangle.angled").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                    .onChange(of: navigation.showCanvas) { _, _ in navigation.selectedClip = nil }
+                }
                 updateButton
                 toolbarButton("Settings", icon: "gearshape") {
                     navigation.showSettings = true
@@ -126,8 +137,8 @@ struct PinsRootView: View {
         let canInstall = !store.isBusy && !draft.isSaving
 
         return Button(
-            update == nil ? "Check for Updates" : "Download & Install",
-            systemImage: update == nil ? "arrow.down.circle" : "arrow.down.to.line"
+            updater.buttonTitle,
+            systemImage: updateIcon
         ) {
             Task {
                 if update == nil {
@@ -142,27 +153,14 @@ struct PinsRootView: View {
         .labelStyle(.titleAndIcon)
         .fixedSize()
         .disabled(updater.isBusy || updater.currentVersion == nil || (update != nil && !canInstall))
-        .help(update.map { "Install myPins \($0.version) and relaunch" } ?? "Check for Updates")
+        .help(updater.failure ?? update.map { "Install myPins \($0.version) and relaunch" } ?? "Check for Updates")
     }
 
-    private func updateStatus(_ message: String) -> some View {
-        HStack(spacing: 8) {
-            if updater.isBusy {
-                ProgressView().controlSize(.small)
-            }
-            Text(message)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-            if !updater.isBusy {
-                toolbarButton("Dismiss update message", icon: "xmark") {
-                    updater.dismissMessage()
-                }
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 5)
+    private var updateIcon: String {
+        if updater.isBusy { return "arrow.triangle.2.circlepath" }
+        if updater.failure != nil { return "exclamationmark.circle" }
+        if updater.available != nil { return "arrow.down.to.line" }
+        return updater.isCurrent ? "checkmark.circle" : "arrow.down.circle"
     }
 
     private func toolbarButton(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
@@ -178,11 +176,18 @@ struct PinsRootView: View {
 
     private var mainFeedView: some View {
         VStack(spacing: 0) {
-            quickCaptureSection
-            Divider()
+            if !navigation.showCanvas || !draft.url.isEmpty || draft.capturedAttachment != nil || draft.isSaving {
+                quickCaptureSection
+                Divider()
+            }
             searchAndFilterSection
             Divider()
-            clipsFeedSection
+            if navigation.showCanvas {
+                PinCanvasView(store: store) { navigation.selectedClip = $0 }
+                    .id(store.vaultStatus?.vaultURL)
+            } else {
+                clipsFeedSection
+            }
         }
     }
 
@@ -209,6 +214,11 @@ struct PinsRootView: View {
                 }
                 .labelStyle(.iconOnly)
                 .help("Paste text, a link, or a file")
+
+                FolderButton(folders: store.folders, current: draft.destination, compact: isCompact) { folder in
+                    draft.folder = folder
+                    draft.overrideFolder = true
+                }
 
                 Button {
                     draft.save()
@@ -237,7 +247,13 @@ struct PinsRootView: View {
                 .help("Add tags, notes, or a handle")
             }
 
-            // Live Save Preview Card (shows media + @username before saving!)
+            if isCompact, let folder = draft.destination {
+                Label("Save to \(folder)", systemImage: "folder")
+                    .font(.caption)
+                    .lineLimit(1)
+                    .foregroundStyle(.secondary)
+            }
+
             if store.isPreviewLoading {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
@@ -386,8 +402,17 @@ struct PinsRootView: View {
             }
             if !store.folders.isEmpty {
                 HStack {
-                    folderFilterMenu
-                    Spacer()
+                    folderFilterMenu.fixedSize()
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 5) {
+                            ForEach(store.folders, id: \.self) { folder in
+                                Button(folder) { store.selectedFolder = store.selectedFolder == folder ? nil : folder }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
+                                    .tint(store.selectedFolder == folder ? Color.accentColor : Color.secondary)
+                            }
+                        }
+                    }
                 }
             }
         }

@@ -1,0 +1,164 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import AppKit
+import ImageIO
+import MyPinsCore
+import SwiftUI
+
+struct PinCanvasView: View {
+    @ObservedObject var store: ClipStore
+    let open: (Clip) -> Void
+    @State private var canvas = CanvasSession()
+    @State private var showControls = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            GeometryReader { space in
+                ZStack(alignment: .topLeading) {
+                    Color(nsColor: .underPageBackgroundColor)
+                    dotGrid
+                    ForEach(store.clips) { clip in
+                        if let item = canvas.board.placements[clip.id],
+                           canvas.isVisible(item, in: space.size) {
+                            let point = canvas.board.screen(item.center)
+                            CanvasCard(store: store, clip: clip, selected: canvas.selection.contains(clip.id),
+                                       zoom: item.scale * canvas.board.zoom)
+                                .rotationEffect(.radians(Double(item.angle)))
+                                .position(point)
+                        }
+                    }
+                    CanvasInput(session: canvas) { id in
+                        if let clip = store.clips.first(where: { $0.id == id }) { open(clip) }
+                    }
+                    if store.clips.isEmpty {
+                        ContentUnavailableView("No pins in this view", systemImage: "square.grid.2x2",
+                                               description: Text("Try another filter or save a pin."))
+                            .allowsHitTesting(false)
+                    }
+                }
+                .clipped()
+                .onChange(of: space.size, initial: true) { _, size in canvas.size = size }
+                .onChange(of: store.clips.map(\.id), initial: true) { _, ids in
+                    canvas.load(ids, vault: store.vaultStatus?.vaultURL)
+                }
+                .onChange(of: store.selectedFolder) { _, _ in canvas.frameOnNextChange = true }
+                .onChange(of: store.selectedFilter) { _, _ in canvas.frameOnNextChange = true }
+                .onChange(of: store.searchQuery) { _, _ in canvas.frameOnNextChange = true }
+            }
+            Divider()
+            HStack(spacing: 10) {
+                if let operation = canvas.operation {
+                    Text(operation.rawValue + "   ·   Click to apply   ·   Esc to cancel")
+                } else if !canvas.selection.isEmpty {
+                    Text("\(canvas.selection.count) selected")
+                    FolderButton(folders: store.folders, current: selectedFolder, compact: true) { name in
+                        let selected = store.clips.filter { canvas.selection.contains($0.id) }
+                        Task {
+                            for clip in selected { await store.moveClip(clip, toFolder: name) }
+                        }
+                    }
+                } else {
+                    Text("Drag to arrange · Double-click to open")
+                }
+                Spacer()
+                Button("Zoom Out", systemImage: "minus.magnifyingglass") { canvas.zoom(0.8) }
+                Button("\(Int((canvas.board.zoom * 100).rounded()))%") { canvas.zoom(1 / canvas.board.zoom) }
+                    .labelStyle(.titleOnly)
+                    .monospacedDigit()
+                    .help("Actual Size")
+                Button("Zoom In", systemImage: "plus.magnifyingglass") { canvas.zoom(1.25) }
+                Button("Frame All", systemImage: "arrow.up.left.and.arrow.down.right") { canvas.frameAll() }
+                    .help("Frame All (Home)")
+                Button("Canvas Controls", systemImage: "keyboard") { showControls.toggle() }
+                    .help("Canvas Controls")
+                    .popover(isPresented: $showControls) {
+                        Grid(alignment: .leading, horizontalSpacing: 22, verticalSpacing: 8) {
+                            ForEach(CanvasSession.shortcuts, id: \.self) { shortcut in
+                                GridRow {
+                                    Text(shortcut[0]).font(.callout.monospaced().weight(.medium))
+                                    Text(shortcut[1]).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                        .padding(18)
+                    }
+            }
+            .font(.caption)
+            .lineLimit(1)
+            .labelStyle(.iconOnly)
+            .buttonStyle(.borderless)
+            .padding(.horizontal, 14)
+            .frame(height: 34)
+            .background(.bar)
+        }
+        .onDisappear { canvas.finish(cancel: true) }
+    }
+
+    private var selectedFolder: String? {
+        guard let first = store.clips.first(where: { canvas.selection.contains($0.id) }) else { return nil }
+        return first.folder
+    }
+
+    private var dotGrid: some View {
+        let board = canvas.board
+        return Canvas { context, size in
+            let step = 28 * pow(2, log2(board.zoom).truncatingRemainder(dividingBy: 1))
+            var dots = Path()
+            for x in stride(from: board.origin.x.truncatingRemainder(dividingBy: step), to: size.width, by: step) {
+                for y in stride(from: board.origin.y.truncatingRemainder(dividingBy: step), to: size.height, by: step) {
+                    dots.addEllipse(in: CGRect(x: x, y: y, width: 1.5, height: 1.5))
+                }
+            }
+            context.fill(dots, with: .color(.secondary.opacity(0.35)))
+        }
+    }
+}
+
+private struct CanvasCard: View {
+    let store: ClipStore
+    let clip: Clip
+    let selected: Bool
+    let zoom: CGFloat
+    @State private var image: NSImage?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let image {
+                Image(nsImage: image).resizable().scaledToFit()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    Image(systemName: clip.hasVideo ? "play.rectangle" : (clip.media.isEmpty ? "pin" : "doc"))
+                        .foregroundStyle(.secondary)
+                    Text(clip.postText.isEmpty ? clip.notes : clip.postText)
+                        .font(.callout).lineLimit(5)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .padding(6)
+            }
+            Text(clip.displayTitle).font(.caption.weight(.medium)).lineLimit(1)
+        }
+        .padding(8)
+        .frame(width: PinBoard.card.width, height: PinBoard.card.height)
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 9))
+        .overlay {
+            RoundedRectangle(cornerRadius: 9)
+                .strokeBorder(selected ? Color.accentColor : Color.secondary.opacity(0.25), lineWidth: selected ? 3 : 1)
+        }
+        .scaleEffect(zoom)
+        .task(id: clip.media.first(where: { $0.kind == .image })?.sha256) {
+            image = nil
+            guard let media = clip.media.first(where: { $0.kind == .image }),
+                  let bytes = try? await store.loadDecryptedMediaBytes(for: media), !Task.isCancelled else { return }
+            let thumbnail = await Task.detached(priority: .utility) {
+                guard let source = CGImageSourceCreateWithData(bytes as CFData, nil) else { return nil as CGImage? }
+                return CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                    kCGImageSourceCreateThumbnailFromImageAlways: true,
+                    kCGImageSourceCreateThumbnailWithTransform: true,
+                    kCGImageSourceThumbnailMaxPixelSize: 768
+                ] as CFDictionary)
+            }.value
+            if let thumbnail, !Task.isCancelled { image = NSImage(cgImage: thumbnail, size: .zero) }
+        }
+    }
+}

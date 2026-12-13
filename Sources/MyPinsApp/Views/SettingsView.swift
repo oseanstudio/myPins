@@ -83,9 +83,18 @@ struct SettingsView: View {
             if let status = store.vaultStatus {
                 LabeledContent("Location", value: status.locationKind.rawValue)
                 if status.hasTouchIDKey {
-                    LabeledContent("Key Protection", value: "Touch ID")
+                    Button("Remember on This Mac", systemImage: "lock.open") {
+                        Task {
+                            await store.rememberOnMac()
+                            touchIDError = store.lastError
+                        }
+                    }
+                    .disabled(!store.isUnlocked)
                 } else if store.canEnableTouchID {
-                    Button("Enable Touch ID…", systemImage: "touchid", action: enableTouchID)
+                    Button("Require Touch ID at Launch…", systemImage: "touchid", action: enableTouchID)
+                }
+                if status.unlocksAutomatically {
+                    LabeledContent("Unlock", value: "Automatically on this Mac")
                 }
             }
             if let touchIDError {
@@ -298,6 +307,7 @@ struct UnlockVaultView: View {
     @State private var recoveryKey = ""
     @State private var showRecoveryKey = false
     @State private var isUnlocking = false
+    @State private var remember: Bool?
 
     private var hasSyncPassphrase: Bool { store.vaultStatus?.hasPassphraseBackup == true }
 
@@ -311,8 +321,13 @@ struct UnlockVaultView: View {
                 Text("Vault Locked")
                     .font(.title2.weight(.semibold))
                 if store.vaultStatus?.hasTouchIDKey == true {
+                    Toggle("Remember on this Mac", isOn: Binding(
+                        get: { remember ?? store.vaultStatus?.suggestRemembering ?? true },
+                        set: { remember = $0 }
+                    ))
+                        .toggleStyle(.checkbox)
                     Button("Unlock with Touch ID", systemImage: "touchid") {
-                        unlock { await store.unlockWithTouchID() }
+                        unlock { await store.unlockWithTouchID(remember: remember ?? store.vaultStatus?.suggestRemembering ?? true) }
                     }
                     .buttonStyle(.borderedProminent)
                 } else {

@@ -91,6 +91,9 @@ struct ClipRowView: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
 
+                FolderButton(folders: store.folders, current: clip.folder, compact: true) { folder in
+                    Task { await store.moveClip(clip, toFolder: folder) }
+                }
                 Button {
                     Task { await store.toggleFavorite(clip) }
                 } label: {

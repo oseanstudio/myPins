@@ -40,6 +40,10 @@ struct ClipDetailView: View {
 
                 Spacer()
 
+                FolderButton(folders: store.folders, current: clip.folder) { folder in
+                    Task { await store.moveClip(clip, toFolder: folder) }
+                }
+
                 Button {
                     Task { await store.toggleFavorite(clip) }
                 } label: {

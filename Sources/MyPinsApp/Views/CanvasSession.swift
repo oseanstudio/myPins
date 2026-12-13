@@ -1,0 +1,338 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import AppKit
+import MyPinsCore
+import Observation
+import SwiftUI
+
+@MainActor @Observable
+final class CanvasSession {
+    enum Operation: String {
+        case move = "Move", rotate = "Rotate", scale = "Scale"
+    }
+
+    static let shortcuts = [
+        ["G / R / S", "Move, rotate, scale"],
+        ["X / Y", "Constrain movement to an axis"],
+        ["Click / Return", "Apply transform"],
+        ["Esc / Right-click", "Cancel transform"],
+        ["Shift-click", "Add or remove a pin"],
+        ["A / Option-A", "Select all or none"],
+        ["Home / .", "Frame all or selection"],
+        ["Drag background / MMB", "Pan"],
+        ["Wheel / Pinch", "Zoom around pointer"],
+        ["⌘Z / ⇧⌘Z", "Undo or redo arrangement"]
+    ]
+
+    var board = PinBoard()
+    var selection: Set<UUID> = []
+    var size: CGSize = .zero
+    var frameOnNextChange = false
+    private(set) var operation: Operation?
+    private var ids: [UUID] = []
+    private var storageKey = ""
+    private var initial: PinBoard?
+    private var start = CGPoint.zero
+    private var pivot = CGPoint.zero
+    private var axis: String?
+    private var history: [PinBoard] = []
+    private var future: [PinBoard] = []
+    private var pendingSave: Task<Void, Never>?
+
+    func load(_ ids: [UUID], vault: URL?) {
+        guard let vault else { return }
+        let key = "PinBoard." + VaultCrypto.sha256Hex(Data(vault.standardizedFileURL.path.utf8))
+        if storageKey != key {
+            storageKey = key
+            board = UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode(PinBoard.self, from: $0) } ?? PinBoard()
+            history = []
+            future = []
+            selection = []
+        }
+        if operation != nil { finish(cancel: true) }
+        self.ids = ids
+        selection.formIntersection(ids)
+        let empty = board.placements.isEmpty
+        board.arrangeNew(ids)
+        if empty || frameOnNextChange { frameAll() }
+        frameOnNextChange = false
+        persist()
+    }
+
+    func isVisible(_ placement: PinBoard.Placement, in size: CGSize) -> Bool {
+        let rect = placement.bounds
+        return CGRect(origin: board.screen(rect.origin), size: CGSize(width: rect.width * board.zoom,
+                                                                      height: rect.height * board.zoom))
+            .intersects(CGRect(origin: .zero, size: size))
+    }
+
+    func hit(_ point: CGPoint) -> UUID? {
+        let location = board.world(point)
+        return ids.reversed().first { board.placements[$0]?.contains(location) == true }
+    }
+
+    func selectAll(_ select: Bool) {
+        selection = select ? Set(ids) : []
+    }
+
+    func frameAll() {
+        board.frame(Set(ids), in: size)
+        persist()
+    }
+
+    func frameSelection() {
+        board.frame(selection, in: size)
+        persist()
+    }
+
+    func zoom(_ factor: CGFloat, at point: CGPoint? = nil) {
+        guard operation == nil else { return }
+        board.zoom(by: factor, at: point ?? CGPoint(x: size.width / 2, y: size.height / 2))
+        persist()
+    }
+
+    func pan(_ delta: CGSize) {
+        guard operation == nil else { return }
+        board.origin.x += delta.width
+        board.origin.y += delta.height
+        persist()
+    }
+
+    func begin(_ mode: Operation, at point: CGPoint) {
+        guard !selection.isEmpty, operation == nil else { return }
+        let rect = selection.compactMap { board.placements[$0]?.bounds }.reduce(CGRect.null) { $0.union($1) }
+        guard !rect.isNull else { return }
+        pivot = CGPoint(x: rect.midX, y: rect.midY)
+        initial = board
+        operation = mode
+        axis = nil
+        start = point
+    }
+
+    func constrain(_ value: String, at point: CGPoint) {
+        guard operation == .move else { return }
+        axis = axis == value ? nil : value
+        update(at: point)
+    }
+
+    func update(at point: CGPoint) {
+        guard var result = initial, let operation else { return }
+        let center = result.screen(pivot)
+        let dx = point.x - center.x, dy = point.y - center.y
+        let x = start.x - center.x, y = start.y - center.y
+        switch operation {
+        case .move:
+            let delta = CGSize(width: axis == "y" ? 0 : (point.x - start.x) / result.zoom,
+                               height: axis == "x" ? 0 : (point.y - start.y) / result.zoom)
+            result.transform(selection, around: pivot, translation: delta)
+        case .rotate:
+            let turn = hypot(x, y) < 4 ? (point.x - start.x) / 100 : atan2(dy, dx) - atan2(y, x)
+            result.transform(selection, around: pivot, angle: turn)
+        case .scale:
+            let radius = hypot(x, y)
+            let factor = radius < 8 ? exp((point.x - start.x) / 120) : hypot(dx, dy) / radius
+            result.transform(selection, around: pivot, scale: min(12, max(0.05, factor)))
+        }
+        board = result
+    }
+
+    func finish(cancel: Bool) {
+        if let initial {
+            if cancel { board = initial }
+            else if initial != board {
+                history.append(initial)
+                if history.count > 32 { history.removeFirst() }
+                future.removeAll()
+            }
+        }
+        initial = nil
+        operation = nil
+        persist(immediately: true)
+    }
+
+    func undo(redo: Bool) {
+        guard operation == nil else { return }
+        if redo {
+            guard let next = future.popLast() else { return }
+            history.append(board)
+            board = next
+        } else {
+            guard let previous = history.popLast() else { return }
+            future.append(board)
+            board = previous
+        }
+        board.arrangeNew(ids)
+        persist()
+    }
+
+    private func persist(immediately: Bool = false) {
+        guard !storageKey.isEmpty, operation == nil else { return }
+        pendingSave?.cancel()
+        if immediately {
+            saveLayout()
+        } else {
+            pendingSave = Task { [weak self] in
+                do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
+                self?.saveLayout()
+            }
+        }
+    }
+
+    private func saveLayout() {
+        if let data = try? JSONEncoder().encode(board) {
+            UserDefaults.standard.set(data, forKey: storageKey)
+        }
+    }
+}
+
+struct CanvasInput: NSViewRepresentable {
+    let session: CanvasSession
+    let open: (UUID) -> Void
+
+    func makeNSView(context: Context) -> InputView {
+        InputView(session: session, open: open)
+    }
+
+    func updateNSView(_ view: InputView, context: Context) {
+        view.open = open
+    }
+
+    final class InputView: NSView {
+        let session: CanvasSession
+        var open: (UUID) -> Void
+        private var panStart: CGPoint?
+        private var draggingPins = false
+        private var tracking: NSTrackingArea?
+
+        init(session: CanvasSession, open: @escaping (UUID) -> Void) {
+            self.session = session
+            self.open = open
+            super.init(frame: .zero)
+            setAccessibilityLabel("Pin canvas")
+        }
+
+        required init?(coder: NSCoder) { nil }
+        override var isFlipped: Bool { true }
+        override var acceptsFirstResponder: Bool { true }
+
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            if let tracking { removeTrackingArea(tracking) }
+            let area = NSTrackingArea(rect: .zero, options: [.inVisibleRect, .activeInKeyWindow, .mouseMoved],
+                                      owner: self, userInfo: nil)
+            addTrackingArea(area)
+            tracking = area
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            window?.makeFirstResponder(self)
+        }
+
+        override func resignFirstResponder() -> Bool {
+            session.finish(cancel: true)
+            draggingPins = false
+            panStart = nil
+            return super.resignFirstResponder()
+        }
+
+        private func point(_ event: NSEvent) -> CGPoint { convert(event.locationInWindow, from: nil) }
+
+        override func mouseDown(with event: NSEvent) {
+            window?.makeFirstResponder(self)
+            if session.operation != nil {
+                session.finish(cancel: false)
+                return
+            }
+            let cursor = point(event)
+            guard let id = session.hit(cursor) else {
+                session.selection.removeAll()
+                panStart = cursor
+                return
+            }
+            if event.clickCount == 2 { open(id); return }
+            if event.modifierFlags.contains(.shift) {
+                if session.selection.remove(id) != nil { return }
+                session.selection.insert(id)
+            } else if !session.selection.contains(id) {
+                session.selection = [id]
+            }
+            draggingPins = true
+            session.begin(.move, at: cursor)
+        }
+
+        override func mouseDragged(with event: NSEvent) {
+            let position = point(event)
+            if let start = panStart {
+                session.pan(CGSize(width: position.x - start.x, height: position.y - start.y))
+                panStart = position
+            } else if draggingPins {
+                session.update(at: position)
+            }
+        }
+
+        override func mouseUp(with event: NSEvent) {
+            if draggingPins { session.finish(cancel: false) }
+            draggingPins = false
+            panStart = nil
+        }
+
+        override func otherMouseDown(with event: NSEvent) {
+            if event.buttonNumber == 2 {
+                window?.makeFirstResponder(self)
+                panStart = point(event)
+            }
+        }
+
+        override func otherMouseDragged(with event: NSEvent) { mouseDragged(with: event) }
+        override func otherMouseUp(with event: NSEvent) { panStart = nil }
+
+        override func mouseMoved(with event: NSEvent) {
+            if !draggingPins { session.update(at: point(event)) }
+        }
+
+        override func rightMouseDown(with event: NSEvent) {
+            if session.operation != nil { session.finish(cancel: true) }
+        }
+
+        override func scrollWheel(with event: NSEvent) {
+            if event.hasPreciseScrollingDeltas, !event.modifierFlags.contains(.control) {
+                session.pan(CGSize(width: event.scrollingDeltaX, height: event.scrollingDeltaY))
+            } else {
+                session.zoom(exp(event.scrollingDeltaY * 0.08), at: point(event))
+            }
+        }
+
+        override func magnify(with event: NSEvent) { session.zoom(1 + event.magnification, at: point(event)) }
+
+        override func performKeyEquivalent(with event: NSEvent) -> Bool {
+            guard window?.firstResponder === self, event.modifierFlags.contains(.command),
+                  event.charactersIgnoringModifiers?.lowercased() == "z" else {
+                return super.performKeyEquivalent(with: event)
+            }
+            session.undo(redo: event.modifierFlags.contains(.shift))
+            return true
+        }
+
+        override func keyDown(with event: NSEvent) {
+            guard !event.modifierFlags.contains(.command), let window else { super.keyDown(with: event); return }
+            let cursor = convert(window.mouseLocationOutsideOfEventStream, from: nil)
+            let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
+            if event.keyCode == 53 { session.finish(cancel: true); return }
+            if event.keyCode == 36 || event.keyCode == 76 { session.finish(cancel: false); return }
+            if session.operation != nil {
+                if key == "x" || key == "y" { session.constrain(key, at: cursor) }
+                return
+            }
+            if event.keyCode == 115 { session.frameAll(); return }
+            switch key {
+            case "a": session.selectAll(!event.modifierFlags.contains(.option))
+            case "g": session.begin(.move, at: cursor)
+            case "r": session.begin(.rotate, at: cursor)
+            case "s": session.begin(.scale, at: cursor)
+            case ".": session.frameSelection()
+            default: super.keyDown(with: event)
+            }
+        }
+    }
+}

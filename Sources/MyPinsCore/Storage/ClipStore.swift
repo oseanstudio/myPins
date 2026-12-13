@@ -338,6 +338,7 @@ public final class ClipStore: ObservableObject {
         manualHandle: String? = nil,
         tags: [String] = [],
         notes: String = "",
+        folder: String? = nil,
         attachedImageData: Data? = nil,
         attachedImageMime: String = "image/png",
         attachedFile: PinAttachment? = nil,
@@ -440,7 +441,8 @@ public final class ClipStore: ObservableObject {
                 tags: tags.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty },
                 notes: notes,
                 archiveStatus: archiveStatus,
-                usedStructuredExtraction: draft.usedStructuredExtraction
+                usedStructuredExtraction: draft.usedStructuredExtraction,
+                folder: canonicalFolder(folder)
             )
 
             try await vault.saveClip(clip)
@@ -551,12 +553,14 @@ public final class ClipStore: ObservableObject {
     }
 
     public func moveClip(_ clip: Clip, toFolder folder: String?) async {
-        let trimmed = folder?.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed != "" else { return }
-        let name = trimmed.map { candidate in
-            folders.first { $0.caseInsensitiveCompare(candidate) == .orderedSame } ?? candidate
-        }
+        let name = canonicalFolder(folder)
+        guard folder == nil || name != nil else { return }
         await editClip(id: clip.id) { $0.folder = name }
+    }
+
+    private func canonicalFolder(_ folder: String?) -> String? {
+        guard let name = folder?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { return nil }
+        return folders.first { $0.caseInsensitiveCompare(name) == .orderedSame } ?? name
     }
 
     public func toggleArchived(_ clip: Clip) async {
@@ -744,12 +748,20 @@ public final class ClipStore: ObservableObject {
     }
     #endif
 
-    public func unlockWithTouchID() async {
+    public func unlockWithTouchID(remember: Bool = false) async {
         guard let vault else { return }
         lastError = nil
         do {
             try await vault.unlockWithTouchID()
             guard self.vault === vault else { return }
+            if remember {
+                do { try await vault.rememberOnMac() }
+                catch {
+                    await refreshStateFromVault()
+                    lastError = "Unlocked for this session. Couldn’t remember the vault on this Mac. \(error.localizedDescription)"
+                    return
+                }
+            }
             await refreshStateFromVault()
         } catch {
             guard self.vault === vault else { return }
@@ -759,6 +771,21 @@ public final class ClipStore: ObservableObject {
 
     public var canEnableTouchID: Bool {
         isUnlocked && vaultStatus?.hasTouchIDKey == false && TouchIDVaultKey.isAvailable
+    }
+
+    public func rememberOnMac() async {
+        guard let vault, isUnlocked, !isBusy else { return }
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            try await vault.rememberOnMac()
+            let updated = await vault.status(clipCount: vaultStatus?.clipCount ?? clips.count, lastSyncedAt: vaultStatus?.lastSyncedAt)
+            guard self.vault === vault else { return }
+            vaultStatus = updated
+            lastError = nil
+        } catch {
+            lastError = error.localizedDescription
+        }
     }
 
     public func enableTouchID(reportError: Bool = true) async -> Bool {

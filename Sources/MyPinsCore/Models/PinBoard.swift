@@ -1,0 +1,80 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import Foundation
+
+/// Local layout only. The pin records and attachments stay in the vault.
+public struct PinBoard: Codable, Equatable {
+    public struct Placement: Codable, Equatable {
+        public var center: CGPoint
+        public var scale: CGFloat = 1
+        public var angle: CGFloat = 0
+
+        public var bounds: CGRect {
+            let width = PinBoard.card.width * scale
+            let height = PinBoard.card.height * scale
+            let c = abs(cos(angle)), s = abs(sin(angle))
+            let w = width * c + height * s, h = height * c + width * s
+            return CGRect(x: center.x - w / 2, y: center.y - h / 2, width: w, height: h)
+        }
+
+        public func contains(_ point: CGPoint) -> Bool {
+            let x = point.x - center.x, y = point.y - center.y
+            return abs(x * cos(angle) + y * sin(angle)) <= PinBoard.card.width * scale / 2
+                && abs(y * cos(angle) - x * sin(angle)) <= PinBoard.card.height * scale / 2
+        }
+    }
+
+    public static let card = CGSize(width: 210, height: 174)
+    public var placements: [UUID: Placement] = [:]
+    public var origin = CGPoint.zero
+    public private(set) var zoom: CGFloat = 1
+
+    public init() {}
+
+    public mutating func arrangeNew(_ ids: [UUID]) {
+        for id in ids where placements[id] == nil {
+            let slot = placements.count
+            placements[id] = Placement(center: CGPoint(
+                x: CGFloat(slot % 4) * 234 + 130,
+                y: CGFloat(slot / 4) * 198 + 112
+            ))
+        }
+    }
+
+    public func screen(_ point: CGPoint) -> CGPoint {
+        CGPoint(x: point.x * zoom + origin.x, y: point.y * zoom + origin.y)
+    }
+
+    public func world(_ point: CGPoint) -> CGPoint {
+        CGPoint(x: (point.x - origin.x) / zoom, y: (point.y - origin.y) / zoom)
+    }
+
+    public mutating func zoom(by factor: CGFloat, at cursor: CGPoint) {
+        let anchor = world(cursor)
+        zoom = min(10, max(0.005, zoom * factor))
+        origin = CGPoint(x: cursor.x - anchor.x * zoom, y: cursor.y - anchor.y * zoom)
+    }
+
+    public mutating func frame(_ ids: Set<UUID>, in size: CGSize) {
+        let bounds = ids.compactMap { placements[$0]?.bounds }.reduce(CGRect.null) { $0.union($1) }
+        guard !bounds.isNull, size.width > 48, size.height > 48 else { return }
+        zoom = max(0.005, min(2.5, (size.width - 48) / bounds.width, (size.height - 48) / bounds.height))
+        origin = CGPoint(x: size.width / 2 - bounds.midX * zoom, y: size.height / 2 - bounds.midY * zoom)
+    }
+
+    public mutating func transform(_ ids: Set<UUID>, around pivot: CGPoint,
+                                   translation: CGSize = .zero, scale: CGFloat = 1, angle: CGFloat = 0) {
+        let c = cos(angle), s = sin(angle)
+        for id in ids {
+            guard var item = placements[id] else { continue }
+            let x = item.center.x - pivot.x, y = item.center.y - pivot.y
+            item.center = CGPoint(
+                x: pivot.x + (x * c - y * s) * scale + translation.width,
+                y: pivot.y + (x * s + y * c) * scale + translation.height
+            )
+            item.scale = min(12, max(0.1, item.scale * scale))
+            item.angle += angle
+            placements[id] = item
+        }
+    }
+}

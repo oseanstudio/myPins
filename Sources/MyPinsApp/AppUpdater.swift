@@ -11,7 +11,17 @@ final class AppUpdater: ObservableObject {
 
     @Published private(set) var available: AppUpdateRelease?
     @Published private(set) var isBusy = false
-    @Published private(set) var message: String?
+    @Published private(set) var failure: String?
+    @Published private(set) var isCurrent = false
+    @Published private(set) var installing = false
+
+    var buttonTitle: String {
+        if installing { return "Updating…" }
+        if isBusy { return "Checking…" }
+        if failure != nil { return available == nil ? "Retry Check" : "Retry Update" }
+        if available != nil { return "Update" }
+        return isCurrent ? "Up to Date" : "Check for Updates"
+    }
 
     let currentVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String).flatMap(AppVersion.init)
     private var lastCheck: Date?
@@ -24,7 +34,7 @@ final class AppUpdater: ObservableObject {
 
     func start() {
         guard AppUpdateInstaller.installedApp != nil else { return }
-        message = AppUpdateInstaller.previousFailure()
+        failure = AppUpdateInstaller.previousFailure()
         checkLoop = Task { [weak self] in
             try? await Task.sleep(for: .seconds(5))
             while !Task.isCancelled {
@@ -43,33 +53,32 @@ final class AppUpdater: ObservableObject {
         guard !isBusy, let currentVersion else { return }
         isBusy = true
         defer { isBusy = false }
-        if showStatus { message = "Checking GitHub for updates…" }
+        if showStatus { failure = nil }
         let now = Date()
         lastCheck = now
         do {
             available = try await AppUpdateRelease.latest(newerThan: currentVersion)
             UserDefaults.standard.set(available == nil ? now : nil, forKey: Self.lastCheckKey)
-            if showStatus || available != nil {
-                message = available == nil ? "You’re running the latest release." : nil
-            }
+            if showStatus || available != nil { failure = nil }
+            isCurrent = available == nil && (showStatus || isCurrent)
         } catch {
-            if showStatus { message = "Could not check for updates. \(error.localizedDescription)" }
+            if showStatus { failure = "Could not check for updates. \(error.localizedDescription)" }
         }
-    }
-
-    func dismissMessage() {
-        message = nil
     }
 
     func install(whileIdle store: ClipStore, draft: PinCaptureDraft) async {
         guard !isBusy, !store.isBusy, !draft.isSaving, let available, let currentVersion else { return }
         guard let target = AppUpdateInstaller.installedApp else {
-            message = InstallerError.installLocation.localizedDescription
+            failure = InstallerError.installLocation.localizedDescription
             return
         }
         isBusy = true
-        defer { isBusy = false }
-        message = "Downloading and verifying myPins \(available.version)…"
+        installing = true
+        failure = nil
+        defer {
+            isBusy = false
+            installing = false
+        }
         do {
             let installer = try await AppUpdateInstaller.prepare(available, replacing: target, version: currentVersion)
             do {
@@ -83,7 +92,7 @@ final class AppUpdater: ObservableObject {
             }
             NSApp.terminate(nil)
         } catch {
-            message = "Could not install the update. \(error.localizedDescription)"
+            failure = "Could not install the update. \(error.localizedDescription)"
         }
     }
 }
