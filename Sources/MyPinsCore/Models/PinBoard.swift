@@ -3,9 +3,9 @@
 import CoreGraphics
 import Foundation
 
-/// Local layout only. The pin records and attachments stay in the vault.
-public struct PinBoard: Codable, Equatable {
-    public struct Placement: Codable, Equatable {
+/// Placements sync in the vault. Each device controls its own viewport.
+public struct PinBoard: Codable, Equatable, Sendable {
+    public struct Placement: Codable, Equatable, Sendable {
         public var center: CGPoint
         public var scale: CGFloat = 1
         public var angle: CGFloat = 0
@@ -44,6 +44,11 @@ public struct PinBoard: Codable, Equatable {
                 y: CGFloat(slot / columns) * 198 + 112
             ))
         }
+    }
+
+    mutating func resetViewport() {
+        origin = .zero
+        zoom = 1
     }
 
     public func screen(_ point: CGPoint) -> CGPoint {

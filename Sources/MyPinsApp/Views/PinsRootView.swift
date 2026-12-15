@@ -26,6 +26,9 @@ struct PinsRootView: View {
     var onOpenMainWindow: (() -> Void)? = nil
     var onOpenCanvas: (() -> Void)? = nil
     @State var navigation = PinsNavigation()
+    @AppStorage("galleryMode") private var mode = GalleryViewMode.masonry
+    @AppStorage("gallerySize") private var thumbnailSize = 195.0
+    @AppStorage("showLibraryOverview") private var overview = false
     @State private var isDropTargeted = false
 
     private var isCompact: Bool { presentation == .popover }
@@ -110,7 +113,7 @@ struct PinsRootView: View {
                     toolbarButton("Open Canvas", icon: "rectangle.on.rectangle.angled", action: onOpenCanvas)
                 } else if store.isUnlocked {
                     Picker("View", selection: $navigation.showCanvas) {
-                        Label("Grid", systemImage: "square.grid.2x2").tag(false)
+                        Label("Library", systemImage: "square.grid.2x2").tag(false)
                         Label("Canvas", systemImage: "rectangle.on.rectangle.angled").tag(true)
                     }
                     .pickerStyle(.segmented)
@@ -475,25 +478,44 @@ struct PinsRootView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
+            } else if isCompact {
                 ScrollView {
-                    if isCompact {
-                        LazyVStack(spacing: 5) {
-                            clipCards
-                        }
-                        .padding(10)
-                    } else {
-                        VStack(alignment: .leading, spacing: 16) {
-                            if store.searchQuery.isEmpty, store.selectedFilter == .all, store.selectedFolder == nil {
-                                LibraryOverview(store: store) { navigation.selectedClip = $0 }
-                                Text("All Pins")
-                                    .font(.headline)
+                    LazyVStack(spacing: 5) { clipCards }.padding(10)
+                }
+            } else {
+                VStack(spacing: 0) {
+                    HStack {
+                        GalleryControls(mode: $mode, size: $thumbnailSize)
+                        Button("Overview", systemImage: "rectangle.topthird.inset.filled") { overview.toggle() }
+                            .buttonStyle(.borderless).padding(.trailing, 12)
+                    }
+                    if overview && store.searchQuery.isEmpty && store.selectedFilter == .all && store.selectedFolder == nil {
+                        LibraryOverview(store: store) { navigation.selectedClip = $0 }.padding(.horizontal, 12)
+                    }
+                    PinGallery(store: store, mode: mode, size: thumbnailSize) { clip, thumbnail in
+                        if mode == .list {
+                            ClipRowView(store: store, clip: clip, isCompact: true,
+                                        onSelect: { navigation.selectedClip = clip },
+                                        onFilterByHandle: { updateSearchQuery($0) })
+                        } else {
+                            VStack(spacing: 0) {
+                                thumbnail
+                                HStack(spacing: 6) {
+                                    Text(clip.displayTitle).font(.callout).lineLimit(1)
+                                    Spacer(minLength: 0)
+                                    if clip.isFavorite { Image(systemName: "heart.fill").foregroundStyle(.pink) }
+                                    FolderButton(folders: store.folders, current: clip.folder, compact: true) { folder in
+                                        Task { await store.moveClip(clip, toFolder: folder) }
+                                    }
+                                }
+                                .padding(.horizontal, 8).frame(height: 36)
                             }
-                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 12, alignment: .top)], spacing: 12) {
-                                clipCards
-                            }
+                            .background(.quaternary.opacity(0.4))
+                            .clipShape(.rect(cornerRadius: 10))
+                            .contentShape(Rectangle())
+                            .onTapGesture { navigation.selectedClip = clip }
+                            .pinFolderMenu(clip: clip, store: store)
                         }
-                        .padding(16)
                     }
                 }
             }

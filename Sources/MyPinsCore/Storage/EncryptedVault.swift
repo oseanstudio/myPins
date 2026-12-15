@@ -317,6 +317,9 @@ public actor EncryptedVault {
         defer { try? fileManager.removeItem(at: stage) }
         try copyRecords(in: clipsDirectory, into: stage.appendingPathComponent("clips"), suffix: ".clip.enc")
         try copyRecords(in: mediaDirectory, into: stage.appendingPathComponent("media"), suffix: ".media.enc")
+        if try loadBoard() != nil {
+            try files.data(at: boardURL).write(to: stage.appendingPathComponent("canvas.enc"), options: .atomic)
+        }
         try manifestData.write(to: stage.appendingPathComponent("vault-meta.json"), options: .atomic)
         try fileManager.moveItem(at: stage, to: destination)
         if let localStore = destinationKeyStore as? LocalVaultKeyStore, let touchIDKey {
@@ -470,6 +473,37 @@ public actor EncryptedVault {
         }
         let encrypted = try files.data(at: fileURL)
         return try VaultCrypto.open(encrypted, using: masterKey)
+    }
+
+    private var boardURL: URL { vaultURL.appendingPathComponent("canvas.enc") }
+
+    func loadBoard() throws -> PinBoard? {
+        guard let masterKey else { throw EncryptedVaultError.vaultLocked }
+        let placeholder = vaultURL.appendingPathComponent(".canvas.enc.icloud")
+        let pending = (try? boardURL.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey])
+            .ubiquitousItemDownloadingStatus) == .notDownloaded
+        if pending || fileManager.fileExists(atPath: placeholder.path) {
+            if pending { try fileManager.startDownloadingUbiquitousItem(at: boardURL) }
+            else { try triggerUbiquitousDownloadIfNeeded(at: boardURL) }
+            throw CocoaError(.fileReadNoSuchFile)
+        }
+        guard fileManager.fileExists(atPath: boardURL.path) else { return nil }
+        let data = try VaultCrypto.open(files.data(at: boardURL), using: masterKey)
+        return try decoder.decode(PinBoard.self, from: data)
+    }
+
+    // Merge only committed changes so filtering the library never drops hidden cards.
+    @discardableResult
+    func saveBoard(_ incoming: PinBoard, changed: Set<UUID>) throws -> PinBoard {
+        guard let masterKey else { throw EncryptedVaultError.vaultLocked }
+        var board = try loadBoard() ?? incoming
+        for id in changed {
+            if let placement = incoming.placements[id] { board.placements[id] = placement }
+        }
+        board.resetViewport()
+        let sealed = try VaultCrypto.seal(encoder.encode(board), using: masterKey)
+        try files.write(sealed, to: boardURL)
+        return board
     }
 
     public func saveClip(_ clip: Clip) throws {

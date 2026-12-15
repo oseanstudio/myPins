@@ -52,6 +52,9 @@ public struct AppPreferences: Codable, Sendable {
 @MainActor
 public final class ClipStore: ObservableObject {
     @Published public private(set) var clips: [Clip] = []
+    @Published public private(set) var board = PinBoard()
+    @Published public private(set) var boardError: String?
+    private var boardRevision = 0
     @Published public private(set) var recentClips: [Clip] = []
     @Published public private(set) var folders: [String] = []
     @Published public private(set) var vaultStatus: VaultStatus?
@@ -181,6 +184,9 @@ public final class ClipStore: ObservableObject {
             useSecurityScope: useSecurityScopedVault
         )
         self.vault = newVault
+        board = PinBoard()
+        boardError = nil
+        boardRevision += 1
         searchRevision += 1
         isUnlocked = false
         clips = []
@@ -225,7 +231,9 @@ public final class ClipStore: ObservableObject {
                 guard self.vault === vault, revision == vaultRevision else { return }
                 self.isUnlocked = true
                 try await reloadLibrary(for: vault)
+                guard self.vault === vault, revision == vaultRevision else { return }
                 self.lastError = nil
+                await refreshBoard(vault, ids: allClips.map(\.id))
             } catch {
                 if self.vault === vault, revision == vaultRevision { self.lastError = error.localizedDescription }
             }
@@ -238,6 +246,56 @@ public final class ClipStore: ObservableObject {
             let status = await vault.status(clipCount: 0, lastSyncedAt: nil)
             guard self.vault === vault else { return }
             self.vaultStatus = status
+        }
+    }
+
+    private func refreshBoard(_ vault: EncryptedVault, ids: [UUID]) async {
+        let revision = boardRevision
+        do {
+            let stored = try await vault.loadBoard()
+            guard self.vault === vault, revision == boardRevision else { return }
+            var layout = stored ?? PinBoard()
+            #if os(macOS)
+            let key = "PinBoard." + VaultCrypto.sha256Hex(Data(vault.vaultURL.standardizedFileURL.path.utf8))
+            if stored == nil, let data = UserDefaults.standard.data(forKey: key),
+               let legacy = try? JSONDecoder().decode(PinBoard.self, from: data) {
+                layout = legacy
+                layout.resetViewport()
+            }
+            #endif
+            layout.arrangeNew(ids)
+            #if os(macOS)
+            let additions = Set(layout.placements.keys).subtracting(stored?.placements.keys.map { $0 } ?? [])
+            if !additions.isEmpty {
+                layout = try await vault.saveBoard(layout, changed: additions)
+            }
+            #endif
+            guard self.vault === vault, revision == boardRevision else { return }
+            if board != layout { board = layout }
+            boardError = nil
+        } catch {
+            guard self.vault === vault, revision == boardRevision else { return }
+            boardError = "Waiting for the canvas. " + error.localizedDescription
+        }
+    }
+
+    public func commitBoard(_ layout: PinBoard, changed: Set<UUID>) {
+        guard let vault, isUnlocked, !changed.isEmpty else { return }
+        boardRevision += 1
+        let revision = boardRevision
+        var snapshot = layout
+        snapshot.resetViewport()
+        board = snapshot
+        Task {
+            do {
+                let saved = try await vault.saveBoard(snapshot, changed: changed)
+                guard self.vault === vault, revision == boardRevision else { return }
+                board = saved
+                boardError = nil
+            } catch {
+                guard self.vault === vault, revision == boardRevision else { return }
+                boardError = "Canvas couldn’t save. " + error.localizedDescription
+            }
         }
     }
 

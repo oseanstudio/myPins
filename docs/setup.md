@@ -16,7 +16,9 @@ Use the folder button beside Save or on an existing pin to choose or create a fo
 
 ## Canvas
 
-Right-click the menu bar icon and choose **Open Canvas**, or switch between **Grid** and **Canvas** in the library. Drag the background to pan, scroll the mouse wheel or pinch to zoom, and double-click a pin to open it. Shift-click to select multiple pins and use the folder button to file the selection. The layout is saved on this Mac for each vault.
+Right-click the menu bar icon and choose **Open Canvas**, or switch between **Library** and **Canvas** in the library. Drag the background to pan, scroll the mouse wheel or pinch to zoom, and double-click a pin to open it. Shift-click to select multiple pins and use the folder button to file the selection. The Mac automatically imports your existing arrangement and encrypts positions, rotations and sizes in canvas.enc in the vault. With iCloud Drive sync configured, open the same myPins folder on iPhone or iPad and tap the overlapping rectangles to view the canvas. Drag to pan, pinch to zoom, tap a pin to open it or use **Frame All**. Arrange pins on Mac. Each device frames the pins for its own screen.
+
+Use the layout menu to choose Waterfall, Justified, Grid or List. Drag the slider to resize gallery previews. **Overview** brings back the Mac library summary. Gallery layout math comes from [Refbin](../ThirdParty/Refbin/README.md).
 
 With the canvas focused, press **G** to move, **R** to rotate, or **S** to scale. Move the pointer, then click or press Return to apply. Escape cancels. **X** and **Y** constrain movement. **A** selects all visible results and **Option-A** deselects. **Home** frames all, **.** frames the selection, and **⌘Z** undoes an arrangement.
 

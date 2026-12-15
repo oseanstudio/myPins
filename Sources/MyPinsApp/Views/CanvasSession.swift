@@ -30,6 +30,7 @@ final class CanvasSession {
     var frameOnNextChange = false
     private(set) var operation: Operation?
     private var ids: [UUID] = []
+    private weak var store: ClipStore?
     private var storageKey = ""
     private var initial: PinBoard?
     private var start = CGPoint.zero
@@ -39,8 +40,9 @@ final class CanvasSession {
     private var future: [PinBoard] = []
     private var pendingSave: Task<Void, Never>?
 
-    func load(_ ids: [UUID], vault: URL?) {
-        guard let vault else { return }
+    func load(_ ids: [UUID], store: ClipStore) {
+        guard let vault = store.vaultStatus?.vaultURL else { return }
+        self.store = store
         let key = "PinBoard." + VaultCrypto.sha256Hex(Data(vault.standardizedFileURL.path.utf8))
         if storageKey != key {
             storageKey = key
@@ -53,10 +55,22 @@ final class CanvasSession {
         self.ids = ids
         selection.formIntersection(ids)
         let empty = board.placements.isEmpty
+        if !store.board.placements.isEmpty { board.placements = store.board.placements }
         board.arrangeNew(ids)
         if empty || frameOnNextChange { frameAll() }
         frameOnNextChange = false
         persist()
+    }
+
+    func receive(_ layout: PinBoard) {
+        guard operation == nil, !layout.placements.isEmpty else { return }
+        var updated = layout
+        updated.arrangeNew(ids)
+        guard board.placements != updated.placements else { return }
+        board.placements = updated.placements
+        history.removeAll()
+        future.removeAll()
+        frameAll()
     }
 
     func isVisible(_ placement: PinBoard.Placement, in size: CGSize) -> Bool {
@@ -140,6 +154,7 @@ final class CanvasSession {
         if let initial {
             if cancel { board = initial }
             else if initial != board {
+                store?.commitBoard(board, changed: selection)
                 history.append(initial)
                 if history.count > 32 { history.removeFirst() }
                 future.removeAll()
@@ -152,6 +167,7 @@ final class CanvasSession {
 
     func undo(redo: Bool) {
         guard operation == nil else { return }
+        let old = board
         if redo {
             guard let next = future.popLast() else { return }
             history.append(board)
@@ -162,6 +178,8 @@ final class CanvasSession {
             board = previous
         }
         board.arrangeNew(ids)
+        let changes = board.placements.keys.filter { board.placements[$0] != old.placements[$0] }
+        store?.commitBoard(board, changed: Set(changes))
         persist()
     }
 

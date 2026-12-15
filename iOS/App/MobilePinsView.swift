@@ -9,6 +9,9 @@ struct MobilePinsView: View {
     @ObservedObject var library: MobileLibrary
     @ObservedObject var store: ClipStore
     let chooseFolder: () -> Void
+    @AppStorage("mobileGalleryMode") private var mode = GalleryViewMode.masonry
+    @AppStorage("mobileThumbnailSize") private var thumbnailSize = 145.0
+    @AppStorage("mobileCanvas") private var canvas = false
     @State private var showsComposer = false
 
     var body: some View {
@@ -22,6 +25,80 @@ struct MobilePinsView: View {
     }
 
     private var pins: some View {
+        VStack(spacing: 0) {
+            if canvas {
+                MobileCanvas(store: store)
+            } else {
+                GalleryControls(mode: $mode, size: $thumbnailSize)
+                if mode == .list {
+                    list
+                } else {
+                    PinGallery(store: store, mode: mode, size: thumbnailSize) { clip, thumbnail in
+                        NavigationLink(value: clip.id) {
+                            VStack(spacing: 0) {
+                                thumbnail
+                                HStack {
+                                    Text(clip.displayTitle).font(.subheadline).lineLimit(1)
+                                    Spacer(minLength: 0)
+                                    if clip.isFavorite { Image(systemName: "heart.fill").foregroundStyle(.pink) }
+                                }
+                                .padding(.horizontal, 8).frame(height: 36)
+                            }
+                            .background(.quaternary.opacity(0.4))
+                            .clipShape(.rect(cornerRadius: 10))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+        .overlay {
+            if store.clips.isEmpty {
+                if store.searchQuery.isEmpty, store.selectedFolder == nil, store.selectedFilter == .all {
+                    ContentUnavailableView("No Pins Yet", systemImage: "pin", description: Text("Save a link, note, or file to get started."))
+                } else {
+                    ContentUnavailableView("No Matching Pins", systemImage: "magnifyingglass")
+                }
+            }
+        }
+        .searchable(text: $store.searchQuery, prompt: "Search pins")
+        .task(id: store.searchQuery) {
+            do {
+                try await Task.sleep(for: .milliseconds(150))
+                try await store.reloadSearchResults()
+            } catch is CancellationError {
+                return
+            } catch {
+                await library.refresh()
+            }
+        }
+        .refreshable { await library.refresh() }
+        .navigationDestination(for: UUID.self) { id in
+            if let clip = store.clips.first(where: { $0.id == id }) {
+                MobilePinDetail(clip: clip, store: store)
+            } else {
+                ContentUnavailableView("Pin Unavailable", systemImage: "pin.slash")
+            }
+        }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(canvas ? "Library" : "Canvas", systemImage: canvas ? "square.grid.2x2" : "rectangle.on.rectangle.angled") {
+                    canvas.toggle()
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                filters
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Add Pin", systemImage: "plus") { showsComposer = true }
+            }
+        }
+        .onChange(of: store.selectedFolder) { _, _ in reload() }
+        .onChange(of: store.selectedFilter) { _, _ in reload() }
+        .sheet(isPresented: $showsComposer) { MobilePinComposer(library: library) }
+    }
+
+    private var list: some View {
         List(store.clips) { clip in
             NavigationLink(value: clip.id) {
                 HStack(spacing: 12) {
@@ -54,56 +131,21 @@ struct MobilePinsView: View {
                 .padding(.vertical, 3)
             }
         }
-        .overlay {
-            if store.clips.isEmpty {
-                if store.searchQuery.isEmpty, store.selectedFolder == nil, store.selectedFilter == .all {
-                    ContentUnavailableView("No Pins Yet", systemImage: "pin", description: Text("Save a link, note, or file to get started."))
-                } else {
-                    ContentUnavailableView("No Matching Pins", systemImage: "magnifyingglass")
-                }
-            }
-        }
         .listStyle(.plain)
-        .searchable(text: $store.searchQuery, prompt: "Search pins")
-        .task(id: store.searchQuery) {
-            do {
-                try await Task.sleep(for: .milliseconds(150))
-                try await store.reloadSearchResults()
-            } catch is CancellationError {
-                return
-            } catch {
-                await library.refresh()
+    }
+
+    private var filters: some View {
+        Menu("Filter Pins", systemImage: "line.3.horizontal.decrease.circle") {
+            Picker("Show", selection: $store.selectedFilter) {
+                ForEach(ClipFilter.allCases) { filter in Text(filter.rawValue).tag(filter) }
             }
-        }
-        .refreshable { await library.refresh() }
-        .navigationDestination(for: UUID.self) { id in
-            if let clip = store.clips.first(where: { $0.id == id }) {
-                MobilePinDetail(clip: clip, store: store)
-            } else {
-                ContentUnavailableView("Pin Unavailable", systemImage: "pin.slash")
-            }
-        }
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu("Filter Pins", systemImage: "line.3.horizontal.decrease.circle") {
-                    Picker("Show", selection: $store.selectedFilter) {
-                        ForEach(ClipFilter.allCases) { filter in Text(filter.rawValue).tag(filter) }
-                    }
-                    if !store.folders.isEmpty {
-                        Picker("Folder", selection: $store.selectedFolder) {
-                            Text("All Folders").tag(nil as String?)
-                            ForEach(store.folders, id: \.self) { folder in Text(folder).tag(folder as String?) }
-                        }
-                    }
+            if !store.folders.isEmpty {
+                Picker("Folder", selection: $store.selectedFolder) {
+                    Text("All Folders").tag(nil as String?)
+                    ForEach(store.folders, id: \.self) { folder in Text(folder).tag(folder as String?) }
                 }
             }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("Add Pin", systemImage: "plus") { showsComposer = true }
-            }
         }
-        .onChange(of: store.selectedFolder) { _, _ in reload() }
-        .onChange(of: store.selectedFilter) { _, _ in reload() }
-        .sheet(isPresented: $showsComposer) { MobilePinComposer(library: library) }
     }
 
     private func reload() {

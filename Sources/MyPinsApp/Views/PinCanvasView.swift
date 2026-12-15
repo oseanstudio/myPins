@@ -40,7 +40,11 @@ struct PinCanvasView: View {
                 .clipped()
                 .onChange(of: space.size, initial: true) { _, size in canvas.size = size }
                 .onChange(of: store.clips.map(\.id), initial: true) { _, ids in
-                    canvas.load(ids, vault: store.vaultStatus?.vaultURL)
+                    canvas.load(ids, store: store)
+                }
+                .onChange(of: store.board) { _, board in canvas.receive(board) }
+                .overlay(alignment: .top) {
+                    if let error = store.boardError { Text(error).padding(8).background(.bar) }
                 }
                 .onChange(of: store.selectedFolder) { _, _ in canvas.frameOnNextChange = true }
                 .onChange(of: store.selectedFilter) { _, _ in canvas.frameOnNextChange = true }

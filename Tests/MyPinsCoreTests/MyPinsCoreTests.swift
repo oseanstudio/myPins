@@ -109,6 +109,11 @@ final class MyPinsCoreTests: XCTestCase {
         let media = try await local.storeMedia(data: content, originalURL: "https://example.com/file", mimeType: "text/plain")
         let original = Clip(url: "https://example.com/post", media: [media], folder: "Ideas")
         try await local.saveClip(original)
+        var layout = PinBoard()
+        layout.arrangeNew([original.id])
+        layout.transform([original.id], around: .zero, translation: CGSize(width: -92, height: 431), scale: 2, angle: 0.5)
+        layout.zoom(by: 4, at: CGPoint(x: 200, y: 300))
+        try await local.saveBoard(layout, changed: [original.id])
 
         let cloudURL = directory.appendingPathComponent("Cloud", isDirectory: true)
         let macKey = MemoryKeyStore()
@@ -124,6 +129,12 @@ final class MyPinsCoreTests: XCTestCase {
             XCTAssertNil(try phoneKey.loadKey())
         }
         try await phone.unlockWithRecoveryKey(code)
+        let sharedBoard = try await phone.loadBoard()
+        XCTAssertEqual(sharedBoard?.placements, layout.placements)
+        XCTAssertEqual(sharedBoard?.zoom, 1)
+        XCTAssertEqual(sharedBoard?.origin, .zero)
+        let encrypted = try Data(contentsOf: cloudURL.appendingPathComponent("canvas.enc"))
+        XCTAssertNil(encrypted.range(of: Data(original.id.uuidString.utf8)))
         let shared = try await phone.loadAllClips()
         XCTAssertEqual(shared.map(\.id), [original.id])
         XCTAssertEqual(shared.first?.folder, "Ideas")
@@ -328,6 +339,48 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertNil(try keys.loadKey())
         try await vault.enableTouchID(wrap: { _ in original }, authenticate: { _ in key })
         XCTAssertEqual(try keys.readTouchIDKey()?.sealedVaultKey, original.sealedVaultKey)
+    }
+
+    func testBoardUpdatesPreserveHiddenCardsAndRejectCorruptData() async throws {
+        let vault = try EncryptedVault(vaultURL: makeTempDir(), keyStore: MemoryKeyStore())
+        let first = UUID(), second = UUID()
+        var initial = PinBoard()
+        initial.arrangeNew([first, second])
+        try await vault.saveBoard(initial, changed: [first, second])
+        var filtered = PinBoard()
+        filtered.arrangeNew([first])
+        filtered.transform([first], around: .zero, scale: 2)
+        let saved = try await vault.saveBoard(filtered, changed: [first])
+        XCTAssertEqual(saved.placements[second], initial.placements[second])
+        XCTAssertEqual(saved.placements[first], filtered.placements[first])
+        let url = vault.vaultURL.appendingPathComponent("canvas.enc")
+        let invalid = Data([1, 2, 3])
+        try invalid.write(to: url)
+        do {
+            try await vault.saveBoard(initial, changed: [first])
+            XCTFail("A damaged board must never be overwritten")
+        } catch {
+            XCTAssertEqual(try Data(contentsOf: url), invalid)
+        }
+    }
+
+    func testGalleryLayoutsFitPhoneAndDesktop() {
+        for width: CGFloat in [320, 768, 1440] {
+            for mode in GalleryViewMode.allCases {
+                let engine = GalleryLayoutEngine(mode: mode, metrics: .init(targetSize: 145))
+                let ratios: [CGFloat] = [0, 0.6, 1, 1.8, 4, .infinity, 2, 1, 1]
+                let result = engine.layout(aspectRatios: ratios, width: width)
+                XCTAssertEqual(result.frames.count, ratios.count)
+                for (i, frame) in result.frames.enumerated() {
+                    XCTAssertGreaterThan(frame.width, 0)
+                    XCTAssertLessThanOrEqual(frame.maxX, width)
+                    XCTAssertLessThanOrEqual(frame.maxY, result.contentHeight)
+                    for earlier in result.frames.prefix(i) {
+                        XCTAssertTrue(frame.intersection(earlier).isEmpty)
+                    }
+                }
+            }
+        }
     }
 
     func testCanvasZoomSelectionAndLayoutRoundTrip() throws {
