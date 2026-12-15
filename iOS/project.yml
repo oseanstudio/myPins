@@ -12,6 +12,12 @@ settings:
     CURRENT_PROJECT_VERSION: "1"
     TARGETED_DEVICE_FAMILY: "1,2"
     GENERATE_INFOPLIST_FILE: NO
+# Avoid selecting the Swift package's macOS executable scheme on iOS.
+schemes:
+  myPinsNative:
+    build:
+      targets:
+        myPins: all
 targetTemplates:
   MobileApp:
     type: application

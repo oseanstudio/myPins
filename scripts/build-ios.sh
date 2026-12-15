@@ -18,7 +18,7 @@ build() {
 }
 
 build myPinsLiveContainer
-build myPins
+build myPinsNative
 
 products="$stage/build/Build/Products/Release-iphoneos"
 guest="$products/myPinsLiveContainer.app"
