@@ -353,7 +353,7 @@ final class MyPinsCoreTests: XCTestCase {
         let saved = try await vault.saveBoard(filtered, changed: [first])
         XCTAssertEqual(saved.placements[second], initial.placements[second])
         XCTAssertEqual(saved.placements[first], filtered.placements[first])
-        let url = vault.vaultURL.appendingPathComponent("canvas.enc")
+        let url = await vault.vaultURL.appendingPathComponent("canvas.enc")
         let invalid = Data([1, 2, 3])
         try invalid.write(to: url)
         do {

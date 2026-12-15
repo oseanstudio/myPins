@@ -46,6 +46,11 @@ public struct PinBoard: Codable, Equatable, Sendable {
         }
     }
 
+    public mutating func applyLayout(_ layout: PinBoard) {
+        placements = layout.placements
+        columns = layout.columns
+    }
+
     mutating func resetViewport() {
         origin = .zero
         zoom = 1

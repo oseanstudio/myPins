@@ -506,6 +506,9 @@ public final class ClipStore: ObservableObject {
             try await vault.saveClip(clip)
             if self.vault === vault {
                 clearPreview()
+                #if os(macOS)
+                await refreshBoard(vault, ids: [clip.id])
+                #endif
                 await indexSavedClip(clip, in: vault)
             }
             if let url = deferredURL {

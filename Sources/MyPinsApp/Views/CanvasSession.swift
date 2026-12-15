@@ -55,7 +55,7 @@ final class CanvasSession {
         self.ids = ids
         selection.formIntersection(ids)
         let empty = board.placements.isEmpty
-        if !store.board.placements.isEmpty { board.placements = store.board.placements }
+        if !store.board.placements.isEmpty { board.applyLayout(store.board) }
         board.arrangeNew(ids)
         if empty || frameOnNextChange { frameAll() }
         frameOnNextChange = false
@@ -67,7 +67,7 @@ final class CanvasSession {
         var updated = layout
         updated.arrangeNew(ids)
         guard board.placements != updated.placements else { return }
-        board.placements = updated.placements
+        board.applyLayout(updated)
         history.removeAll()
         future.removeAll()
         frameAll()
