@@ -102,6 +102,39 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(loadedMedia, pngHeader)
     }
 
+    func testDeviceLibraryImportsOnceAcrossKeysWithoutOverwritingCloudData() async throws {
+        let root = try makeTempDir()
+        let deviceURL = root.appendingPathComponent("Device")
+        let deviceKey = MemoryKeyStore()
+        let local = try EncryptedVault(vaultURL: deviceURL, keyStore: deviceKey)
+        let bytes = Data("device attachment".utf8)
+        let media = try await local.storeMedia(data: bytes, originalURL: "clipboard://photo", mimeType: "image/png")
+        let clip = Clip(url: Clip.clipboardImageURL, media: [media], folder: "First launch")
+        try await local.saveClip(clip)
+        var layout = PinBoard()
+        layout.arrangeNew([clip.id])
+        layout.transform([clip.id], around: .zero, translation: CGSize(width: 46, height: 21))
+        try await local.saveBoard(layout, changed: [clip.id])
+        var line = InkStroke(pigment: .blue)
+        line.append(CGPoint(x: 10, y: 40), width: 3)
+        try await local.saveInk(InkEdit(added: [line], erased: []))
+        let reopened = try EncryptedVault(vaultURL: deviceURL, keyStore: deviceKey, openExisting: true)
+        let cloud = try EncryptedVault(vaultURL: root.appendingPathComponent("Cloud"), keyStore: MemoryKeyStore())
+        try await cloud.importDeviceLibrary(from: reopened)
+        let transferred = try await cloud.loadMediaData(for: media)
+        XCTAssertEqual(transferred, bytes)
+        let importedLayout = try await cloud.loadBoard()
+        XCTAssertEqual(importedLayout, layout)
+        _ = try await cloud.editClip(id: clip.id) { $0.folder = "Changed on Mac" }
+        try await cloud.importDeviceLibrary(from: reopened)
+        let pins = try await cloud.loadAllClips()
+        XCTAssertEqual(pins.map(\.folder), ["Changed on Mac"])
+        let strokes = try await cloud.loadInk()
+        XCTAssertEqual(strokes, [line])
+        let backup = try await local.loadAllClips()
+        XCTAssertEqual(backup.first?.folder, "First launch")
+    }
+
     func testIPhoneSyncPreservesLocalPinsAndMedia() async throws {
         let directory = try makeTempDir()
         let local = try EncryptedVault(vaultURL: directory.appendingPathComponent("Local"), keyStore: MemoryKeyStore())

@@ -198,6 +198,9 @@ private struct MobileUnlockView: View {
                 Toggle("Use Sync Passphrase", isOn: $usePassphrase)
             }
             Button("Choose Another Folder", action: chooseFolder)
+            if !library.isLocal {
+                Button("Use On-Device Library") { Task { await library.useLocal() } }
+            }
             if let error = store.lastError, library.error == nil {
                 Text(error).foregroundStyle(.secondary)
             }

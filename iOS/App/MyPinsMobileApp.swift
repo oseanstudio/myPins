@@ -41,21 +41,21 @@ private struct MobileRootView: View {
                 if let store = library.store {
                     MobilePinsView(library: library, store: store, chooseFolder: { choosingFolder = true })
                         .id(ObjectIdentifier(store))
-                } else {
+                } else if library.error != nil {
                     ContentUnavailableView {
-                        Label("Connect to myPins", systemImage: "icloud")
-                    } description: {
-                        Text("On your Mac, open myPins Settings and choose Copy iPhone Setup Code. Then select iCloud Drive → myPins here.")
+                        Label("Library Unavailable", systemImage: "exclamationmark.triangle")
                     } actions: {
+                        Button("Retry Local Library") { Task { await library.useLocal() } }
                         Button("Choose iCloud Folder") { choosingFolder = true }
-                            .buttonStyle(.borderedProminent)
                     }
+                } else {
+                    ProgressView("Opening library…")
                 }
             }
             .navigationTitle("myPins")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("iCloud Sync", systemImage: "icloud") { showingSync = true }
+                    Button("Library Storage", systemImage: library.isLocal ? "internaldrive" : "icloud") { showingSync = true }
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -92,12 +92,15 @@ private struct MobileRootView: View {
             .sheet(isPresented: $showingSync) {
                 NavigationStack {
                     Form {
-                        Section("iCloud Drive") {
+                        Section("Library") {
                             if let vault = library.store?.vaultStatus {
-                                LabeledContent("Folder", value: vault.vaultURL.lastPathComponent)
+                                LabeledContent("Location", value: library.isLocal ? "On This Device" : vault.vaultURL.lastPathComponent)
                                 if let date = vault.lastSyncedAt {
                                     LabeledContent("Last refreshed") { Text(date.formatted(date: .abbreviated, time: .shortened)) }
                                 }
+                            }
+                            if library.isLocal {
+                                Text("Your pins are saved on this device. To use an existing Mac library directly, select iCloud Drive → myPins and use the setup code from myPins on your Mac.")
                             }
                             Button("Choose iCloud Folder", systemImage: "folder") {
                                 showingSync = false

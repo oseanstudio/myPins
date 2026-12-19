@@ -7,12 +7,13 @@ import Security
 
 struct MobileVaultKeyStore: KeyStoreProtocol {
     let vaultURL: URL
+    var local = false
 
     private var query: [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: "org.mypins.ios.vault",
-            kSecAttrAccount as String: VaultCrypto.sha256Hex(Data(vaultURL.standardizedFileURL.path.utf8))
+            kSecAttrAccount as String: local ? "on-device-library-v1" : VaultCrypto.sha256Hex(Data(vaultURL.standardizedFileURL.path.utf8))
         ]
     }
 

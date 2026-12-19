@@ -12,7 +12,13 @@ final class MobileLibrary: ObservableObject {
     @Published private(set) var error: String?
     @Published private(set) var isConnecting = false
     private var isDraining = false
+    @Published private(set) var isLocal = false
     private var attemptedRestore = false
+    private var localURL: URL {
+        EncryptedVault.defaultVaultLocation().0
+    }
+    private var importing = false
+    private let importedKey = "myPinsInitialDeviceImport"
     private let bookmarkKey = "myPinsVaultFolder"
 
     func restore() async {
@@ -20,19 +26,38 @@ final class MobileLibrary: ObservableObject {
         attemptedRestore = true
         do {
             guard let bookmark = UserDefaults.standard.data(forKey: bookmarkKey) else {
-                try updatePendingCount()
+                try await openLocal()
                 return
             }
             var stale = false
             let url = try URL(resolvingBookmarkData: bookmark, options: [.withoutUI], bookmarkDataIsStale: &stale)
             await connect(to: url, remember: stale)
         } catch {
-            self.error = "Choose your myPins folder again to restore iCloud Drive access."
+            self.error = error.localizedDescription
         }
     }
 
-    func connect(to url: URL, remember: Bool = true) async {
+    private func openLocal() async throws {
+        let url = localURL
+        let existing = FileManager.default.fileExists(atPath: url.appendingPathComponent("vault-meta.json").path)
+        let newStore = try ClipStore(vaultURL: url, keyStore: MobileVaultKeyStore(vaultURL: url, local: true),
+                                     openExistingVault: existing, keepIndexInMemory: true, searchResultLimit: .max)
+        isLocal = true
+        store = newStore
+        error = nil
+        await refresh()
+    }
+
+    func useLocal() async {
         guard !isConnecting, !isDraining else { return }
+        do {
+            try await openLocal()
+            UserDefaults.standard.removeObject(forKey: bookmarkKey)
+        } catch { self.error = error.localizedDescription }
+    }
+
+    func connect(to url: URL, remember: Bool = true) async {
+        guard !isConnecting, !isDraining, !importing else { return }
         isConnecting = true
         defer { isConnecting = false }
         do {
@@ -45,6 +70,7 @@ final class MobileLibrary: ObservableObject {
                 let bookmark = try url.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil)
                 UserDefaults.standard.set(bookmark, forKey: bookmarkKey)
             }
+            isLocal = false
             store = newStore
             error = nil
             await refresh()
@@ -98,7 +124,26 @@ final class MobileLibrary: ObservableObject {
     }
 
     func refresh() async {
+        guard !importing else { return }
         await store?.refreshStateFromVault()
+        if !isLocal, let store, store.isUnlocked,
+           !UserDefaults.standard.bool(forKey: importedKey),
+           FileManager.default.fileExists(atPath: localURL.appendingPathComponent("vault-meta.json").path) {
+            importing = true
+            defer { importing = false }
+            do {
+                let source = try EncryptedVault(vaultURL: localURL,
+                    keyStore: MobileVaultKeyStore(vaultURL: localURL, local: true), openExisting: true)
+                guard let destination = try await store.basicClipsArchive()?.vault else { return }
+                try await destination.importDeviceLibrary(from: source)
+                UserDefaults.standard.set(true, forKey: importedKey)
+                await store.refreshStateFromVault()
+                error = nil
+            } catch {
+                self.error = "Device pins are waiting to sync. " + error.localizedDescription
+                return
+            }
+        }
         await drainInbox()
     }
 
