@@ -71,7 +71,7 @@ Image indexing uses Apple Vision locally. Automatic analysis skips cloud-only fi
 
 ## Browser and assistants on Mac
 
-**Settings → Integrations → Show Browser Extension** reveals the Chrome extension folder. In Chrome's extensions manager, use **Load unpacked** in developer mode and select that folder. Right-click a link, image, video or page, or use the toolbar button. Filter images, large images or direct video URLs and select up to 20 items. Changing the filter clears the selection. Some sites prevent image previews. **Drag to Save** opens a drop target for this tab. Press Escape to hide it. **Copy Selection + Source** copies highlighted text and its page URL for a new note.
+**Settings → Integrations → Show Browser Extension** reveals the Chrome extension folder. In Chrome's extensions manager, use **Load unpacked** in developer mode and select that folder. Right-click a link, image, video or page, or use the toolbar button. Filter images, large images or direct video URLs and select up to 20 items. Changing the filter clears the selection. Some sites prevent image previews. **Drag to Save** opens a drop target for this tab. Press Escape to hide it. **Copy & Save Note** places highlighted text on the system clipboard. Choose a collection and confirm the preview in myPins. The page URL is attached as a source. If the clipboard has changed, myPins asks you to copy again.
 
 **Screenshot** captures the visible tab. **Full Page** scrolls vertically through up to 24 screens, subject to a limit of 32 megapixels and 32,000 pixels in height. Keep the popup open until it finishes. Sticky headers may repeat. Drag on the preview to crop it, then choose **Copy Image** and save from myPins.
 

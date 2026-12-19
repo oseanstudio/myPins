@@ -53,8 +53,14 @@ function pageTools(tab) {
       await active();
       const text = await run(()=>window.getSelection()?.toString().trim());
       if (!text) return message("Select some text on the page first.");
-      await navigator.clipboard.writeText(text.replace(/[ \t]*\n[ \t]*\n+/g,"\n\n")+"\n\n"+tab.url);
-      message("Paste into a new myPins note with ⌘N.");
+      const body = text.replace(/[ \t]*\n[ \t]*\n+/g,"\n\n");
+      const bytes = new TextEncoder().encode(body);
+      if (bytes.length > 1048576) return message("Select less than 1 MB of text.");
+      await navigator.clipboard.writeText(body);
+      const hash = new Uint8Array(await crypto.subtle.digest("SHA-256",bytes));
+      const digest = Array.from(hash,b=>b.toString(16).padStart(2,"0")).join("");
+      await api.tabs.create({url:"mypins://capture?noteDigest="+digest+"&url="+encodeURIComponent(tab.url)});
+      message("Text copied. Confirm the note in myPins.");
     } catch { message("Could not copy the selection."); }
   };
   const canvas = get("image");

@@ -598,7 +598,7 @@ public final class ClipStore: ObservableObject {
         isPreviewLoading = false
     }
 
-    public func saveNote(_ draft: LibraryNote, newID: UUID = UUID()) async throws {
+    public func saveNote(_ draft: LibraryNote, newID: UUID = UUID(), source: URL? = nil, destination: String? = nil) async throws {
         guard let vault, isUnlocked, !isBusy else { throw NoteIssue.unavailable }
         try draft.validate()
         isBusy = true
@@ -612,7 +612,10 @@ public final class ClipStore: ObservableObject {
         } else {
             var note = Clip(id: newID, url: Clip.clipboardTextURL, title: draft.title, postText: draft.body,
                             rawExtractedText: draft.body, platform: "note", folder: canonicalFolder(selectedFolder))
-            if !stackPath.isEmpty { note.stackPath = stackPath }
+            if let source {
+                note.sourceLinks = [source.absoluteString]
+                note.folder = canonicalFolder(destination)
+            } else if !stackPath.isEmpty { note.stackPath = stackPath }
             try await vault.insertNote(note)
             clip = note
         }

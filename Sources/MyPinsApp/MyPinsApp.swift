@@ -181,15 +181,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             let alert = NSAlert()
             alert.messageText = links.count == 1 ? "Save from " + host + "?" : "Save \(links.count) links?"
             alert.informativeText = links.count == 1 ? link.absoluteString : Set(links.compactMap(\.host)).sorted().joined(separator: ", ")
+            var selectedText: String?
+            if let item = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "noteDigest" }) {
+                guard links.count == 1, let digest = item.value, digest.count == 64 else { return }
+                guard let text = NSPasteboard.general.string(forType: .string), text.utf8.count <= 1_048_576,
+                      VaultCrypto.sha256Hex(Data(text.utf8)) == digest else {
+                    alert.messageText = "The copied text changed"
+                    alert.informativeText = "Select the text in your browser and choose Copy & Save Note again."
+                    alert.runModal()
+                    return
+                }
+                selectedText = text
+                alert.messageText = "Save copied text as a note from " + host + "?"
+                alert.informativeText = String(text.prefix(360)) + (text.count > 360 ? "…" : "")
+            }
             let choices = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 270, height: 28))
             let folders = store.folders
             choices.addItems(withTitles: ["Inbox"] + folders)
             alert.accessoryView = choices
-            alert.addButton(withTitle: "Save Pin")
+            alert.addButton(withTitle: selectedText == nil ? "Save Pin" : "Save Note")
             alert.addButton(withTitle: "Cancel")
             NSApp.activate()
             guard alert.runModal() == .alertFirstButtonReturn, store.isUnlocked, store.vaultStatus?.vaultURL == folder else { return }
             let index = choices.indexOfSelectedItem
+            if let selectedText {
+                var note = LibraryNote()
+                note.title = String(selectedText.prefix(72).prefix(while: { !$0.isNewline }))
+                note.body = selectedText
+                do { try await store.saveNote(note, source: link, destination: index > 0 ? folders[index - 1] : nil) }
+                catch { NSAlert(error: error).runModal() }
+                return
+            }
             for item in links {
                 guard store.isUnlocked, store.vaultStatus?.vaultURL == folder else { break }
                 let saved = await store.savePost(rawURL: item.absoluteString, folder: index > 0 ? folders[index - 1] : nil, archiveInBackground: links.count == 1)

@@ -1471,6 +1471,21 @@ final class MyPinsCoreTests: XCTestCase {
     }
 
     @MainActor
+    func testBrowserNoteKeepsPageAndDestination() async throws {
+        let store = try ClipStore(appSupportDirectory: makeTempDir(), httpClient: MockHTTPClient())
+        await store.refreshStateFromVault()
+        let page = try XCTUnwrap(URL(string: "https://example.org/source"))
+        var draft = LibraryNote()
+        draft.body = "Selected excerpt"
+        let id = UUID()
+        try await store.saveNote(draft, newID: id, source: page, destination: "Reading")
+        let note = await store.linkedPin(id)
+        XCTAssertEqual(note?.sourceLinks, [page.absoluteString])
+        XCTAssertEqual(note?.folder, "Reading")
+        XCTAssertEqual(note?.postText, draft.body)
+    }
+
+    @MainActor
     func testCaptureSavesCopiedPlainTextAsASearchableNote() async throws {
         let store = try ClipStore(appSupportDirectory: makeTempDir(), httpClient: MockHTTPClient())
         await store.refreshStateFromVault()

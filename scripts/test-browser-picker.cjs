@@ -40,6 +40,17 @@ async function run() {
   assert.deepEqual(sent[2].searchParams.getAll("url"),["https://example.org/0"]);
   controls.clear.onclick();
   assert.equal(controls.save.disabled,true);
+  const sample="A selected line\n\nSecond paragraph";
+  let copied;
+  env.crypto=require("node:crypto").webcrypto;
+  env.TextEncoder=TextEncoder;
+  env.navigator={clipboard:{writeText:async text=>{ copied=text; }}};
+  chrome.scripting.executeScript=async()=>[{result:sample}];
+  await controls.note.onclick();
+  assert.equal(copied,sample);
+  assert.equal(sent[3].searchParams.get("url"),"https://example.org/");
+  assert.equal(sent[3].searchParams.get("noteDigest"),require("node:crypto").createHash("sha256").update(sample).digest("hex"));
+  assert(!sent[3].href.includes("selected"));
   const frames=[];
   controls.image.getContext=()=>({drawImage(){}});
   document.createElement=()=>({getContext:()=>({drawImage:(_,x,y,w,h,dx,dy)=>frames.push([y,h,dy])})});
