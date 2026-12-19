@@ -290,7 +290,7 @@ public struct ReferenceBrowser<PickerView: View>: View {
                                 close()
                             }
                         }
-                    } label: { Label(folder?.lastPathComponent ?? "Folders", systemImage: "folder") }
+                    } label: { Label(folder?.lastPathComponent ?? AppLanguage.text("Folders"), systemImage: "folder") }
                     .disabled(importing != nil)
                     Spacer()
                     if importing != nil {

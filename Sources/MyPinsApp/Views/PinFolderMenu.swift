@@ -25,7 +25,7 @@ struct FolderButton: View {
                 creating = true
             })
         } label: {
-            Label(current ?? "Folder", systemImage: current == nil ? "folder.badge.plus" : "folder.fill")
+            Label(current ?? AppLanguage.text("Folder"), systemImage: current == nil ? "folder.badge.plus" : "folder.fill")
                 .lineLimit(1)
                 .labelStyle(FolderLabelStyle(compact: compact))
         }
@@ -112,7 +112,7 @@ private struct PinFolderMenu: ViewModifier {
                 if clip.visual != nil {
                     Button("Show Similar Images First", systemImage: "photo.stack") { store.rankSimilar(to: clip) }
                 }
-                Button(clip.isFavorite ? "Remove Favorite" : "Favorite", systemImage: "heart") {
+                Button(LocalizedStringKey(clip.isFavorite ? "Remove Favorite" : "Favorite"), systemImage: "heart") {
                     Task { await store.toggleFavorite(clip) }
                 }
                 Menu("Tags", systemImage: "tag") {
@@ -166,7 +166,7 @@ private struct PinFolderMenu: ViewModifier {
                     }
                 }
                 Divider()
-                Button(clip.trashedAt == nil ? "Move to Trash" : "Restore", systemImage: clip.trashedAt == nil ? "trash" : "arrow.uturn.backward") {
+                Button(LocalizedStringKey(clip.trashedAt == nil ? "Move to Trash" : "Restore"), systemImage: clip.trashedAt == nil ? "trash" : "arrow.uturn.backward") {
                     Task { await store.editClip(id: clip.id) { $0.trashedAt = $0.trashedAt == nil ? Date() : nil } }
                 }
             }

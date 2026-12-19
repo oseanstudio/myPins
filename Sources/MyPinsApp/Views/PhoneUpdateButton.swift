@@ -13,7 +13,7 @@ struct PhoneUpdateButton: View {
 
     var body: some View {
         if FileManager.default.isExecutableFile(atPath: Self.tool.path) {
-            Button(busy ? "Checking and updating…" : "Update iPhone from GitHub", systemImage: "iphone.and.arrow.forward") {
+            Button(LocalizedStringKey(busy ? "Checking and updating…" : "Update iPhone from GitHub"), systemImage: "iphone.and.arrow.forward") {
                 Task { await update() }
             }
             .disabled(busy)

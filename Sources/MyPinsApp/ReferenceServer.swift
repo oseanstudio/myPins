@@ -203,6 +203,7 @@ enum ReferenceServer {
     static func live(_ name: String, _ input: Data) throws -> Data {
         if name == "get_release_notes" {
             return try JSONEncoder().encode([
+                "0.6.14":"Choose your language for library, canvas and sync controls on Mac, iPhone and iPad.",
                 "0.6.13":"Transfer nested collections, keep shared memberships and navigate to Links, Colors and Notes.",
                 "0.6.12":"Save and copy palette colors, sample visible pins and rank hex searches by coverage.",
                 "0.6.11":"Live MCP and CLI sessions, reversible image edits, folder imports with duplicate IDs and thumbnail refresh.",

@@ -94,7 +94,7 @@ struct PinsRootView: View {
 
     private var headerBar: some View {
         HStack(spacing: 10) {
-            Label(navigation.showSettings ? "Settings" : (isCompact ? "myPins" : "Library"),
+            Label(LocalizedStringKey(navigation.showSettings ? "Settings" : (isCompact ? "myPins" : "Library")),
                   systemImage: navigation.showSettings ? "gearshape" : "pin.fill")
                 .font(.headline)
                 .labelStyle(.titleAndIcon)
@@ -294,7 +294,7 @@ struct PinsRootView: View {
                             .foregroundStyle(.secondary)
                             .frame(width: 56, height: 44)
                     }
-                    Text(attachment.filename ?? "Pasted Image")
+                    Text(attachment.filename ?? AppLanguage.text("Pasted Image"))
                         .font(.caption.weight(.semibold))
                         .lineLimit(1)
                     Spacer()
@@ -472,7 +472,7 @@ struct PinsRootView: View {
                 }
             }
         } label: {
-            Label(store.selectedFolder ?? "All Folders", systemImage: "folder")
+            Label(store.selectedFolder ?? AppLanguage.text("All Folders"), systemImage: "folder")
                 .font(.caption)
                 .lineLimit(1)
         }
@@ -486,10 +486,10 @@ struct PinsRootView: View {
             if store.clips.isEmpty {
                 let hasFilter = !store.searchQuery.isEmpty || store.selectedFilter != .all || store.selectedFolder != nil
                 ContentUnavailableView {
-                    Label(hasFilter ? "No matching pins" : "No pins yet",
+                    Label(LocalizedStringKey(hasFilter ? "No matching pins" : "No pins yet"),
                           systemImage: hasFilter ? "magnifyingglass" : "pin")
                 } description: {
-                    Text(hasFilter ? "Try a different search or filter." : "Paste text or drop a link or file to get started.")
+                    Text(LocalizedStringKey(hasFilter ? "Try a different search or filter." : "Paste text or drop a link or file to get started."))
                 } actions: {
                     if !hasFilter, store.vaultStatus?.locationKind == .localFallback {
                         Button("Open iCloud Vault…") { navigation.showSettings = true }

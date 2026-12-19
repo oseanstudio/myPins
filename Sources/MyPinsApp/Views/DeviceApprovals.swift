@@ -12,7 +12,7 @@ struct DeviceApprovals: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(requests) { request in
-                Button("Approve Device " + request.fingerprint, systemImage: "checkmark.icloud") {
+                Button(AppLanguage.text("Approve Device ") + request.fingerprint, systemImage: "checkmark.icloud") {
                     approve(request)
                 }
                 .disabled(!store.isUnlocked || isAuthenticating)

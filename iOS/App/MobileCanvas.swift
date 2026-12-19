@@ -112,7 +112,7 @@ struct MobileCanvas: View {
             } label: {
                 Label("Draw", systemImage: "pencil.tip.crop.circle").frame(width: 44, height: 44)
             }
-            Button(fingerPan ? "Move pins with touch" : "Pan with touch", systemImage: fingerPan ? "hand.raised.fill" : "hand.draw") {
+            Button(LocalizedStringKey(fingerPan ? "Move pins with touch" : "Pan with touch"), systemImage: fingerPan ? "hand.raised.fill" : "hand.draw") {
                 fingerPan.toggle()
             }
             .frame(minWidth: 44, minHeight: 44)

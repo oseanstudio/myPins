@@ -95,7 +95,7 @@ struct TagBrowser: View {
                     Menu {
                         if folder != nil { Button("Ungroup") { update(.move(tag,nil)) } }
                         ForEach(store.tagFolders.groups.keys.sorted(), id: \.self) { name in
-                            if name != folder { Button("Move to " + name) { update(.move(tag,name)) } }
+                            if name != folder { Button(AppLanguage.text("Move to ") + name) { update(.move(tag,name)) } }
                         }
                     } label: { Image(systemName: "folder") }.fixedSize().accessibilityLabel("Move tag")
                 }

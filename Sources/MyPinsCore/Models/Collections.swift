@@ -271,7 +271,7 @@ private struct MobilePinActions: ViewModifier {
             if clip.visual != nil {
                 Button("Show Similar Images First", systemImage: "photo.stack") { store.rankSimilar(to: clip) }
             }
-            Button(clip.isFavorite ? "Remove Favorite" : "Favorite", systemImage: "heart") {
+            Button(LocalizedStringKey(clip.isFavorite ? "Remove Favorite" : "Favorite"), systemImage: "heart") {
                 Task { await store.toggleFavorite(clip) }
             }
             if !store.folders.isEmpty && clip.trashedAt == nil { MembershipMenu(store: store, clip: clip) }

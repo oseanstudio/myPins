@@ -241,3 +241,7 @@ myPins is inspired by [BasicClips](https://basicappleguy.com/basicappleblog/basi
 ## Palette search
 
 Enter a six-digit color such as `#5484EA` in search. Combine it with text or a collection filter. In Info, use a swatch to find similar colors, copy hex, RGB or HSL, or open Save Color with that swatch selected. Sample Visible Pins picks a color from the current results. New image analyses measure the share of each dominant color. Older palettes use their existing dominant-first order.
+
+## Language
+
+Choose Language in Settings on Mac or in the filter menu on iPhone and iPad. System follows the device language. The selection stays on this device and leaves pin titles, notes and tags unchanged.

@@ -103,7 +103,7 @@ struct NoteReview: View {
                             DisclosureGroup("Previous text") { Text(original).textSelection(.enabled) }
                         }
                         Text(item.draft.body).textSelection(.enabled)
-                        Button(item.draft.id == nil ? "Save New Note" : "Apply Edit") {
+                        Button(LocalizedStringKey(item.draft.id == nil ? "Save New Note" : "Apply Edit")) {
                             saving = true
                             Task {
                                 defer { saving = false }

@@ -54,7 +54,7 @@ struct StackPicker: View {
                     }
                 }
             } label: {
-                Label(path.last ?? "Stacks", systemImage: "square.stack.3d.up")
+                Label(path.last ?? AppLanguage.text("Stacks"), systemImage: "square.stack.3d.up")
                     .lineLimit(1).frame(maxWidth: path.isEmpty ? 76 : 130)
             }
             .fixedSize(horizontal: false, vertical: true)

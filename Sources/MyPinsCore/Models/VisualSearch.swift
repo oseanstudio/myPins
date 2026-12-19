@@ -68,10 +68,10 @@ public struct PinInfo: View {
         }
         Button("Save Color…") { chosenColor = chip }
         Divider()
-        Button("Copy #" + chip.hex) { copy("#" + chip.hex) }
+        Button(AppLanguage.text("Copy #") + chip.hex) { copy("#" + chip.hex) }
         Button("Copy RGB") { copy(chip.cssRGB) }
         Button("Copy HSL") { copy(chip.cssHSL) }
-        ShareLink(item: "#" + chip.hex) { Text("Share #" + chip.hex) }
+        ShareLink(item: "#" + chip.hex) { Text(AppLanguage.text("Share #") + chip.hex) }
     }
     @State private var editing = false
     @State private var working = false

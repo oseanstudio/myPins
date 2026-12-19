@@ -102,7 +102,7 @@ struct ClipRowView: View {
                         .foregroundStyle(clip.isFavorite ? .red : .secondary)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(clip.isFavorite ? "Remove from favorites" : "Add to favorites")
+                .accessibilityLabel(LocalizedStringKey(clip.isFavorite ? "Remove from favorites" : "Add to favorites"))
             }
 
             if let folder = clip.folder {

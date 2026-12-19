@@ -13,7 +13,7 @@ struct SendPinsButton: View {
 
     var body: some View {
         if FileManager.default.isExecutableFile(atPath: Self.tool.path) {
-            Button(sending ? "Sending…" : "Send Pins to iPhone", systemImage: "iphone.and.arrow.forward") {
+            Button(LocalizedStringKey(sending ? "Sending…" : "Send Pins to iPhone"), systemImage: "iphone.and.arrow.forward") {
                 Task { await send() }
             }
             .disabled(sending || !store.isUnlocked || store.isBusy)

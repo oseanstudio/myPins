@@ -47,7 +47,7 @@ private struct ImportStatus: View {
             HStack {
                 Text("\(progress.saved) saved · \(progress.failed) failed · \(progress.total) total").font(.caption)
                 Spacer()
-                Button(progress.stopped ? "Stopping…" : "Stop") { progress.stopped = true }
+                Button(LocalizedStringKey(progress.stopped ? "Stopping…" : "Stop")) { progress.stopped = true }
                     .disabled(progress.stopped)
             }
         }.padding(20).frame(width: 360)

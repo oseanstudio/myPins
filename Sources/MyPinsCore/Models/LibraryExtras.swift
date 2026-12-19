@@ -149,7 +149,7 @@ struct LinkBatch: View {
             }.padding().navigationTitle("Import Links")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(running ? "Stop" : "Done") { if running { stopping = true } else { dismiss() } }
+                    Button(LocalizedStringKey(running ? "Stop" : "Done")) { if running { stopping = true } else { dismiss() } }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Import \(links.count)") { run(links) }.disabled(links.isEmpty || running)
@@ -218,7 +218,7 @@ struct SlideDeck: View {
             }.clipShape(.rect(cornerRadius: 12))
             HStack(spacing: 22) {
                 Button("Previous", systemImage: "backward.fill") { step(-1, count: items.count) }.keyboardShortcut(.leftArrow, modifiers: [])
-                Button(playing ? "Pause" : "Play", systemImage: playing ? "pause.fill" : "play.fill") {
+                Button(LocalizedStringKey(playing ? "Pause" : "Play"), systemImage: playing ? "pause.fill" : "play.fill") {
                     playing.toggle()
                     if playing { player?.play() } else { player?.pause() }
                 }.keyboardShortcut(.space, modifiers: [])

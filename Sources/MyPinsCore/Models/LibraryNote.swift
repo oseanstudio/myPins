@@ -71,7 +71,7 @@ struct NoteEditor: View {
                 Text("\(note.body.count) characters").font(.caption).foregroundStyle(.secondary)
             }
             .padding()
-            .navigationTitle(note.id == nil ? "New Note" : "Edit Note")
+            .navigationTitle(LocalizedStringKey(note.id == nil ? "New Note" : "Edit Note"))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { if original == note { dismiss() } else { confirm = true } }

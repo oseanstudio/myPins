@@ -30,10 +30,10 @@ struct LibraryTools: View {
     var body: some View {
         Menu {
             if let title = store.undoTitle {
-                Button("Undo " + title, systemImage: "arrow.uturn.backward") { Task { await store.replayHistory(redo: false) } }
+                Button(AppLanguage.text("Undo ") + title, systemImage: "arrow.uturn.backward") { Task { await store.replayHistory(redo: false) } }
             }
             if let title = store.redoTitle {
-                Button("Redo " + title, systemImage: "arrow.uturn.forward") { Task { await store.replayHistory(redo: true) } }
+                Button(AppLanguage.text("Redo ") + title, systemImage: "arrow.uturn.forward") { Task { await store.replayHistory(redo: true) } }
             }
             Button("New Note", systemImage: "square.and.pencil") { newNote = true }
                 .keyboardShortcut("n", modifiers: .command)
@@ -96,7 +96,7 @@ struct LibraryTools: View {
                 }
             }
             Button("Clean Up Library", systemImage: "externaldrive") { cleanup = true }
-            Button(rebuilding ? "Rebuilding…" : "Rebuild Search Index", systemImage: "arrow.triangle.2.circlepath") {
+            Button(LocalizedStringKey(rebuilding ? "Rebuilding…" : "Rebuild Search Index"), systemImage: "arrow.triangle.2.circlepath") {
                 rebuilding = true
                 Task {
                     await store.refreshStateFromVault(rebuild: true)
@@ -178,7 +178,7 @@ struct BatchBar: View {
         HStack {
             Button("Done") { store.selecting = false }.keyboardShortcut(.cancelAction)
             Spacer()
-            Button(ids.count == store.clips.count ? "Clear" : "Select All") {
+            Button(LocalizedStringKey(ids.count == store.clips.count ? "Clear" : "Select All")) {
                 store.selection = ids.count == store.clips.count ? [] : Set(store.clips.map(\.id))
             }
             Menu("\(ids.count) Selected") {
@@ -191,7 +191,7 @@ struct BatchBar: View {
                     Menu("Stack", systemImage: "square.stack.3d.up") {
                         Button("New Stack…") { stackName = ""; namingStack = true }
                         ForEach(store.stackChildren) { child in
-                            Button("Add to " + child.id) { group(ids, name: child.id) }
+                            Button(AppLanguage.text("Add to ") + child.id) { group(ids, name: child.id) }
                         }
                         if pins.contains(where: { ($0.stackPath?.count ?? 0) > store.stackPath.count }) {
                             Button("Remove One Level") { group(ids, name: nil) }
@@ -223,11 +223,11 @@ struct BatchBar: View {
                         }
                     }
                     let favorite = !pins.allSatisfy(\.isFavorite)
-                    Button(favorite ? "Favorite" : "Unfavorite") {
+                    Button(LocalizedStringKey(favorite ? "Favorite" : "Unfavorite")) {
                         Task { _ = await store.batch(ids) { _, pin in pin.isFavorite = favorite } }
                     }
                     let archive = !pins.allSatisfy(\.isArchived)
-                    Button(archive ? "Archive" : "Unarchive") {
+                    Button(LocalizedStringKey(archive ? "Archive" : "Unarchive")) {
                         Task { _ = await store.batch(ids) { _, pin in pin.isArchived = archive } }
                     }
                     if pins.contains(where: { !$0.media.isEmpty }) {

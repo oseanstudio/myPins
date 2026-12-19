@@ -71,7 +71,7 @@ struct MobilePinsView: View {
                                 ContentUnavailableView {
                                     Label("No Pins Yet", systemImage: "pin")
                                 } description: {
-                                    Text(library.isLocal ? "Your pins are saved on this device." : "Your pins sync with iCloud.")
+                                    Text(LocalizedStringKey(library.isLocal ? "Your pins are saved on this device." : "Your pins sync with iCloud."))
                                 } actions: {
                                     Button("Add a Pin", systemImage: "plus") { showsComposer = true }
                                         .buttonStyle(.borderedProminent)
@@ -314,7 +314,7 @@ private struct MobilePinDetail: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            Button(clip.isFavorite ? "Remove Favorite" : "Add Favorite", systemImage: clip.isFavorite ? "heart.fill" : "heart") {
+            Button(LocalizedStringKey(clip.isFavorite ? "Remove Favorite" : "Add Favorite"), systemImage: clip.isFavorite ? "heart.fill" : "heart") {
                 Task { await store.toggleFavorite(clip) }
             }
         }
@@ -366,11 +366,11 @@ private struct MobileMediaView: View {
         Group {
             if let image {
                 Image(uiImage: image).resizable().scaledToFit()
-                    .accessibilityLabel(media.altText ?? media.filename ?? "Saved image")
+                    .accessibilityLabel(media.altText ?? media.filename ?? AppLanguage.text("Saved image"))
                 HStack {
                     ImageTools(store: store, pinID: pinID, media: media)
                     if frames != nil && !reduceMotion {
-                        Button(paused ? "Play GIF" : "Pause GIF", systemImage: paused ? "play.fill" : "pause.fill") {
+                        Button(LocalizedStringKey(paused ? "Play GIF" : "Pause GIF"), systemImage: paused ? "play.fill" : "pause.fill") {
                             paused.toggle()
                         }.labelStyle(.iconOnly)
                     }
@@ -381,7 +381,7 @@ private struct MobileMediaView: View {
                 } else if media.isPDF {
                     DocumentReader(url: file)
                 } else {
-                    Button(media.filename ?? "Preview Attachment", systemImage: "doc") { preview = file }
+                    Button(media.filename ?? AppLanguage.text("Preview Attachment"), systemImage: "doc") { preview = file }
                 }
                 ShareLink(item: file)
             } else if unavailable {

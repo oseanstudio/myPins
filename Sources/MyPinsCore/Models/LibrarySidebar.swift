@@ -181,7 +181,7 @@ public struct LibrarySidebar: View {
                 } label: {
                     Image(systemName: collapsed.contains(path) ? "chevron.right" : "chevron.down")
                         .font(.caption.bold()).frame(width: 18, height: 28).contentShape(Rectangle())
-                }.accessibilityLabel(collapsed.contains(path) ? "Expand" : "Collapse")
+                }.accessibilityLabel(LocalizedStringKey(collapsed.contains(path) ? "Expand" : "Collapse"))
             } else { Color.clear.frame(width: 18, height: 1) }
             Button { tap(path) } label: {
                 HStack {

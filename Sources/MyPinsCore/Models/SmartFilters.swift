@@ -115,7 +115,7 @@ struct SmartFilters: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(label.isEmpty ? "Apply" : "Save & Apply") {
+                    Button(LocalizedStringKey(label.isEmpty ? "Apply" : "Save & Apply")) {
                         let request = query, title = label
                         saving = true
                         Task {
