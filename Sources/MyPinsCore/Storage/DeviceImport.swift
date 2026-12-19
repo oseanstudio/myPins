@@ -62,6 +62,17 @@ extension EncryptedVault {
         } catch CocoaError.fileReadNoSuchFile where allowPartial {
             complete = false
         }
+        do {
+            let searches = try await source.savedSearches()
+            if !searches.isEmpty {
+                let existing = try savedSearches()
+                for (key, value) in searches where existing[key] == nil {
+                    _ = try updateSearch(key, query: value)
+                }
+            }
+        } catch CocoaError.fileReadNoSuchFile where allowPartial {
+            complete = false
+        }
         let board: PinBoard?
         do { board = try await source.loadBoard() }
         catch CocoaError.fileReadNoSuchFile where allowPartial {

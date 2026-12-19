@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import SwiftUI
 import ImageIO
+import AVFoundation
+import QuickLookThumbnailing
 
 public struct PinThumbnail: View {
     let store: ClipStore
@@ -12,6 +14,10 @@ public struct PinThumbnail: View {
         self.store = store
         self.clip = clip
         self.report = report
+    }
+
+    private var cover: ArchivedMedia? {
+        clip.media.first(where: { $0.kind == .image }) ?? clip.media.first(where: { $0.kind == .video || $0.kind == .document })
     }
 
     public var body: some View {
@@ -29,9 +35,9 @@ public struct PinThumbnail: View {
             }
         }
         .clipped()
-        .task(id: clip.media.first(where: { $0.kind == .image })?.sha256) {
+        .task(id: cover?.sha256) {
             image = nil
-            guard let media = clip.media.first(where: { $0.kind == .image }) else { return }
+            guard let media = cover else { return }
             if let cached = store.thumbnailCache.object(forKey: media.sha256 as NSString) {
                 image = cached
                 report(CGFloat(cached.width) / CGFloat(cached.height))
@@ -39,7 +45,25 @@ public struct PinThumbnail: View {
             }
             for attempt in 0..<4 {
                 guard !Task.isCancelled else { return }
-                if let bytes = try? await store.loadDecryptedMediaBytes(for: media) {
+                if media.kind != .image {
+                    if let file = await store.decryptedMediaTempURL(for: media) {
+                        let preview: CGImage?
+                        if media.kind == .video {
+                            let generator = AVAssetImageGenerator(asset: AVURLAsset(url: file))
+                            generator.maximumSize = CGSize(width: 720, height: 720)
+                            generator.appliesPreferredTrackTransform = true
+                            preview = try? await generator.image(at: .zero).image
+                        } else {
+                            let request = QLThumbnailGenerator.Request(fileAt: file, size: CGSize(width: 720, height: 720), scale: 1, representationTypes: .thumbnail)
+                            preview = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).cgImage
+                        }
+                        guard let preview, !Task.isCancelled, store.isUnlocked else { return }
+                        store.thumbnailCache.setObject(preview, forKey: media.sha256 as NSString, cost: preview.bytesPerRow * preview.height)
+                        image = preview
+                        report(CGFloat(preview.width) / CGFloat(preview.height))
+                        return
+                    }
+                } else if let bytes = try? await store.loadDecryptedMediaBytes(for: media) {
                     let preview = await Task.detached(priority: .utility) { () -> CGImage? in
                         guard let source = CGImageSourceCreateWithData(bytes as CFData, nil) else { return nil }
                         return CGImageSourceCreateThumbnailAtIndex(source, 0, [

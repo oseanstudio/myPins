@@ -83,7 +83,7 @@ public struct DevicePairing: Sendable {
         try privateKey.publicKey.rawRepresentation.write(to: directory.appendingPathComponent(request.id + ".request"), options: .atomic)
     }
 
-    public func approvedKey(mirror: URL? = nil) async throws -> String? {
+    public func approvedKey(mirror: URL? = nil, localOnly: Bool = false) async throws -> String? {
         guard request.active else { return nil }
         if let local = mirror?.appendingPathComponent(request.id + ".approval"),
            let data = try? Data(contentsOf: local), data.count == 80,
@@ -91,6 +91,7 @@ public struct DevicePairing: Sendable {
             try? FileManager.default.removeItem(at: local)
             return key
         }
+        guard !localOnly else { return nil }
         // Enumerating the granted directory refreshes file-provider placeholders.
         _ = try? DeviceRequest.files.files(in: request.reply.deletingLastPathComponent())
         guard FileManager.default.fileExists(atPath: request.reply.path) else {

@@ -3,6 +3,8 @@ import SwiftUI
 
 struct LibraryTools: View {
     @ObservedObject var store: ClipStore
+    @State private var finding = false
+    @State private var phrase = ""
     @State private var commands = false
     @State private var naming = false
     @State private var name = ""
@@ -18,6 +20,7 @@ struct LibraryTools: View {
     var body: some View {
         Menu {
             Button("Quick Actions", systemImage: "command") { commands = true }
+            Button("Search by Meaning", systemImage: "sparkle.magnifyingglass") { finding = true }
             Button("Select Pins", systemImage: "checkmark.circle") { store.selecting = true }
             Menu("Sort", systemImage: "arrow.up.arrow.down") {
                 ForEach(SortMode.browseModes) { mode in
@@ -93,6 +96,11 @@ struct LibraryTools: View {
                 .frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
         }
         .sheet(isPresented: $commands) { LibraryCommands(store: store) }
+        .alert("Search by Meaning", isPresented: $finding) {
+            TextField("Describe what you want to find", text: $phrase)
+            Button("Cancel", role: .cancel) {}
+            Button("Search") { search("similar:" + phrase) }.disabled(phrase.trimmingCharacters(in: .whitespaces).isEmpty)
+        } message: { Text("Ranks up to 50 pins using English text and image labels on this device. Uses exact text if the language model is unavailable.") }
         .alert("New Smart Collection", isPresented: $naming) {
             TextField("Name", text: $name)
             Button("Cancel", role: .cancel) {}

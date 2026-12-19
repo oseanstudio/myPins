@@ -292,12 +292,15 @@ public final class ClipStore: ObservableObject {
                 self.lastError = nil
                 await refreshBoard(vault, ids: allClips.map(\.id))
                 await refreshInk(vault)
+                if self.vault === vault { indexResidentImages(allClips, in: vault) }
             } catch {
                 if self.vault === vault, revision == vaultRevision { self.lastError = error.localizedDescription }
             }
         } else {
             thumbnailCache.removeAllObjects()
             self.isUnlocked = false
+            try? await searchIndex.replaceAll(with: [])
+            guard self.vault === vault, revision == vaultRevision, !self.isUnlocked else { return }
             self.selecting = false
             self.clips = []
             self.recentClips = []
@@ -307,6 +310,30 @@ public final class ClipStore: ObservableObject {
             let status = await vault.status(clipCount: 0, lastSyncedAt: nil)
             guard self.vault === vault else { return }
             self.vaultStatus = status
+        }
+    }
+
+    private var indexingImages = false
+    private var skippedImages = Set<String>()
+
+    private func indexResidentImages(_ pins: [Clip], in source: EncryptedVault) {
+        guard !indexingImages, useSecurityScopedVault || automaticallyRecoverLegacyKeys else { return }
+        let pending = pins.filter { $0.trashedAt == nil && $0.visual == nil && $0.media.contains(where: { $0.kind == .image }) }
+        guard !pending.isEmpty else { return }
+        indexingImages = true
+        Task(priority: .utility) {
+            defer { indexingImages = false }
+            for pin in pending {
+                guard self.vault === source, isUnlocked, !isBusy, !Task.isCancelled else { return }
+                guard let item = pin.media.first(where: { $0.kind == .image }),
+                      !skippedImages.contains(item.sha256), item.byteSize < 32_000_000,
+                      let data = try? await source.residentMedia(item) else { continue }
+                guard let info = try? await VisualInfo.analyze(data) else { skippedImages.insert(item.sha256); continue }
+                guard self.vault === source, isUnlocked, !isBusy, !Task.isCancelled else { return }
+                await editClip(id: pin.id) { latest in
+                    if latest.visual == nil, latest.media.contains(where: { $0.sha256 == item.sha256 }) { latest.visual = info }
+                }
+            }
         }
     }
 

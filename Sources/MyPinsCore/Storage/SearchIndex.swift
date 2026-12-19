@@ -2,6 +2,7 @@
 
 import Foundation
 import SQLite3
+import NaturalLanguage
 
 // MARK: - Sort Mode
 
@@ -267,11 +268,39 @@ public actor SearchIndex {
         }
     }
 
+    // Never persist Swift hash values. This cache is valid only for the
+    // current SQLite connection after its first complete vault scan.
+    private var indexed: [UUID: Clip]?
+    private lazy var embedding = NLEmbedding.sentenceEmbedding(for: .english)
+    private var vectors: [UUID: [Double]] = [:]
+
+    private func related(_ clips: [Clip], to phrase: String) -> [Clip] {
+        let fallback = clips.filter { $0.reference.localizedCaseInsensitiveContains(phrase) }
+        guard let embedding, let target = embedding.vector(for: phrase) else { return fallback }
+        var scored = [(Clip, Double)]()
+        for pin in clips {
+            let terms = [pin.displayTitle, pin.context ?? "", pin.tags.joined(separator: " "),
+                         (pin.visual?.labels ?? []).joined(separator: " "), pin.notes, pin.postText, pin.visual?.text ?? ""]
+            let text = String(terms.joined(separator: " ").prefix(768))
+            guard let vector = vectors[pin.id] ?? embedding.vector(for: text) else { continue }
+            vectors[pin.id] = vector
+            var dot = 0.0, left = 0.0, right = 0.0
+            for (a,b) in zip(target, vector) {
+                dot += a*b; left += a*a; right += b*b
+            }
+            let score = dot / max(sqrt(left*right), 0.000001)
+            scored.append((pin, text.localizedCaseInsensitiveContains(phrase) ? 2 : score))
+        }
+        return scored.sorted { $0.1 > $1.1 }.prefix(50).map(\.0)
+    }
+
     public func upsert(_ clip: Clip) throws {
         guard let db else { return }
         try Self.transaction(db: db) { db in
             try Self.writeClip(clip, db: db)
         }
+        vectors[clip.id] = nil
+        indexed?[clip.id] = clip
     }
 
     private static func writeClip(_ clip: Clip, db: OpaquePointer) throws {
@@ -371,6 +400,13 @@ public actor SearchIndex {
     public func delete(id: UUID) throws {
         guard let db else { return }
         try Self.transaction(db: db) { db in
+            try Self.remove(id, from: db)
+        }
+        vectors[id] = nil
+        indexed?[id] = nil
+    }
+
+    private static func remove(_ id: UUID, from db: OpaquePointer) throws {
             let idStr = id.uuidString
             try Self.deleteFTSRow(id: idStr, db: db)
             let stmt = try Self.prepare("DELETE FROM clips WHERE id = ?1;", db: db)
@@ -379,17 +415,25 @@ public actor SearchIndex {
             guard sqlite3_step(stmt) == SQLITE_DONE else {
                 throw SearchIndexError.stepFailed(String(cString: sqlite3_errmsg(db)))
             }
-        }
     }
 
     public func replaceAll(with clips: [Clip]) throws {
         guard let db else { return }
+        let next = Dictionary(clips.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
+        let previous = indexed
+        if let previous, previous == next { return }
         try Self.transaction(db: db) { db in
-            try Self.executeSQL("DELETE FROM clips; DELETE FROM clips_fts;", db: db)
-            for clip in clips {
+            if let previous {
+                for id in previous.keys where next[id] == nil { try Self.remove(id, from: db) }
+            } else {
+                try Self.executeSQL("DELETE FROM clips; DELETE FROM clips_fts;", db: db)
+            }
+            for clip in next.values where previous?[clip.id] != clip {
                 try Self.writeClip(clip, db: db)
             }
         }
+        vectors = vectors.filter { next[$0.key] != nil && previous?[$0.key] == next[$0.key] }
+        indexed = next
     }
 
     func clipCount() throws -> Int {
@@ -424,7 +468,8 @@ public actor SearchIndex {
         query: String, filter: ClipFilter = .all, limit: Int = 200, sort: SortMode = .smart, folder: String? = nil
     ) throws -> [Clip] {
         guard let db else { return [] }
-        let request = LibraryQuery(query)
+        let similar = query.lowercased().hasPrefix("similar:") ? String(query.dropFirst(8)).trimmingCharacters(in: .whitespaces) : ""
+        let request = LibraryQuery(similar.isEmpty ? query : "")
         let ftsQuery = Self.buildFTSQuery(from: request.text)
 
         var conditions: [String] = []
@@ -502,7 +547,7 @@ public actor SearchIndex {
         if let ftsQuery {
             Self.bindText(stmt, index: 1, value: ftsQuery)
         }
-        let fullScan = !request.terms.isEmpty || [.nameAscending, .nameDescending, .largest, .random].contains(sort)
+        let fullScan = !similar.isEmpty || !request.terms.isEmpty || [.nameAscending, .nameDescending, .largest, .random].contains(sort)
         sqlite3_bind_int64(stmt, 2, fullScan ? -1 : Int64(limit))
         if let folder { Self.bindText(stmt, index: 3, value: folder) }
 
@@ -518,6 +563,10 @@ public actor SearchIndex {
         }
         guard result == SQLITE_DONE else {
             throw SearchIndexError.stepFailed(String(cString: sqlite3_errmsg(db)))
+        }
+        if !similar.isEmpty {
+            let ranked = related(results, to: similar)
+            return limit < 0 ? ranked : Array(ranked.prefix(limit))
         }
         return request.apply(results, folder: folder, filter: filter, sort: ftsQuery == nil ? sort : .relevance, limit: limit)
     }

@@ -8,15 +8,38 @@ Use **New Collection** beside the folder strip. Right-click or long-press a coll
 
 Open **Connected Folders** from the Mac library toolbar or the iPhone filter menu. Select a folder or an Eagle library containing images and metadata.json. Browse the originals, preview them, or use **+** to save an encrypted copy. For Eagle, the selected myPins collection takes priority over the first Eagle folder. Source bookmarks are device-specific. Disconnecting leaves the originals alone.
 
+## Organizing a library
+
+Open **…** beside Collections and choose **Select Pins**. Select individual cards or all current results. The selection menu can move pins, add them to a second collection, favorite, archive, edit, share references, or move to Trash. **Edit Pins** numbers names in gallery order. Clearing a batch field leaves the original values intact. **Trash** keeps deleted pins until you explicitly delete them permanently. Select them there to restore them.
+
+On a Mac or hardware keyboard, **⌘K** opens Quick Actions in the library. Search for a collection, sorting option or action. In a pin's detail view, **Copy → Item Link** creates a link to the item in an unlocked library. These links carry only the item identifier. LiveContainer may not route a guest's URL scheme. **Copy → Reference for Agent** places readable metadata and notes on your clipboard.
+
+**Crop & Rotate** saves a new PNG and keeps the original image. The editor uses a still frame for animated images. Connected Markdown and text files have a pencil button. Saving there updates the original file. The editor checks for changes before writing.
+
+## Finding pins
+
+Use **… → Smart Collections → Save Current Search** to keep an encrypted query. Smart collections run across all active pins. Combine words and filters in the search field.
+
+| Query | Matches |
+| --- | --- |
+| `type:video is:favorite` | Favorite videos |
+| `author:maya site:example.org` | A creator on one site |
+| `tag:red%20car shape:landscape` | Wide images with a two-word tag |
+| `has:notes after:2026-01-01` | Annotated pins saved since that UTC date |
+| `color:#e08030` | Images with a similar palette color |
+| `is:duplicate` | Pins sharing an identical attachment in the current results |
+
+Image indexing uses Apple Vision locally. Automatic analysis skips cloud-only files and images of 32 MB or more. **Analyze** on a pin runs it manually. The resulting text, labels and colors are saved with the encrypted pin. **Search by Meaning** uses the English sentence model on the device to rank the text and labels. It falls back to a text match if the model is unavailable.
+
 ## Browser and assistants on Mac
 
-**Settings → Integrations → Show Browser Extension** reveals the Chrome extension folder. In Chrome's extensions manager, use **Load unpacked** in developer mode and select that folder. Right-click a link, image, video or page, or use the toolbar button. Choose a destination and confirm the URL in myPins. Sites with private or temporary video streams may only save a link. Safari uses the same extension source. Run **bash scripts/build-safari.sh** from a checkout with DEVELOPMENT_TEAM set to your Apple signing team. The unsigned build is for compilation checks only.
+**Settings → Integrations → Show Browser Extension** reveals the Chrome extension folder. In Chrome's extensions manager, use **Load unpacked** in developer mode and select that folder. Right-click a link, image, video or page, or use the toolbar button. Select up to 20 page images in the toolbar picker. Some sites prevent image previews. **Copy Screenshot** copies the visible tab to the clipboard for pasting into myPins. Choose a destination and confirm the save in myPins. Sites with private or temporary video streams may only save a link. Safari uses the same extension source. Run **bash scripts/build-safari.sh** from a checkout with DEVELOPMENT_TEAM set to your Apple signing team. The unsigned build is for compilation checks only.
 
 Use **Export Current Results for MCP** to save a plain JSON snapshot. Filter first. Only share this file with a trusted assistant. Configure a local stdio MCP server with the executable **/Applications/myPins.app/Contents/MacOS/myPins** and two arguments, **--mcp** and the absolute path to the exported JSON file. The read-only **search_pins** tool returns up to 50 matches. Export again to refresh it.
 
 ## Device trust
 
-Automatic approval on XOX requires the paired LiveContainer helper, the enrolled device digest in ~/.local/share/myPins/paired-device.sha256 and an unlocked myPins iCloud library. The Mac verifies the public request from the phone separately from iCloud. Remove the enrollment file to return to manual approval. The matching public key is temporary. Private pairing keys never leave the phone.
+Automatic approval on XOX requires the paired LiveContainer helper, the enrolled device digest in ~/.local/share/myPins/paired-device.sha256 and an unlocked myPins iCloud library. The Mac verifies the public request from the phone separately from iCloud. Remove the enrollment file to return to manual approval. The matching public key is temporary. Private pairing keys never leave the phone. XOX can return the encrypted approval through iCloud and directly through the paired helper. The phone checks its local reply independently while waiting for Files. Approval expires after 15 minutes and a new request is created automatically. The saved folder grant is reused on launch. A connection request or approval alone does not indicate a successful library import.
 
 
 Download the [universal macOS DMG](https://github.com/oseanstudio/myPins/releases/latest/download/myPins-macOS-Universal.dmg), open it, and drag myPins into Applications. Open myPins from Applications. It supports macOS 14 and later on Apple Silicon and Intel. The build is ad-hoc signed. macOS may ask you to approve the first launch in Privacy & Security. [Apple’s guide to opening downloaded apps](https://support.apple.com/en-us/102445)

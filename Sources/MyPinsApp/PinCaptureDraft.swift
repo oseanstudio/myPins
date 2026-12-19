@@ -10,8 +10,13 @@ enum PastedPinContent: Transferable {
     case text(String)
     case image(Data)
     case file(PinAttachment)
+    case folder(URL)
 
     static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(importedContentType: .folder, shouldAttemptToOpenInPlace: true) { file in
+            guard file.isOriginalFile else { throw CocoaError(.fileReadNoPermission) }
+            return Self.folder(file.file)
+        }
         FileRepresentation(importedContentType: .image) { file in
             try Self.loadFile(file.file)
         }
@@ -29,6 +34,7 @@ enum PastedPinContent: Transferable {
     }
 
     static func loadFile(_ url: URL) throws -> Self {
+        if try url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true { return .folder(url) }
         let attachment = try PinAttachment.load(from: url)
         if url.pathExtension.lowercased() == "webloc",
            let location = try? PropertyListSerialization.propertyList(from: attachment.data, options: [], format: nil),
@@ -128,6 +134,7 @@ final class PinCaptureDraft: ObservableObject {
         pasteFeedback = nil
         for item in items {
             switch item {
+            case .folder: continue
             case .text(let text):
                 let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !trimmed.isEmpty else { continue }
@@ -151,13 +158,58 @@ final class PinCaptureDraft: ObservableObject {
 
     func drop(_ items: [PastedPinContent]) -> Bool {
         guard canReceiveDrop() else { return false }
-        guard items.count == 1 else {
-            pasteFeedback = "Drop one link or file at a time."
-            return false
+        guard !items.isEmpty else { return false }
+        if items.count > 1 || items.contains(where: { if case .folder = $0 { return true }; return false }) {
+            importDrop(items)
+            return true
         }
         guard paste(items) else { return false }
         save()
         return true
+    }
+
+    private func importDrop(_ items: [PastedPinContent]) {
+        let target = destination
+        let root = store.vaultStatus?.vaultURL
+        isSaving = true
+        Task {
+            defer { isSaving = false }
+            var count = 0, failures = 0
+            for item in items {
+                guard store.isUnlocked, store.vaultStatus?.vaultURL == root else { break }
+                do {
+                    let saved: Clip?
+                    switch item {
+                    case .folder(let url):
+                        let scoped = url.startAccessingSecurityScopedResource()
+                        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                        pasteFeedback = "Reading folder…"
+                        let files = try await Task.detached { try ReferenceItem.scan(url) }.value
+                        for (i, file) in files.enumerated() {
+                            pasteFeedback = "Saving \(i + 1) of \(files.count)"
+                            do {
+                                let data = try await Task.detached { try PinAttachment.load(from: file.id) }.value
+                                guard store.isUnlocked, store.vaultStatus?.vaultURL == root else { return }
+                                let path = [target, url.lastPathComponent, file.folders.first].compactMap { $0 }.joined(separator: "/")
+                                if await store.savePost(rawURL: Clip.clipboardFileURL, tags: file.tags, folder: path, attachedFile: data) != nil {
+                                    count += 1
+                                } else { failures += 1 }
+                            } catch { failures += 1 }
+                        }
+                        continue
+                    case .text(let text):
+                        saved = await store.savePost(rawURL: text, folder: target)
+                    case .file(let file):
+                        saved = await store.savePost(rawURL: Clip.clipboardFileURL, folder: target, attachedFile: file)
+                    case .image(let data):
+                        saved = await store.savePost(rawURL: Clip.clipboardFileURL, folder: target, attachedImageData: data)
+                    }
+                    if saved != nil { count += 1 } else { failures += 1 }
+                } catch { failures += 1 }
+            }
+            pasteFeedback = failures > 0 ? "\(count) saved · \(failures) failed" : "\(count) pins saved"
+            if count > 0 { basicClips.requestSync(using: store) }
+        }
     }
 
     func drop(file: URL) -> Bool {

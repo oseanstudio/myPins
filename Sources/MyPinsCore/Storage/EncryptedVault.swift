@@ -328,6 +328,9 @@ public actor EncryptedVault {
         if !(try collectionOrder()).isEmpty {
             try files.data(at: collectionURL).write(to: stage.appendingPathComponent("collections.enc"), options: .atomic)
         }
+        if !(try savedSearches()).isEmpty {
+            try files.data(at: searchesURL).write(to: stage.appendingPathComponent("searches.enc"), options: .atomic)
+        }
         if try loadBoard() != nil {
             try files.data(at: boardURL).write(to: stage.appendingPathComponent("canvas.enc"), options: .atomic)
         }

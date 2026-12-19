@@ -42,7 +42,7 @@ final class DevicePairingTests: XCTestCase, @unchecked Sendable {
         try await request.approve(key)
         let cloud = try await session.approvedKey()
         XCTAssertNil(cloud)
-        let result = try await session.approvedKey(mirror: mirror)
+        let result = try await session.approvedKey(mirror: mirror, localOnly: true)
         XCTAssertEqual(result, key)
         let consumed = try await session.approvedKey(mirror: mirror)
         XCTAssertNil(consumed)

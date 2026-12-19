@@ -4,11 +4,11 @@ import QuickLook
 import QuickLookThumbnailing
 import UniformTypeIdentifiers
 
-struct ReferenceItem: Identifiable, Sendable {
-    let id: URL
-    let title: String
-    let folders: [String]
-    let tags: [String]
+public struct ReferenceItem: Identifiable, Sendable {
+    public let id: URL
+    public let title: String
+    public let folders: [String]
+    public let tags: [String]
 
     private struct EagleFolder: Decodable {
         let id, name: String
@@ -20,7 +20,7 @@ struct ReferenceItem: Identifiable, Sendable {
         let folders, tags: [String]?
         let isDeleted: Bool?
     }
-    static func scan(_ root: URL) throws -> [Self] {
+    public static func scan(_ root: URL) throws -> [Self] {
         let fm = FileManager.default
         func metadata<T: Decodable>(_ type: T.Type, at url: URL) -> T? {
             guard let info = try? url.resourceValues(forKeys: [.isSymbolicLinkKey, .isRegularFileKey, .fileSizeKey]),
@@ -55,7 +55,7 @@ struct ReferenceItem: Identifiable, Sendable {
             }
             guard attrs.isRegularFile == true, let type = UTType(filenameExtension: url.pathExtension),
                   type.conforms(to: .image) || type.conforms(to: .movie) || type.conforms(to: .pdf)
-                    || type.conforms(to: .audio) else { continue }
+                    || type.conforms(to: .audio) || ["md", "txt", "markdown"].contains(url.pathExtension.lowercased()) else { continue }
             let dir = url.deletingLastPathComponent()
             if eagle {
                 guard dir.pathExtension == "info", !url.deletingPathExtension().lastPathComponent.hasSuffix("_thumbnail"),
@@ -104,6 +104,7 @@ public struct ReferenceBrowser<PickerView: View>: View {
     @State private var search = ""
     @State private var collection: String?
     @State private var preview: URL?
+    @State private var editingNote: ReferenceItem?
     @State private var status = ""
     @State private var importing: Task<Void, Never>?
     @State private var confirming = false
@@ -240,6 +241,11 @@ public struct ReferenceBrowser<PickerView: View>: View {
                                     HStack {
                                         Text(item.title).lineLimit(1).font(.caption)
                                         Spacer()
+                                        if ["md", "markdown", "txt"].contains(item.id.pathExtension.lowercased()),
+                                           item.id.deletingLastPathComponent().pathExtension != "info" {
+                                            Button("Edit Note", systemImage: "pencil") { editingNote = item }
+                                                .labelStyle(.iconOnly).disabled(importing != nil)
+                                        }
                                         Button("Save Pin", systemImage: "plus.circle") { Task { await save(item) } }
                                             .labelStyle(.iconOnly).disabled(store.isBusy || importing != nil)
                                     }
@@ -252,6 +258,7 @@ public struct ReferenceBrowser<PickerView: View>: View {
             .navigationTitle("References")
             .searchable(text: $search)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .sheet(item: $editingNote) { item in ConnectedNoteEditor(file: item.id) }
             .quickLookPreview($preview)
             .background { picker($choosing, open).frame(width: 0, height: 0) }
             .onAppear {

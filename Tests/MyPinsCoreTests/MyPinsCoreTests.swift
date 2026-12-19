@@ -708,6 +708,44 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(Set(store.clips.map(\.id)), [pin.id, other.id])
     }
 
+    func testConnectedNoteRefusesConcurrentChanges() throws {
+        let dir = try makeTempDir()
+        let url = dir.appendingPathComponent("Note.md")
+        try Data("original".utf8).write(to: url)
+        var note = try ConnectedNote(url)
+        note.text = "edit"
+        try note.save()
+        XCTAssertEqual(try ConnectedNote(url).text, "edit")
+        try Data("external change".utf8).write(to: url)
+        XCTAssertThrowsError(try note.save())
+        XCTAssertEqual(try ConnectedNote(url).text, "external change")
+    }
+
+    func testIncrementalIndexMatchesFreshScan() async throws {
+        let directory = try makeTempDir()
+        let current = try SearchIndex(databaseURL: directory.appendingPathComponent("current.sqlite"))
+        let fresh = try SearchIndex(databaseURL: directory.appendingPathComponent("fresh.sqlite"))
+        var items = (0..<250).map { Clip(url: "https://example.org/\($0)", title: "Example \($0)") }
+        try await current.replaceAll(with: items)
+        try await current.replaceAll(with: items.reversed())
+        items.removeFirst(80)
+        items[0].title = "Revised"
+        items[1].folder = "Other"
+        items.append(Clip(url: "https://example.org/red", title: "Red Car"))
+        try await current.replaceAll(with: items)
+        try await fresh.replaceAll(with: items)
+        for query in ["", "Example", "Revised", "Car"] {
+            let a = try await current.search(query: query, limit: -1, sort: .nameAscending)
+            let b = try await fresh.search(query: query, limit: -1, sort: .nameAscending)
+            XCTAssertEqual(a.map(\.id), b.map(\.id))
+        }
+        let results = try await current.search(query: "similar:Red Car")
+        XCTAssertEqual(results.first?.id, items.last?.id)
+        try await current.replaceAll(with: [])
+        let gone = try await current.search(query: "similar:Red Car")
+        XCTAssertTrue(gone.isEmpty)
+    }
+
     func testRotateAndCropCreateIndependentCopy() async throws {
         let input = CIImage(color: .red).cropped(to: CGRect(x: 0, y: 0, width: 80, height: 40))
         let data = try XCTUnwrap(CIContext().pngRepresentation(of: input, format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB()))

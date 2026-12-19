@@ -20,6 +20,8 @@ final class MobileLibrary: ObservableObject {
     @Published private(set) var pairingStatus: String?
     private var cloudSession: DevicePairing?
     private var checkingCloud = false
+    private var acceptingReply = false
+    private var replyMonitor: Task<Void, Never>?
     private var pairing: DevicePairing?
     private var maintaining = false
     private var restoring = false
@@ -171,11 +173,50 @@ final class MobileLibrary: ObservableObject {
     }
 
     private func endPairing() async {
+        replyMonitor?.cancel()
+        replyMonitor = nil
         let session = cloudSession
         cloudSession = nil
         cloudIdentifier = nil
         pairingStatus = nil
         await session?.request.finish()
+    }
+
+    // File providers can stall a coordinated directory read. The paired
+    // device channel should remain usable while that operation is pending.
+    private func watchReply(_ session: DevicePairing, mirror: URL, current: ClipStore) {
+        guard replyMonitor == nil else { return }
+        replyMonitor = Task { [weak self, weak current] in
+            while session.request.active && !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                guard let self, let current, self.store === current,
+                      self.cloudSession?.request.id == session.request.id, !current.isUnlocked else { return }
+                if let reply = try? await session.approvedKey(mirror: mirror, localOnly: true) {
+                    await self.accept(reply, session: session, current: current)
+                    if current.isUnlocked { await self.refresh() }
+                    return
+                }
+            }
+        }
+    }
+
+    private func accept(_ reply: String, session: DevicePairing, current: ClipStore) async {
+        guard !acceptingReply, store === current, !current.isUnlocked,
+              cloudSession?.request.id == session.request.id, session.request.active else { return }
+        acceptingReply = true
+        defer { acceptingReply = false }
+        stage("checking-approval")
+        pairingStatus = "Mac connected. Opening your pins…"
+        let accepted = await current.unlockWithRecoveryKey(reply)
+        guard store === current, cloudSession?.request.id == session.request.id else { return }
+        await endPairing()
+        if !accepted {
+            stage("unlock-failed")
+            pairingStatus = current.lastError ?? "Could not open the library. Retrying."
+        } else {
+            error = nil
+            stage("unlocked")
+        }
     }
 
     // Keep the private key alive even if SwiftUI recycles a Form section,
@@ -210,21 +251,12 @@ final class MobileLibrary: ObservableObject {
                     pairingStatus = "Automatic approval is unavailable. Use the matching device option below."
                 }
             }
+            watchReply(session, mirror: proof, current: current)
             #endif
             if pairingStatus == nil { stage("waiting-for-approval") }
             guard let reply = try await session.approvedKey(mirror: mirror), store === current,
                   cloudSession?.request.id == session.request.id else { return }
-            stage("checking-approval")
-            let accepted = await current.unlockWithRecoveryKey(reply)
-            guard store === current else { return }
-            await endPairing()
-            if !accepted {
-                stage("unlock-failed")
-                pairingStatus = current.lastError ?? "Could not open the library. Retrying."
-            } else {
-                error = nil
-                stage("unlocked")
-            }
+            await accept(reply, session: session, current: current)
         } catch {
             stage("pairing-error")
             pairingStatus = error.localizedDescription
@@ -247,7 +279,12 @@ final class MobileLibrary: ObservableObject {
                 self.error = error.localizedDescription
             }
         }
-        await store?.refreshStateFromVault()
+        if !isLocal, let store, !store.isUnlocked, cloudSession != nil {
+            await checkCloud(store)
+            guard self.store === store, store.isUnlocked else { return }
+        } else {
+            await store?.refreshStateFromVault()
+        }
         if !isLocal, let store, !store.isUnlocked {
             await checkCloud(store)
             guard self.store === store, store.isUnlocked else { return }
