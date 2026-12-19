@@ -530,6 +530,14 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(replaced.map(\.id), [other.request.id])
     }
 
+    func testInfinityFallsBackForSingleResultsAndAlternatesTwoPins() {
+        let preferred = GalleryViewMode.infinity
+        XCTAssertEqual([0, 1, 2, 1, 7].map { preferred.available(for: $0) }, [.grid, .grid, .infinity, .grid, .infinity])
+        XCTAssertEqual(GalleryViewMode.list.available(for: 1), .list)
+        let tiles = EndlessTile.visible(in: CGSize(width: 241, height: 241), offset: .zero, pitch: 120, count: 2)
+        XCTAssertEqual(tiles.map(\.index), [0,1,0, 1,0,1, 0,1,0])
+    }
+
     func testInfinityBoundsAndWrap() {
         let viewport = CGSize(width: 390, height: 820)
         for count in [0, 1, 2, 17, 100000] {

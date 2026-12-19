@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import SwiftUI
 
+extension GalleryViewMode {
+    func available(for count: Int) -> GalleryViewMode {
+        self == .infinity && count < 2 ? .grid : self
+    }
+}
+
 struct EndlessTile: Identifiable {
     struct Position: Hashable { let x, y: Int }
     let id: Position
@@ -9,7 +15,7 @@ struct EndlessTile: Identifiable {
 
     static func visible(in viewport: CGSize, offset: CGSize, pitch: CGFloat, count: Int) -> [Self] {
         guard count > 0, pitch >= 40, viewport.width.isFinite, viewport.height.isFinite else { return [] }
-        let stride = max(1, Int(ceil(sqrt(Double(count)))))
+        let stride = count == 2 ? 1 : max(1, Int(ceil(sqrt(Double(count)))))
         let x0 = Int(floor(-offset.width / pitch)), y0 = Int(floor(-offset.height / pitch))
         var result: [Self] = []
         for y in y0...y0 + Int(ceil(viewport.height / pitch)) {

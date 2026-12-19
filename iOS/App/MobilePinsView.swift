@@ -43,7 +43,7 @@ struct MobilePinsView: View {
                         Divider()
                     }
                     VStack(spacing: 0) {
-                        GalleryControls(mode: $mode, size: $thumbnailSize)
+                        GalleryControls(mode: $mode, size: $thumbnailSize, count: store.clips.count)
                         if mode == .list && !store.selecting {
                             list
                         } else {

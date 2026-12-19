@@ -207,7 +207,7 @@ public struct PinGallery<Card: View>: View {
 
     public var body: some View {
         Group {
-            if mode == .infinity && !store.selecting {
+            if mode.available(for: store.clips.count) == .infinity && !store.selecting {
                 EndlessGallery(store: store, size: size, gap: gap, card: card, hovered: $hovered)
             } else { standard }
         }
@@ -559,7 +559,11 @@ public struct GalleryControls: View {
     @AppStorage("gallerySurface") private var surface = 0
     @Binding var mode: GalleryViewMode
     @Binding var size: Double
-    public init(mode: Binding<GalleryViewMode>, size: Binding<Double>) {
+    let count: Int
+    private var displayed: GalleryViewMode { mode.available(for: count) }
+
+    public init(mode: Binding<GalleryViewMode>, size: Binding<Double>, count: Int) {
+        self.count = count
         _mode = mode
         _size = size
     }
@@ -567,8 +571,8 @@ public struct GalleryControls: View {
     public var body: some View {
         HStack(spacing: 12) {
             Menu {
-                Picker("Layout", selection: $mode) {
-                    ForEach(GalleryViewMode.allCases, id: \.self) { item in
+                Picker("Layout", selection: Binding(get: { displayed }, set: { mode = $0 })) {
+                    ForEach(GalleryViewMode.allCases.filter { $0.available(for: count) == $0 }, id: \.self) { item in
                         Label(LocalizedStringKey(item.localizedName), systemImage: item.systemImage).tag(item)
                     }
                 }
@@ -595,7 +599,7 @@ public struct GalleryControls: View {
                     Text("Dark").tag(2)
                 }.pickerStyle(.menu)
             } label: {
-                Label(LocalizedStringKey(mode.localizedName), systemImage: mode.systemImage).fixedSize()
+                Label(LocalizedStringKey(displayed.localizedName), systemImage: displayed.systemImage).fixedSize()
             }
             .fixedSize()
             Spacer()
