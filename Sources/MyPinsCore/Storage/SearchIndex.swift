@@ -453,6 +453,10 @@ public actor SearchIndex {
         return counts
     }
 
+    func activePins(_ ids: [UUID]) -> [Clip] {
+        ids.compactMap { indexed?[$0] }.filter { !$0.isArchived && $0.trashedAt == nil }
+    }
+
     func matchingFile(_ hash: String) -> UUID? {
         indexed?.values.filter { !$0.isArchived && LibraryInventory.identity($0) == "file:" + hash }
             .min { $0.savedAt < $1.savedAt }?.id

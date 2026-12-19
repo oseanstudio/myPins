@@ -65,6 +65,9 @@ public final class ClipStore: ObservableObject {
         } catch { lastError = error.localizedDescription }
     }
 
+    #if os(macOS)
+    public let assistant = LiveAssistant()
+    #endif
     @Published private(set) var history = LibraryHistory()
     private var editingBatch = false
 
@@ -289,6 +292,9 @@ public final class ClipStore: ObservableObject {
         boardError = nil
         boardRevision += 1
         searchRevision += 1
+        #if os(macOS)
+        assistant.stop()
+        #endif
         isUnlocked = false
         selecting = false
         clips = []
@@ -363,6 +369,9 @@ public final class ClipStore: ObservableObject {
             }
         } else {
             thumbnailCache.removeAllObjects()
+            #if os(macOS)
+            assistant.stop()
+            #endif
             self.isUnlocked = false
             try? await searchIndex.replaceAll(with: [])
             guard self.vault === vault, revision == vaultRevision, !self.isUnlocked else { return }
@@ -1377,3 +1386,126 @@ public final class ClipStore: ObservableObject {
         return prefs
     }
 }
+
+#if os(macOS)
+extension ClipStore {
+    func assistantCall(_ tool: String, arguments: Data, token: UUID) async throws -> Data {
+        let invalid = LiveIssue.message("Check the tool arguments and active pin IDs.")
+        let conflict = LiveIssue.message("The library changed. Read the item again.")
+        guard let vault, assistant.authorized(token), !isBusy, !editingBatch else { throw NoteIssue.unavailable }
+        let input = try JSONDecoder().decode(LiveArguments.self, from: arguments)
+        try input.validate()
+        func json(_ value: Any) throws -> Data { try JSONSerialization.data(withJSONObject: value) }
+        func check() throws {
+            guard self.vault === vault, assistant.authorized(token), !Task.isCancelled else { throw NoteIssue.unavailable }
+        }
+        switch tool {
+        case "search_pins":
+            let offset = input.offset ?? 0
+            guard (0...100_000).contains(offset) else { throw invalid }
+            let pins = try await searchIndex.search(query: input.query ?? "", limit: offset + 50, sort: .newest,
+                                                    folder: input.folder, tagGroups: tagFolders.groups)
+            try check()
+            return try json(pins.dropFirst(offset).map { LiveArguments.fields($0, full: false) })
+        case "list_collections": return try json(folders)
+        case "list_tags":
+            let pins = try await searchIndex.search(query: "", limit: -1)
+            try check()
+            return try json(Set(pins.flatMap(\.tags)).sorted())
+        case "list_tag_folders": return try JSONEncoder().encode(tagFolders.groups)
+        case "create_note":
+            guard let body = input.body else { throw invalid }
+            var note = LibraryNote()
+            note.title = input.title ?? ""
+            note.body = body
+            let id = UUID()
+            try await saveNote(note, newID: id)
+            try check()
+            return try json(["id":id.uuidString])
+        case "create_collection":
+            guard let name = input.folder, !folders.contains(name) else { throw invalid }
+            lastError = nil
+            await saveCollections(folders + [name])
+            try check()
+            guard lastError == nil, folders.contains(name) else { throw conflict }
+            return try json(["created":name])
+        case "move_collection", "rename_collection", "duplicate_collection":
+            guard let folder = input.folder, folders.contains(folder) else { throw invalid }
+            let action: CollectionChange
+            if tool == "move_collection" {
+                guard let parent = input.parent, parent.isEmpty || folders.contains(parent) else { throw invalid }
+                action = .move(parent)
+            } else if tool == "rename_collection" {
+                guard let name = input.name, !name.contains("/") else { throw invalid }
+                action = .rename(name)
+            } else { action = .duplicate }
+            let plan = try action.plan([folder], paths: folders)
+            lastError = nil
+            await changeCollections(action, selected: [folder])
+            try check()
+            guard lastError == nil else { throw conflict }
+            return try json(plan.changed)
+        case "create_tag_folder", "rename_tag_folder", "move_tag", "dissolve_tag_folder":
+            let action: TagFolders.Change
+            if tool == "move_tag" {
+                guard let tag = input.tag, let parent = input.parent else { throw invalid }
+                action = .move(tag, parent.isEmpty ? nil : parent)
+            } else {
+                guard let folder = input.folder else { throw invalid }
+                if tool == "create_tag_folder" { action = .create(folder) }
+                else if tool == "rename_tag_folder", let name = input.name { action = .rename(folder,name) }
+                else if tool == "dissolve_tag_folder", tagFolders.groups[folder] != nil { action = .dissolve(folder) }
+                else { throw invalid }
+            }
+            try await editTagFolders(action)
+            try check()
+            return try JSONEncoder().encode(tagFolders.groups)
+        case "undo_edit", "redo_edit":
+            let redo = tool == "redo_edit"
+            guard let change = redo ? history.redo.last : history.undo.last,
+                  assistant.edits.contains(change.id), input.id == change.id else { throw conflict }
+            await replayHistory(redo: redo)
+            try check()
+            guard (redo ? history.undo.last : history.redo.last)?.id == change.id else { throw conflict }
+            return try json(["edit":change.id.uuidString])
+        default: break
+        }
+        let ids = input.ids ?? input.id.map { [$0] } ?? []
+        guard !ids.isEmpty, ids.count <= 100, Set(ids).count == ids.count,
+              tool == "update_pins" || ids.count == 1 else { throw invalid }
+        let pins = await searchIndex.activePins(ids)
+        try check()
+        guard pins.count == ids.count, let first = pins.first else { throw invalid }
+        if tool == "read_pin" || tool == "read_note" {
+            guard tool != "read_note" || first.url == Clip.clipboardTextURL else { throw invalid }
+            return try json(LiveArguments.fields(first, full: true))
+        }
+        if tool == "refresh_thumbnail" {
+            for media in first.media { thumbnailCache.removeObject(forKey: media.thumbnailID as NSString) }
+            return try json(["invalidated": first.media.count])
+        }
+        guard !editingBatch, !isBusy else { throw NoteIssue.unavailable }
+        let changes = try pins.compactMap { pin -> PinEdit? in
+            var copy = pin
+            try input.apply(tool, to: &copy)
+            return pin == copy ? nil : PinEdit(before: pin, after: copy)
+        }
+        guard !changes.isEmpty else { return try json(["changed":0]) }
+        editingBatch = true
+        defer { editingBatch = false }
+        vaultRevision += 1
+        let edit = LibraryEdit(title: "Assistant Edit", pins: changes)
+        let saved = try await vault.replay(edit, redo: true, requireActive: true)
+        guard self.vault === vault, isUnlocked else { throw NoteIssue.unavailable }
+        history.record(edit)
+        if assistant.authorized(token) { assistant.edits.insert(edit.id) }
+        for pin in saved {
+            guard self.vault === vault, isUnlocked else { throw NoteIssue.unavailable }
+            try await searchIndex.upsert(pin)
+        }
+        try await reloadLibrary(for: vault)
+        try check()
+        return try json(["changed": saved.count, "ids": saved.map { $0.id.uuidString }, "edit": edit.id.uuidString] as [String:Any])
+    }
+}
+#endif

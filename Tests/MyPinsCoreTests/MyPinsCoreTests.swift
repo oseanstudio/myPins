@@ -860,6 +860,53 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(restored, board)
     }
 
+    #if os(macOS)
+    @MainActor
+    func testLiveSessionEditsAndRevocation() async throws {
+        let store = try ClipStore(appSupportDirectory: makeTempDir(), keyStore: MemoryKeyStore())
+        await store.refreshStateFromVault()
+        try store.assistant.start(store)
+        defer { store.assistant.stop() }
+        let key = try XCTUnwrap(store.assistant.credential)
+        func call(_ name: String, _ args: [String:Any], credential: String? = nil) async throws -> [String:Any] {
+            let data = try JSONSerialization.data(withJSONObject: args)
+            let token = credential ?? key
+            let response = try await Task.detached {
+                try LiveAssistant.call(credential: token, tool: name, arguments: data)
+            }.value
+            return try XCTUnwrap(JSONSerialization.jsonObject(with: response) as? [String:Any])
+        }
+
+        let bad = String(key.prefix(37)) + UUID().uuidString
+        do { _ = try await call("create_note", ["body":"blocked"], credential: bad); XCTFail() } catch {}
+        XCTAssertTrue(store.clips.isEmpty)
+        let result = try await call("create_note", ["title":"Sample","body":"Initial body"])
+        let id = try XCTUnwrap(result["id"] as? String)
+        let edited = try await call("replace_note_text", ["id":id,"find":"Initial","replacement":"Updated"])
+        let change = try XCTUnwrap(edited["edit"] as? String)
+        XCTAssertEqual(store.clips.first?.postText, "Updated body")
+        _ = try await call("undo_edit", ["id":change])
+        XCTAssertEqual(store.clips.first?.postText, "Initial body")
+        _ = try await call("redo_edit", ["id":change])
+        do {
+            _ = try await call("update_pins", ["ids":[id,UUID().uuidString],"title":"Partial"])
+            XCTFail()
+        } catch {}
+        XCTAssertEqual(store.clips.first?.title, "Sample")
+        _ = try await call("update_pins", ["ids":[id],"tags":["Art","Art"],"collections":["Test/Sub"],"context":"Mood"])
+        let read = try await call("read_note", ["id":id])
+        XCTAssertEqual(read["body"] as? String, "Updated body")
+        XCTAssertEqual(read["tags"] as? [String], ["Art"])
+        XCTAssertEqual(read["context"] as? String, "Mood")
+        XCTAssertEqual(read["collections"] as? [String], ["Test/Sub"])
+        _ = try await call("create_tag_folder", ["folder":"Work"])
+        _ = try await call("move_tag", ["tag":"Art","parent":"Work"])
+        XCTAssertEqual(store.tagFolders.groups["Work"], ["art"])
+        store.assistant.stop()
+        do { _ = try await call("read_note", ["id":id]); XCTFail() } catch {}
+    }
+    #endif
+
     @MainActor
     func testCaptureIntoFolder() async throws {
         let directory = try makeTempDir()

@@ -745,7 +745,7 @@ public actor EncryptedVault {
         return PinEdit(before: before, after: normalized)
     }
 
-    func replay(_ edit: LibraryEdit, redo: Bool) throws -> [Clip] {
+    func replay(_ edit: LibraryEdit, redo: Bool, requireActive: Bool = false) throws -> [Clip] {
         guard let masterKey else { throw EncryptedVaultError.vaultLocked }
         if let folders = edit.folders, try collectionOrder() != (redo ? folders.before : folders.after) {
             throw PinEdit.Conflict.changed
@@ -757,6 +757,7 @@ public actor EncryptedVault {
         for change in edit.pins {
             let file = clipsDirectory.appendingPathComponent("\(change.before.id.uuidString).clip.enc")
             let current = try decoder.decode(Clip.self, from: VaultCrypto.open(files.data(at: file), using: masterKey))
+            if requireActive && (current.trashedAt != nil || current.isArchived) { throw PinEdit.Conflict.changed }
             var pin = try change.applying(to: current, redo: redo)
             pin.updatedAt = Date()
             originals.append(current)
