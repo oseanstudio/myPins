@@ -47,6 +47,7 @@ enum CollectionTree {
 
 public struct CollectionBar: View {
     @ObservedObject var store: ClipStore
+    @State private var inspecting = false
     @State private var creating = false
     @State private var name = ""
     @State private var parent: String?
@@ -122,7 +123,10 @@ public struct CollectionBar: View {
             }
             LibraryTools(store: store)
             }
+            Button("Info", systemImage: "info.circle") { inspecting = true }
+                .labelStyle(.iconOnly).buttonStyle(.borderless).help("Info")
         }
+        .sheet(isPresented: $inspecting) { SelectionInfo(store: store) }
         .padding(.horizontal, 14).padding(.vertical, 4)
         .alert(parent.map { "New collection in " + $0 } ?? "New Collection", isPresented: $creating) {
             TextField("Name", text: $name)

@@ -792,6 +792,23 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(ShareOriginals.originals([trashed, pin, pin]), [media])
     }
 
+    func testSelectionInfoAndKeyboardGeometry() {
+        let a = Clip(url: "a", tags: ["red", "blue"], folder: "One")
+        var b = Clip(url: "b", tags: ["red"], folder: "Two")
+        b.additionalFolders = ["One"]
+        b.visual = VisualInfo(text: "", labels: ["red", "sky"], colors: [], width: 2, height: 2)
+        let summary = SelectionSummary([a,b])
+        XCTAssertEqual(summary.tags, ["red"])
+        XCTAssertEqual(summary.collections, ["One"])
+        XCTAssertEqual(summary.suggestions, ["sky"])
+        let frames = [CGRect(x: 0, y: 0, width: 100, height: 120), CGRect(x: 110, y: 0, width: 100, height: 80),
+                      CGRect(x: 0, y: 130, width: 100, height: 120), CGRect(x: 110, y: 90, width: 100, height: 90)]
+        XCTAssertEqual(GalleryNavigation.next(from: 0, frames: frames, horizontal: true, forward: true), 1)
+        XCTAssertEqual(GalleryNavigation.next(from: 0, frames: frames, horizontal: false, forward: true), 2)
+        XCTAssertEqual(GalleryNavigation.next(from: 3, frames: frames, horizontal: false, forward: false), 1)
+        XCTAssertEqual(GalleryNavigation.next(from: 0, frames: frames, horizontal: true, forward: false), 0)
+    }
+
     func testSmartRulesAndMetadataSort() throws {
         var media = ArchivedMedia(originalURL: "https://example.com/v", encryptedFilename: "x", mimeType: "video/mp4",
                                   kind: .video, byteSize: 2_000_000, sha256: "v")

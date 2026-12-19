@@ -96,6 +96,25 @@ public struct PinThumbnail: View {
     }
 }
 
+enum GalleryNavigation {
+    static func next(from index: Int?, frames: [CGRect], horizontal: Bool, forward: Bool) -> Int {
+        guard let index, frames.indices.contains(index) else { return forward ? 0 : frames.count - 1 }
+        let current = frames[index]
+        var best = index
+        var distance = CGFloat.infinity
+        for i in frames.indices where i != index {
+            let dx = frames[i].midX - current.midX
+            let dy = frames[i].midY - current.midY
+            let primary = (horizontal ? dx : dy) * (forward ? 1 : -1)
+            guard primary > 0 else { continue }
+            let cross = abs(horizontal ? dy : dx)
+            let score = primary + cross * 3
+            if score < distance { distance = score; best = i }
+        }
+        return best
+    }
+}
+
 public struct PinGallery<Card: View>: View {
     @ObservedObject var store: ClipStore
     let mode: GalleryViewMode
@@ -104,6 +123,9 @@ public struct PinGallery<Card: View>: View {
     @AppStorage("galleryGap") private var gap = 10.0
     @AppStorage("gallerySurface") private var surface = 0
     @AppStorage("galleryCaptions") private var captions = true
+    @FocusState private var galleryFocused: Bool
+    @State private var inspector = false
+    @State private var cursor: UUID?
     @State private var anchor: UUID?
     @State private var ratios: [UUID: CGFloat] = [:]
 
@@ -121,7 +143,11 @@ public struct PinGallery<Card: View>: View {
                 EndlessGallery(store: store, size: size, gap: gap, card: card)
             } else { standard }
         }
-        .onChange(of: store.selecting) { _, _ in anchor = nil }
+        .onChange(of: store.selecting) { _, selecting in
+            if selecting { galleryFocused = true }
+            else { anchor = nil; cursor = nil }
+        }
+        .sheet(isPresented: $inspector) { SelectionInfo(store: store) }
         .background(surface == 1 ? Color.white : surface == 2 ? Color(white: 0.09) : Color.clear)
         .transformEnvironment(\.colorScheme) { scheme in
             if surface != 0 { scheme = surface == 1 ? .light : .dark }
@@ -137,6 +163,7 @@ public struct PinGallery<Card: View>: View {
             let columns = mode == .masonry
             let groups = Dictionary(grouping: frames.indices) { columns ? frames[$0].minX : frames[$0].minY }
             let keys = groups.keys.sorted()
+            ScrollViewReader { proxy in
             ScrollView {
                 if columns {
                     HStack(alignment: .top, spacing: gap) {
@@ -159,6 +186,31 @@ public struct PinGallery<Card: View>: View {
                     .padding(10)
                 }
             }
+            .focusable()
+            .focused($galleryFocused)
+            .onKeyPress("i") { inspector = true; return .handled }
+            .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow]) { press in
+                guard !clips.isEmpty, press.modifiers.intersection([.command, .option, .control]).isEmpty else {
+                    return .ignored
+                }
+                let from = cursor.flatMap { id in clips.firstIndex(where: { $0.id == id }) }
+                let horizontal = press.key == .leftArrow || press.key == .rightArrow
+                let forward = press.key == .downArrow || press.key == .rightArrow
+                let next = GalleryNavigation.next(from: from, frames: frames, horizontal: horizontal, forward: forward)
+                guard clips.indices.contains(next) else { return .ignored }
+                if !store.selecting { store.selecting = true }
+                let target = clips[next].id
+                if press.modifiers.contains(.shift), let anchor, let start = clips.firstIndex(where: { $0.id == anchor }) {
+                    store.selection = Set(clips[min(start, next)...max(start, next)].map(\.id))
+                } else {
+                    anchor = target
+                    store.selection = [target]
+                }
+                cursor = target
+                proxy.scrollTo(target)
+                return .handled
+            }
+            }
         }
     }
 
@@ -176,6 +228,8 @@ public struct PinGallery<Card: View>: View {
                 if store.selecting {
                     let selected = store.selection.contains(clip.id)
                     Button {
+                        cursor = clip.id
+                        galleryFocused = true
                         #if os(macOS)
                         if NSEvent.modifierFlags.contains(.shift), let anchor, store.selection.contains(anchor),
                            let start = clips.firstIndex(where: { $0.id == anchor }) {
