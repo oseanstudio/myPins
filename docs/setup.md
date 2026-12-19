@@ -28,6 +28,12 @@ Choose **Caption Detail** in the gallery layout menu to display dimensions, file
 
 The gallery remembers the last visible pin for each search, stack and collection during the session. Drag selected pins to a sidebar collection together, or use **Remove from Current Collections** to keep other memberships. Drag a selection box near the top or bottom of the Mac gallery to scroll.
 
+## Video controls
+
+Hover over a video thumbnail on Mac or tap its play button on iPhone or iPad. Drag the slim timeline under a preview or an open video. Hold Shift on Mac, or slide up while dragging on a touchscreen, to step frame by frame. Release to resume at the previous speed. A paused clip stays paused.
+
+On Mac, the layout menu offers **Always Play Videos and GIFs** and **Sound on Hover**. Both start off. Reduce Motion disables animated Mac previews. In an open video, use the speaker button or press M on Mac. Choose **Cover → Save Frame to Inbox** to capture a PNG without changing the cover or pausing playback.
+
 ## Streaming video
 
 Save a direct HLS link or a page with an exposed on-demand playlist. myPins downloads supported unencrypted presentations when saving, including MPEG-TS and fragmented MP4 with separate audio. It stores the resulting MP4 in the encrypted library. Live broadcasts, protected streams, discontinuities and oversized media are skipped. A saved source link is not proof that a video was archived.

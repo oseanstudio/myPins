@@ -8,6 +8,23 @@ final class StreamCaptureTests: XCTestCase {
     private let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         .deletingLastPathComponent().appendingPathComponent("Fixtures/HLS")
 
+    func testTimelineSwitchesBetweenSeekingAndRelativeFrames() {
+        var scrub = MovieScrub(rate: 1.5)
+        XCTAssertEqual(scrub.move(x: -10, width: 200, duration: 10, precision: false), .seek(0))
+        XCTAssertEqual(scrub.move(x: 80, width: 200, duration: 10, precision: false), .seek(4))
+        XCTAssertEqual(scrub.move(x: 80, width: 200, duration: 10, precision: true), .hold)
+        XCTAssertEqual(scrub.move(x: 85, width: 200, duration: 10, precision: true), .hold)
+        XCTAssertEqual(scrub.move(x: 87, width: 200, duration: 10, precision: true), .step(1))
+        XCTAssertEqual(scrub.move(x: 74, width: 200, duration: 10, precision: true), .step(-2))
+        XCTAssertEqual(scrub.move(x: 250, width: 200, duration: 10, precision: false), .seek(9.999))
+        XCTAssertEqual(scrub.move(x: 40, width: 200, duration: 10, precision: true), .hold)
+        XCTAssertEqual(scrub.initialRate, 1.5)
+        var paused = MovieScrub(rate: 0)
+        XCTAssertEqual(paused.move(x: 50, width: 0, duration: 10, precision: true), .hold)
+        XCTAssertEqual(paused.move(x: 50, width: 160, duration: .nan, precision: false), .hold)
+        XCTAssertEqual(paused.initialRate, 0)
+    }
+
     func testStreamDiscovery() {
         let html = #"<video><source src="test.m3u8" type="application/x-mpegURL"></video><iframe src="https://customer-demo.cloudflarestream.com/abc123/iframe"></iframe>"#
         let video = HTMLMetadataParser.parse(html: html, baseURL: base).videoURLs
@@ -76,6 +93,8 @@ final class StreamCaptureTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: file) }
         let movie = try await StreamCapture(http: http, limit: 100000).movie(source)
         try movie.write(to: file)
+        let still = try await MovieStill.png(url: file, at: CMTime(seconds: 1, preferredTimescale: 600))
+        XCTAssertEqual(Array(still.prefix(8)), [137,80,78,71,13,10,26,10])
         let asset = AVURLAsset(url: file)
         let audio = try await asset.loadTracks(withMediaType: .audio)
         let video = try await asset.loadTracks(withMediaType: .video)

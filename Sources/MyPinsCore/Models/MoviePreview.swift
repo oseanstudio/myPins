@@ -1,0 +1,126 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import AVKit
+import SwiftUI
+
+#if os(macOS)
+private struct PreviewSurface: NSViewRepresentable {
+    let player: AVPlayer
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        view.layer = AVPlayerLayer(player: player)
+        view.wantsLayer = true
+        return view
+    }
+    func updateNSView(_ view: NSView, context: Context) {
+        (view.layer as? AVPlayerLayer)?.player = player
+    }
+}
+#else
+private struct PreviewSurface: UIViewRepresentable {
+    final class Surface: UIView {
+        override class var layerClass: AnyClass { AVPlayerLayer.self }
+    }
+    let player: AVPlayer
+    func makeUIView(context: Context) -> Surface { Surface() }
+    func updateUIView(_ view: Surface, context: Context) {
+        (view.layer as? AVPlayerLayer)?.player = player
+    }
+}
+#endif
+
+/// Only visible, opted-in tiles own a decoder. No preview player is shared
+/// between two copies of a tile in Infinity.
+public struct MoviePreview: View {
+    let url: URL
+    let audible: Bool
+    @State private var player = AVQueuePlayer()
+    @State private var looper: AVPlayerLooper?
+
+    public init(url: URL, audible: Bool) {
+        self.url = url
+        self.audible = audible
+    }
+
+    public var body: some View {
+        PreviewSurface(player: player)
+            .background(.black)
+            .allowsHitTesting(false)
+            .overlay(alignment: .bottom) {
+                MovieTimeline(player, compact: true).padding(.horizontal, 6)
+            }
+            .onChange(of: audible, initial: true) { _, value in player.isMuted = !value }
+            .onAppear {
+                guard looper == nil else { return }
+                player.isMuted = !audible
+                looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: url))
+                player.play()
+            }
+            .onDisappear {
+                player.pause()
+                looper?.disableLooping()
+                player.removeAllItems()
+                looper = nil
+            }
+    }
+}
+
+#if os(iOS)
+public struct TouchMoviePreview: ViewModifier {
+    @ObservedObject var store: ClipStore
+    let media: ArchivedMedia?
+    let captionHeight: CGFloat
+    @Environment(\.scenePhase) private var phase
+    @State private var playing = false
+    @State private var audible = false
+    @State private var file: URL?
+    @State private var failed = false
+
+    public init(store: ClipStore, clip: Clip, captions: Bool) {
+        self.store = store
+        media = clip.media.first { $0.kind == .video }
+        captionHeight = captions ? 36 : 0
+    }
+
+    public func body(content: Content) -> some View {
+        content.overlay(alignment: .topTrailing) {
+            if let media, !store.selecting, phase == .active, store.isUnlocked {
+                ZStack(alignment: .topTrailing) {
+                    if playing, let file {
+                        MoviePreview(url: file, audible: audible).id(file)
+                    }
+                    HStack(spacing: 4) {
+                        if playing && file != nil {
+                            Button { audible.toggle() } label: {
+                                Image(systemName: audible ? "speaker.wave.2.fill" : "speaker.slash.fill")
+                            }.accessibilityLabel(LocalizedStringKey(audible ? "Mute" : "Unmute"))
+                        }
+                        Button {
+                            playing.toggle()
+                            if !playing { file = nil; audible = false }
+                        } label: {
+                            if playing && file == nil {
+                                ProgressView().controlSize(.small)
+                            } else {
+                                Image(systemName: playing ? "xmark" : failed ? "arrow.clockwise" : "play.fill")
+                            }
+                        }.accessibilityLabel(LocalizedStringKey(playing ? "Close Preview" : "Play Preview"))
+                    }
+                    .font(.caption.bold()).foregroundStyle(.white)
+                    .buttonStyle(.borderless).padding(10)
+                    .background(.black.opacity(0.65), in: Capsule()).padding(5)
+                }
+                .padding(.bottom, captionHeight)
+                .task(id: playing ? media.id : nil) {
+                    guard playing else { return }
+                    let result = await store.decryptedMediaTempURL(for: media)
+                    guard !Task.isCancelled, store.isUnlocked else { return }
+                    file = result
+                    failed = result == nil
+                    if failed { playing = false }
+                }
+                .onDisappear { playing = false; file = nil; audible = false }
+            }
+        }
+    }
+}
+#endif

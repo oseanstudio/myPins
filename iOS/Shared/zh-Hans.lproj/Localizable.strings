@@ -489,3 +489,15 @@
 "Saved image" = "已保存的图像";
 "Preview Attachment" = "预览附件";
 "Keep View When Switching Collections" = "切换合集时保留视图";
+"Video timeline" = "视频时间线";
+"Drag to seek. Hold Shift to step through frames." = "拖动以定位。按住 Shift 逐帧查看。";
+"Slide up while dragging to step through frames." = "拖动时向上滑动即可逐帧查看。";
+"Mute" = "静音";
+"Unmute" = "取消静音";
+"Save Frame to Inbox" = "保存帧到收件箱";
+"Frame saved to Inbox" = "帧已保存到收件箱";
+"Unable to save frame" = "无法保存帧";
+"Play Preview" = "播放预览";
+"Close Preview" = "关闭预览";
+"Always Play Videos and GIFs" = "始终播放视频和 GIF";
+"Sound on Hover" = "悬停时播放声音";

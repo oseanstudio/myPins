@@ -489,3 +489,15 @@
 "Saved image" = "Saved image";
 "Preview Attachment" = "Preview Attachment";
 "Keep View When Switching Collections" = "Keep View When Switching Collections";
+"Video timeline" = "Video timeline";
+"Drag to seek. Hold Shift to step through frames." = "Drag to seek. Hold Shift to step through frames.";
+"Slide up while dragging to step through frames." = "Slide up while dragging to step through frames.";
+"Mute" = "Mute";
+"Unmute" = "Unmute";
+"Save Frame to Inbox" = "Save Frame to Inbox";
+"Frame saved to Inbox" = "Frame saved to Inbox";
+"Unable to save frame" = "Unable to save frame";
+"Play Preview" = "Play Preview";
+"Close Preview" = "Close Preview";
+"Always Play Videos and GIFs" = "Always Play Videos and GIFs";
+"Sound on Hover" = "Sound on Hover";

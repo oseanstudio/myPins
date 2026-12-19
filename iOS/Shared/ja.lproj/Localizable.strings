@@ -489,3 +489,15 @@
 "Saved image" = "保存済みの画像";
 "Preview Attachment" = "添付ファイルをプレビュー";
 "Keep View When Switching Collections" = "コレクション切り替え時に表示を維持";
+"Video timeline" = "動画タイムライン";
+"Drag to seek. Hold Shift to step through frames." = "ドラッグして移動。Shiftを押しながらコマ送り。";
+"Slide up while dragging to step through frames." = "ドラッグ中に上にスライドしてコマ送り。";
+"Mute" = "消音";
+"Unmute" = "消音解除";
+"Save Frame to Inbox" = "フレームを受信箱に保存";
+"Frame saved to Inbox" = "フレームを受信箱に保存しました";
+"Unable to save frame" = "フレームを保存できませんでした";
+"Play Preview" = "プレビューを再生";
+"Close Preview" = "プレビューを閉じる";
+"Always Play Videos and GIFs" = "動画とGIFを常に再生";
+"Sound on Hover" = "ポインタを重ねてサウンドを再生";

@@ -552,6 +552,8 @@ public struct PinCaption: View {
 public struct GalleryControls: View {
     @AppStorage("keepCollectionView") private var keepCollectionView = true
     @AppStorage("previewOnHover") private var previews = true
+    @AppStorage("previewAlways") private var always = false
+    @AppStorage("previewSound") private var sound = false
     @AppStorage("galleryDetail") private var detail: CaptionDetail = .none
     @AppStorage("galleryCaptions") private var captions = true
     @AppStorage("galleryGap") private var gap = 10.0
@@ -578,7 +580,9 @@ public struct GalleryControls: View {
                 }
                 Divider()
                 #if os(macOS)
-                Toggle("Play Videos and GIFs on Hover", isOn: $previews)
+                Toggle("Play Videos and GIFs on Hover", isOn: $previews).disabled(always)
+                Toggle("Always Play Videos and GIFs", isOn: $always)
+                Toggle("Sound on Hover", isOn: $sound).disabled(!previews && !always)
                 #endif
                 Toggle("Keep View When Switching Collections", isOn: $keepCollectionView)
                 Toggle("Show Captions", isOn: $captions)

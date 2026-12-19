@@ -489,3 +489,15 @@
 "Saved image" = "Image enregistrée";
 "Preview Attachment" = "Aperçu de la pièce jointe";
 "Keep View When Switching Collections" = "Conserver la vue en changeant de collection";
+"Video timeline" = "Chronologie vidéo";
+"Drag to seek. Hold Shift to step through frames." = "Faites glisser pour avancer. Maintenez Maj pour parcourir les images.";
+"Slide up while dragging to step through frames." = "Glissez vers le haut pendant le déplacement pour parcourir les images.";
+"Mute" = "Couper le son";
+"Unmute" = "Activer le son";
+"Save Frame to Inbox" = "Enregistrer l’image dans la boîte de réception";
+"Frame saved to Inbox" = "Image enregistrée dans la boîte de réception";
+"Unable to save frame" = "Impossible d’enregistrer l’image";
+"Play Preview" = "Lire l’aperçu";
+"Close Preview" = "Fermer l’aperçu";
+"Always Play Videos and GIFs" = "Toujours lire les vidéos et les GIF";
+"Sound on Hover" = "Son au survol";

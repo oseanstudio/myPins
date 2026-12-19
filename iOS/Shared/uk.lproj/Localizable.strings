@@ -489,3 +489,15 @@
 "Saved image" = "Збережене зображення";
 "Preview Attachment" = "Переглянути вкладення";
 "Keep View When Switching Collections" = "Зберігати вигляд при зміні колекції";
+"Video timeline" = "Шкала відео";
+"Drag to seek. Hold Shift to step through frames." = "Перетягуйте для перемотування. Утримуйте Shift для покадрового перегляду.";
+"Slide up while dragging to step through frames." = "Під час перетягування проведіть угору для покадрового перегляду.";
+"Mute" = "Вимкнути звук";
+"Unmute" = "Увімкнути звук";
+"Save Frame to Inbox" = "Зберегти кадр у вхідних";
+"Frame saved to Inbox" = "Кадр збережено у вхідних";
+"Unable to save frame" = "Не вдалося зберегти кадр";
+"Play Preview" = "Відтворити попередній перегляд";
+"Close Preview" = "Закрити попередній перегляд";
+"Always Play Videos and GIFs" = "Завжди відтворювати відео й GIF";
+"Sound on Hover" = "Звук при наведенні";

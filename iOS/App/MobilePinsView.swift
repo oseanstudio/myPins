@@ -62,6 +62,7 @@ struct MobilePinsView: View {
                                     .clipShape(.rect(cornerRadius: radius))
                                 }
                                 .buttonStyle(.plain)
+                                .modifier(TouchMoviePreview(store: store, clip: clip, captions: captions))
                                 .mobileCollectionActions(clip, store: store)
                             }
                         }

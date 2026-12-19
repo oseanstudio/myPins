@@ -123,6 +123,8 @@ public struct PinPlayer: View {
     let url: URL
     @State private var player: AVPlayer
     @State private var speed: Float = 1
+    @State private var muted = false
+    @State private var savingFrame = false
     @State private var status = ""
 
     public init(store: ClipStore, pinID: UUID, media: ArchivedMedia, url: URL) {
@@ -136,9 +138,20 @@ public struct PinPlayer: View {
     public var body: some View {
         VStack {
             VideoPlayer(player: player).frame(height: media.kind == .audio ? 88 : 260)
+            if media.kind == .video { MovieTimeline(player) }
             HStack {
                 if media.kind == .video {
                     FrameControls(player)
+                    Button {
+                        muted = !player.isMuted
+                        player.isMuted = muted
+                    } label: {
+                        Image(systemName: muted ? "speaker.slash" : "speaker.wave.2")
+                    }
+                    .accessibilityLabel(LocalizedStringKey(muted ? "Unmute" : "Mute"))
+                    #if os(macOS)
+                    .keyboardShortcut("m", modifiers: [])
+                    #endif
                     Menu("Cover", systemImage: "photo") {
                         Button("Use Current Frame") {
                             player.pause()
@@ -146,6 +159,8 @@ public struct PinPlayer: View {
                             if time.isFinite && time >= 0 { updateCover(time) }
                         }
                         Button("Reset Cover") { updateCover(nil) }
+                        Divider()
+                        Button("Save Frame to Inbox") { saveStill() }.disabled(savingFrame || store.isBusy)
                     }.fixedSize()
                 }
                 Spacer()
@@ -163,6 +178,25 @@ public struct PinPlayer: View {
             if !status.isEmpty { Text(status).font(.caption) }
         }
         .onDisappear { player.pause() }
+    }
+
+    private func saveStill() {
+        let time = player.currentTime()
+        guard time.isNumeric, time.seconds >= 0, let vault = store.vaultStatus?.vaultURL else { return }
+        savingFrame = true
+        Task {
+            defer { savingFrame = false }
+            do {
+                let data = try await MovieStill.png(url: url, at: time)
+                guard store.isUnlocked, store.vaultStatus?.vaultURL == vault else { return }
+                let frame = PinAttachment(data: data, mimeType: "image/png", filename: "Frame.png")
+                if await store.savePost(rawURL: Clip.clipboardImageURL, attachedFile: frame) != nil {
+                    status = AppLanguage.text("Frame saved to Inbox")
+                } else {
+                    status = store.lastError ?? AppLanguage.text("Unable to save frame")
+                }
+            } catch { status = error.localizedDescription }
+        }
     }
 
     private func updateCover(_ time: Double?) {

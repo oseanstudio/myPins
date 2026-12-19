@@ -184,26 +184,28 @@ struct HoverMovie: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var phase
     @AppStorage("previewOnHover") private var previews = true
+    @AppStorage("previewAlways") private var always = false
+    @AppStorage("previewSound") private var sound = false
     @State private var animation: Data?
     @State private var hovered = false
     @State private var file: URL?
 
     func body(content: Content) -> some View {
-        if let video, previews, !reduceMotion, phase == .active, store.isUnlocked {
+        if let video, (previews || always), !reduceMotion, phase == .active, store.isUnlocked, !store.selecting {
+            let active = always || hovered
             content
                 .overlay {
-                    if let animation, hovered {
+                    if let animation, active {
                         AnimatedGIFView(data: animation).allowsHitTesting(false)
-                    } else if let file, hovered {
-                        VideoPlayerContainer(url: file, showControls: false, isMuted: true, displayMode: .fit)
-                            .allowsHitTesting(false)
+                    } else if let file, active {
+                        MoviePreview(url: file, audible: sound && hovered).id(file)
                     }
                 }
                 .onHover { hovered = $0 }
-                .task(id: hovered ? video.sha256 : nil) {
+                .task(id: active ? video.sha256 : nil) {
                     file = nil
                     animation = nil
-                    guard hovered else { return }
+                    guard active else { return }
                     do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
                     if video.kind == .image {
                         guard let data = try? await store.loadDecryptedMediaBytes(for: video),

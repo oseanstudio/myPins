@@ -489,3 +489,15 @@
 "Saved image" = "Imagen guardada";
 "Preview Attachment" = "Vista previa del adjunto";
 "Keep View When Switching Collections" = "Mantener la vista al cambiar de colección";
+"Video timeline" = "Línea de tiempo del vídeo";
+"Drag to seek. Hold Shift to step through frames." = "Arrastra para desplazarte. Mantén Mayús para avanzar fotograma a fotograma.";
+"Slide up while dragging to step through frames." = "Desliza hacia arriba al arrastrar para avanzar fotograma a fotograma.";
+"Mute" = "Silenciar";
+"Unmute" = "Activar sonido";
+"Save Frame to Inbox" = "Guardar fotograma en la bandeja de entrada";
+"Frame saved to Inbox" = "Fotograma guardado en la bandeja de entrada";
+"Unable to save frame" = "No se pudo guardar el fotograma";
+"Play Preview" = "Reproducir vista previa";
+"Close Preview" = "Cerrar vista previa";
+"Always Play Videos and GIFs" = "Reproducir vídeos y GIF siempre";
+"Sound on Hover" = "Sonido al pasar el cursor";
