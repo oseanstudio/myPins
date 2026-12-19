@@ -385,7 +385,7 @@ struct PinsRootView: View {
                 if isCompact {
                     Menu {
                         Picker("Filter", selection: $store.selectedFilter) {
-                            ForEach(ClipFilter.allCases) { filter in Text(filter.rawValue).tag(filter) }
+                            ForEach(ClipFilter.allCases) { filter in Text(filter.localizedTitle).tag(filter) }
                         }
                         Picker("Folder", selection: $store.selectedFolder) {
                             Text("All Folders").tag(nil as String?)
@@ -418,7 +418,7 @@ struct PinsRootView: View {
                 HStack(spacing: 12) {
                     Picker("Filter pins", selection: $store.selectedFilter) {
                         ForEach(ClipFilter.allCases) { filter in
-                            Text(filter.rawValue).tag(filter)
+                            Text(filter.localizedTitle).tag(filter)
                         }
                     }
                     .labelsHidden()

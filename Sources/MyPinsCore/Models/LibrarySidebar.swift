@@ -272,7 +272,7 @@ public struct LibrarySidebar: View {
             HStack {
                 Text("Library").font(.headline)
                 Spacer()
-                Button(selecting ? "Done" : "Select") { selecting.toggle() }
+                Button(LocalizedStringKey(selecting ? "Done" : "Select")) { selecting.toggle() }
                 if !store.folderSelection.isEmpty {
                     Menu { actions(store.folderSelection) } label: { Image(systemName: "ellipsis.circle") }
                         .fixedSize()
@@ -290,7 +290,7 @@ public struct LibrarySidebar: View {
                             } label: {
                                 let icons: [ClipFilter:String] = [.all:"square.grid.2x2", .inbox:"tray", .favorites:"heart", .links:"link", .notes:"note.text", .colors:"paintpalette", .withMedia:"photo.on.rectangle", .archived:"archivebox", .trash:"trash"]
                                 HStack {
-                                    Label(filter.rawValue, systemImage: icons[filter] ?? "folder")
+                                    Label(filter.localizedTitle, systemImage: icons[filter] ?? "folder")
                                     Spacer()
                                     counter(store.sidebarCounts.filters[filter])
                                 }
@@ -349,7 +349,7 @@ public struct LibrarySidebar: View {
         .alert(renaming ? "Rename Collection" : "New Collection", isPresented: $editing) {
             TextField("Name", text: $name)
             Button("Cancel", role: .cancel) {}
-            Button(renaming ? "Rename" : "Create") {
+            Button(LocalizedStringKey(renaming ? "Rename" : "Create")) {
                 let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
                 if renaming { change(.rename(title), [parent]) }
                 else {

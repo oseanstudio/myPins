@@ -479,7 +479,7 @@ private struct LibraryCommands: View {
             Action("Toggle Collection Bar", "folder") { collections.toggle() }
         ]
         for filter in ClipFilter.allCases {
-            result.append(Action("Show " + filter.rawValue, "line.3.horizontal.decrease.circle") { browse(filter) })
+            result.append(Action("Show " + filter.localizedTitle, "line.3.horizontal.decrease.circle") { browse(filter) })
         }
         for mode in SortMode.browseModes {
             result.append(Action("Sort by " + mode.title, mode.systemImage) { store.setSortMode(mode) })

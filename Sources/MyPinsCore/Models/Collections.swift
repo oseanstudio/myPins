@@ -128,7 +128,7 @@ public struct CollectionBar: View {
                 Button("New Collection", systemImage: "folder.badge.plus") { create(nil) }
                     .labelStyle(.iconOnly).buttonStyle(.borderless)
             } else {
-                Text(store.selectedFolder ?? store.selectedFilter.rawValue).lineLimit(1).font(.caption)
+                Text(store.selectedFolder ?? store.selectedFilter.localizedTitle).lineLimit(1).font(.caption)
                 Spacer()
             }
             LibraryTools(store: store)
@@ -152,7 +152,7 @@ public struct CollectionBar: View {
             HStack(spacing: 0) {
                 ForEach(ClipFilter.allCases) { filter in
                     if let index = ClipFilter.allCases.firstIndex(of: filter), index < 9 {
-                        Button(filter.rawValue) {
+                        Button(filter.localizedTitle) {
                             store.openLibraryFilter(filter)
                             #if os(iOS)
                             store.showsSidebar = false

@@ -176,7 +176,7 @@ struct MobilePinsView: View {
         Menu("Filter Pins", systemImage: "line.3.horizontal.decrease.circle") {
             Button("Connected Folders", systemImage: "folder.badge.gearshape") { references = true }
             Picker("Show", selection: $store.selectedFilter) {
-                ForEach(ClipFilter.allCases) { filter in Text(filter.rawValue).tag(filter) }
+                ForEach(ClipFilter.allCases) { filter in Text(filter.localizedTitle).tag(filter) }
             }
             if !store.folders.isEmpty {
                 Picker("Folder", selection: $store.selectedFolder) {

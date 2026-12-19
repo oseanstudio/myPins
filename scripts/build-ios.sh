@@ -26,6 +26,7 @@ native="$products/myPins.app"
 [[ -d "$native/PlugIns/myPinsShare.appex" ]]
 [[ ! -d "$guest/PlugIns" ]]
 for app in "$guest" "$native"; do
+    swift "$root/scripts/check-localization.swift" "$app"
     test -n "$(find "$app" -path '*/StreamSupport/mux.min.js' -print -quit)"
 done
 lipo "$guest/myPinsLiveContainer" -verify_arch arm64

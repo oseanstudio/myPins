@@ -140,7 +140,7 @@ private struct MobileRootView: View {
                                 Text("On your Mac, open myPins Settings and click Send Pins to iPhone to copy your pins here.")
                             }
                             if let status = library.offlineStatus { Text(status).foregroundStyle(.secondary) }
-                            Button(library.isLocal ? "Connect iCloud Drive" : "Change Folder", systemImage: "folder") {
+                            Button(LocalizedStringKey(library.isLocal ? "Connect iCloud Drive" : "Change Folder"), systemImage: "folder") {
                                 pickAfterSync = true
                                 showingSync = false
                             }

@@ -33,6 +33,12 @@ trap cleanup EXIT
 APP_BUNDLE="$STAGE_DIR/${APP_NAME}.app"
 mkdir -p "$APP_BUNDLE/Contents/MacOS"
 mkdir -p "$APP_BUNDLE/Contents/Resources"
+for lang in en fr de es it uk zh-Hans ja; do
+    catalog="$ROOT_DIR/iOS/Shared/$lang.lproj/Localizable.strings"
+    plutil -lint "$catalog"
+    mkdir -p "$APP_BUNDLE/Contents/Resources/$lang.lproj"
+    cp "$catalog" "$APP_BUNDLE/Contents/Resources/$lang.lproj/"
+done
 
 cp "$BUILD_DIR/$APP_NAME" "$APP_BUNDLE/Contents/MacOS/$APP_NAME"
 chmod +x "$APP_BUNDLE/Contents/MacOS/$APP_NAME"
@@ -96,6 +102,7 @@ cat > "$APP_BUNDLE/Contents/Info.plist" << PLIST
 </plist>
 PLIST
 
+swift "$ROOT_DIR/scripts/check-localization.swift" "$APP_BUNDLE/Contents/Resources"
 codesign --force --deep --sign - "$APP_BUNDLE"
 codesign --verify --deep --strict "$APP_BUNDLE"
 
