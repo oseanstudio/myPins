@@ -11,10 +11,12 @@ struct VaultDirectoryPicker: UIViewControllerRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
-        let controller = UIDocumentPickerViewController(forOpeningContentTypes: [.folder])
-        // LiveContainer can widen .folder to [.item, .folder]. Allow the
-        // selection circles in Files, then require exactly one directory.
-        controller.allowsMultipleSelection = true
+        #if LIVECONTAINER
+        let controller = MyPinsFolderPicker()
+        #else
+        let controller = UIDocumentPickerViewController(forOpeningContentTypes: [.folder], asCopy: false)
+        #endif
+        controller.title = "Choose myPins in iCloud Drive"
         controller.delegate = context.coordinator
         return controller
     }

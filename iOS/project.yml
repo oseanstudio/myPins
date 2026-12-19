@@ -8,7 +8,7 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "0.4.6"
+    MARKETING_VERSION: "0.4.7"
     CURRENT_PROJECT_VERSION: "1"
     TARGETED_DEVICE_FAMILY: "1,2"
     GENERATE_INFOPLIST_FILE: NO
@@ -33,12 +33,15 @@ targetTemplates:
 targets:
   myPinsLiveContainer:
     templates: [MobileApp]
+    sources:
+      - path: LiveContainer
     dependencies:
       - package: myPins
         product: MyPinsCore
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: org.mypins.ios
+        SWIFT_OBJC_BRIDGING_HEADER: LiveContainer/FolderPicker.h
         MYPINS_APP_GROUP: ""
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) LIVECONTAINER"
   myPins:

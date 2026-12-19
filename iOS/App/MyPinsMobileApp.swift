@@ -120,18 +120,12 @@ private struct MobileRootView: View {
                     choosingFolder = true
                 }
             }
-            .sheet(isPresented: $choosingFolder) {
-                VStack(spacing: 0) {
-                    Text("Select myPins in iCloud Drive to start syncing.")
-                        .font(.subheadline.weight(.medium))
-                        .multilineTextAlignment(.center)
-                        .padding()
-                    Divider()
-                    VaultDirectoryPicker(selected: selectFolder) {
-                        choosingFolder = false
-                        pickerError = nil
-                    }
+            .fullScreenCover(isPresented: $choosingFolder) {
+                VaultDirectoryPicker(selected: selectFolder) {
+                    choosingFolder = false
+                    pickerError = nil
                 }
+                .ignoresSafeArea()
                 .onAppear { library.markPermissionRequested() }
             }
             .sheet(isPresented: $showingSync, onDismiss: {
