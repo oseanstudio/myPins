@@ -56,6 +56,28 @@ public struct PinBoard: Codable, Equatable, Sendable {
         zoom = 1
     }
 
+    public enum DragTool: Sendable { case move, resize, rotate }
+
+    /// Gesture points are in viewport coordinates. Always start from the gesture's original layout.
+    public func dragging(_ id: UUID, tool: DragTool, from start: CGPoint, to end: CGPoint) -> PinBoard {
+        guard let item = placements[id] else { return self }
+        var result = self
+        let center = screen(item.center)
+        let x = start.x - center.x, y = start.y - center.y
+        let dx = end.x - center.x, dy = end.y - center.y
+        switch tool {
+        case .move:
+            result.transform([id], around: item.center,
+                             translation: CGSize(width: (dx - x) / zoom, height: (dy - y) / zoom))
+        case .resize:
+            guard hypot(x, y) > 1 else { return self }
+            result.transform([id], around: item.center, scale: hypot(dx, dy) / hypot(x, y))
+        case .rotate:
+            result.transform([id], around: item.center, angle: atan2(dy, dx) - atan2(y, x))
+        }
+        return result
+    }
+
     public func screen(_ point: CGPoint) -> CGPoint {
         CGPoint(x: point.x * zoom + origin.x, y: point.y * zoom + origin.y)
     }

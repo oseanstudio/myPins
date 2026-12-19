@@ -87,7 +87,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 draft: captureDraft,
                 presentation: .popover,
                 onOpenMainWindow: { [weak self] in self?.openMainWindow() },
-                onOpenCanvas: { [weak self] in self?.openMainWindow(canvas: true) },
                 navigation: popoverNavigation
             )
             .environmentObject(updater)
@@ -155,7 +154,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         menu.delegate = self
         let entries: [(String, Selector)] = [
             ("Open Library", #selector(openLibraryFromMenu(_:))),
-            ("Open Canvas", #selector(openCanvasFromMenu(_:))),
             ("Settings…", #selector(openSettingsFromMenu(_:))),
             ("Check for Updates…", #selector(checkForUpdates(_:)))
         ]
@@ -173,10 +171,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     @objc private func openLibraryFromMenu(_ sender: Any?) {
         openMainWindow()
-    }
-
-    @objc private func openCanvasFromMenu(_ sender: Any?) {
-        openMainWindow(canvas: true)
     }
 
     @objc private func openSettingsFromMenu(_ sender: Any?) {
@@ -213,11 +207,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
     }
 
-    private func openMainWindow(canvas: Bool = false) {
+    private func openMainWindow() {
         guard let store, let captureDraft else { return }
         libraryNavigation.showSettings = false
         libraryNavigation.selectedClip = nil
-        libraryNavigation.showCanvas = canvas
+        libraryNavigation.showCanvas = false
         popover?.performClose(nil)
         NSApp.setActivationPolicy(.regular)
 
@@ -226,7 +220,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             window = mainWindow
         } else {
             window = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 820, height: 660),
+                contentRect: NSRect(x: 0, y: 0, width: 1280, height: 850),
                 styleMask: [.titled, .closable, .miniaturizable, .resizable],
                 backing: .buffered,
                 defer: false
@@ -245,11 +239,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 .environmentObject(loginItem)
                 .environmentObject(basicClips)
             )
-            window.contentMinSize = NSSize(width: 560, height: 480)
-            if !window.setFrameUsingName("myPins Library") {
-                window.center()
+            window.collectionBehavior.insert(.fullScreenPrimary)
+            window.contentMinSize = NSSize(width: 700, height: 520)
+            let frameName = "myPins Library Expanded"
+            if !window.setFrameUsingName(frameName) {
+                if let screen = NSScreen.main {
+                    let area = screen.visibleFrame
+                    let size = NSSize(width: min(1720, area.width * 0.9), height: min(1160, area.height * 0.92))
+                    window.setFrame(NSRect(x: area.midX - size.width / 2, y: area.midY - size.height / 2,
+                                           width: size.width, height: size.height), display: false)
+                } else {
+                    window.center()
+                }
             }
-            window.setFrameAutosaveName("myPins Library")
+            window.setFrameAutosaveName(frameName)
             mainWindow = window
         }
 

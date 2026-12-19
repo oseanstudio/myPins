@@ -383,6 +383,27 @@ final class MyPinsCoreTests: XCTestCase {
         }
     }
 
+    func testCanvasTouchTransformsRespectViewportAndKeepOtherPinsFixed() throws {
+        let id = UUID(), other = UUID()
+        var board = PinBoard()
+        board.arrangeNew([id, other])
+        board.zoom(by: 2, at: CGPoint(x: 47, y: 61))
+        let original = try XCTUnwrap(board.placements[id])
+        let center = board.screen(original.center)
+        let start = CGPoint(x: center.x, y: center.y + 100)
+        let moved = board.dragging(id, tool: .move, from: start, to: CGPoint(x: start.x + 48, y: start.y - 24))
+        XCTAssertEqual(moved.placements[id]?.center, CGPoint(x: original.center.x + 24, y: original.center.y - 12))
+        let resized = board.dragging(id, tool: .resize, from: start, to: CGPoint(x: start.x, y: start.y + 50))
+        XCTAssertEqual(resized.placements[id]?.scale, 1.5)
+        let rotated = board.dragging(id, tool: .rotate, from: start, to: CGPoint(x: center.x - 100, y: center.y))
+        XCTAssertEqual(try XCTUnwrap(rotated.placements[id]).angle, .pi / 2, accuracy: 0.0001)
+        for updated in [moved, resized, rotated] {
+            XCTAssertEqual(updated.placements[other], board.placements[other])
+            XCTAssertEqual(updated.origin, board.origin)
+            XCTAssertEqual(updated.zoom, board.zoom)
+        }
+    }
+
     func testCanvasZoomSelectionAndLayoutRoundTrip() throws {
         let a = UUID(), b = UUID()
         var board = PinBoard()

@@ -24,7 +24,6 @@ struct PinsRootView: View {
     @EnvironmentObject private var updater: AppUpdater
     let presentation: Presentation
     var onOpenMainWindow: (() -> Void)? = nil
-    var onOpenCanvas: (() -> Void)? = nil
     @State var navigation = PinsNavigation()
     @AppStorage("galleryMode") private var mode = GalleryViewMode.masonry
     @AppStorage("gallerySize") private var thumbnailSize = 195.0
@@ -94,13 +93,6 @@ struct PinsRootView: View {
                 .font(.headline)
                 .labelStyle(.titleAndIcon)
 
-            if isCompact, !navigation.showSettings, let status = store.vaultStatus {
-                Image(systemName: status.locationKind == .iCloudDrive ? "icloud" : "lock")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .help(status.vaultURL.path)
-            }
-
             Spacer()
 
             if navigation.showSettings {
@@ -109,9 +101,7 @@ struct PinsRootView: View {
                 }
                 .keyboardShortcut(.escape, modifiers: [])
             } else {
-                if let onOpenCanvas {
-                    toolbarButton("Open Canvas", icon: "rectangle.on.rectangle.angled", action: onOpenCanvas)
-                } else if store.isUnlocked {
+                if !isCompact && store.isUnlocked {
                     Picker("View", selection: $navigation.showCanvas) {
                         Label("Library", systemImage: "square.grid.2x2").tag(false)
                         Label("Canvas", systemImage: "rectangle.on.rectangle.angled").tag(true)
@@ -379,40 +369,69 @@ struct PinsRootView: View {
                     .buttonStyle(.borderless)
                     .accessibilityLabel("Clear search")
                 }
+                if isCompact {
+                    Menu {
+                        Picker("Filter", selection: $store.selectedFilter) {
+                            ForEach(ClipFilter.allCases) { filter in Text(filter.rawValue).tag(filter) }
+                        }
+                        Picker("Folder", selection: $store.selectedFolder) {
+                            Text("All Folders").tag(nil as String?)
+                            ForEach(store.folders, id: \.self) { Text($0).tag($0 as String?) }
+                        }
+                        Picker("Sort", selection: Binding(get: { store.preferences.sortMode }, set: { store.setSortMode($0) })) {
+                            ForEach(SortMode.browseModes) { mode in Text(mode.title).tag(mode) }
+                        }
+                        if store.selectedFolder != nil || store.selectedFilter != .all {
+                            Button("Clear Filters") {
+                                store.selectedFolder = nil
+                                store.selectedFilter = .all
+                            }
+                        }
+                    } label: {
+                        Image(systemName: store.selectedFolder != nil || store.selectedFilter != .all
+                              ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                    }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    .help("Filter and sort pins")
+                    .onChange(of: store.selectedFolder) { _, _ in reloadSearchResults() }
+                    .onChange(of: store.selectedFilter) { _, _ in reloadSearchResults() }
+                }
             }
             .padding(.horizontal, 9)
             .frame(height: 28)
             .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 7))
 
-            HStack(spacing: 12) {
-                Picker("Filter pins", selection: $store.selectedFilter) {
-                    ForEach(ClipFilter.allCases) { filter in
-                        Text(filter.rawValue).tag(filter)
+            if !isCompact {
+                HStack(spacing: 12) {
+                    Picker("Filter pins", selection: $store.selectedFilter) {
+                        ForEach(ClipFilter.allCases) { filter in
+                            Text(filter.rawValue).tag(filter)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .onChange(of: store.selectedFilter) { _, _ in reloadSearchResults() }
+
+                    if store.sortMode == .relevance {
+                        Label(SortMode.relevance.rawValue, systemImage: SortMode.relevance.systemImage)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize()
+                    } else {
+                        browseSortMenu
                     }
                 }
-                .labelsHidden()
-                .pickerStyle(.segmented)
-                .onChange(of: store.selectedFilter) { _, _ in reloadSearchResults() }
-
-                if store.sortMode == .relevance {
-                    Label(SortMode.relevance.rawValue, systemImage: SortMode.relevance.systemImage)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize()
-                } else {
-                    browseSortMenu
-                }
-            }
-            if !store.folders.isEmpty {
-                HStack {
-                    folderFilterMenu.fixedSize()
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 5) {
-                            ForEach(store.folders, id: \.self) { folder in
-                                Button(folder) { store.selectedFolder = store.selectedFolder == folder ? nil : folder }
-                                    .buttonStyle(.bordered)
-                                    .controlSize(.small)
-                                    .tint(store.selectedFolder == folder ? Color.accentColor : Color.secondary)
+                if !store.folders.isEmpty {
+                    HStack {
+                        folderFilterMenu.fixedSize()
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 5) {
+                                ForEach(store.folders, id: \.self) { folder in
+                                    Button(folder) { store.selectedFolder = store.selectedFolder == folder ? nil : folder }
+                                        .buttonStyle(.bordered)
+                                        .controlSize(.small)
+                                        .tint(store.selectedFolder == folder ? Color.accentColor : Color.secondary)
+                                }
                             }
                         }
                     }

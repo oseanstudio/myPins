@@ -55,6 +55,7 @@ public final class ClipStore: ObservableObject {
     @Published public private(set) var board = PinBoard()
     @Published public private(set) var boardError: String?
     private var boardRevision = 0
+    private var pendingBoardChanges: Set<UUID> = []
     @Published public private(set) var recentClips: [Clip] = []
     @Published public private(set) var folders: [String] = []
     @Published public private(set) var vaultStatus: VaultStatus?
@@ -185,6 +186,7 @@ public final class ClipStore: ObservableObject {
         )
         self.vault = newVault
         board = PinBoard()
+        pendingBoardChanges.removeAll()
         boardError = nil
         boardRevision += 1
         searchRevision += 1
@@ -250,6 +252,10 @@ public final class ClipStore: ObservableObject {
     }
 
     private func refreshBoard(_ vault: EncryptedVault, ids: [UUID]) async {
+        if !pendingBoardChanges.isEmpty {
+            await flushBoard(vault, revision: boardRevision)
+            guard self.vault === vault, pendingBoardChanges.isEmpty else { return }
+        }
         let revision = boardRevision
         do {
             let stored = try await vault.loadBoard()
@@ -286,16 +292,21 @@ public final class ClipStore: ObservableObject {
         var snapshot = layout
         snapshot.resetViewport()
         board = snapshot
-        Task {
-            do {
-                let saved = try await vault.saveBoard(snapshot, changed: changed)
-                guard self.vault === vault, revision == boardRevision else { return }
-                board = saved
-                boardError = nil
-            } catch {
-                guard self.vault === vault, revision == boardRevision else { return }
-                boardError = "Canvas couldn’t save. " + error.localizedDescription
-            }
+        pendingBoardChanges.formUnion(changed)
+        Task { await flushBoard(vault, revision: revision) }
+    }
+
+    private func flushBoard(_ vault: EncryptedVault, revision: Int) async {
+        guard self.vault === vault, revision == boardRevision, !pendingBoardChanges.isEmpty else { return }
+        do {
+            let saved = try await vault.saveBoard(board, changed: pendingBoardChanges)
+            guard self.vault === vault, revision == boardRevision else { return }
+            pendingBoardChanges.removeAll()
+            board = saved
+            boardError = nil
+        } catch {
+            guard self.vault === vault, revision == boardRevision else { return }
+            boardError = "Canvas edits are waiting to sync. " + error.localizedDescription
         }
     }
 
