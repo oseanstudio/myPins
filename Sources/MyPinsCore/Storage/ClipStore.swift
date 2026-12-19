@@ -851,6 +851,38 @@ public final class ClipStore: ObservableObject {
         await editClip(id: clip.id) { $0 = clip }
     }
 
+    func transferPins(_ pins: [Clip], to folder: URL, move: Bool, onProgress: (Int) -> Void) async throws -> Int {
+        guard let vault, isUnlocked, !isBusy else { throw NoteIssue.unavailable }
+        isBusy = true
+        vaultRevision += 1
+        defer { isBusy = false }
+        let scoped = folder.startAccessingSecurityScopedResource()
+        defer { if scoped { folder.stopAccessingSecurityScopedResource() } }
+        let root = folder.standardizedFileURL.resolvingSymlinksInPath()
+        guard root != vaultStatus?.vaultURL.standardizedFileURL.resolvingSymlinksInPath(),
+              ["clips","media","vault-meta.json"].allSatisfy({ name in
+                  (try? root.appendingPathComponent(name).resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false
+              }) else { throw EncryptedVaultError.missingVault }
+        let keys = appSupportDirectory.appendingPathComponent("Vault Keys", isDirectory: true)
+        let destination = try EncryptedVault(vaultURL: folder, locationKind: .customFolder,
+            keyStore: LocalVaultKeyStore(directory: keys, vaultURL: folder), openExisting: true)
+        guard await destination.isUnlocked else { throw EncryptedVaultError.vaultLocked }
+        var count = 0
+        for (index, pin) in pins.enumerated() {
+            guard self.vault === vault, isUnlocked, !Task.isCancelled else { break }
+            do {
+                let changed = try await vault.transfer(pin, to: destination, move: move)
+                guard self.vault === vault else { throw NoteIssue.unavailable }
+                if let changed { try await searchIndex.upsert(changed) }
+                count += 1
+            } catch { /* Incomplete copies never authorize removing a source. */ }
+            onProgress(index + 1)
+        }
+        guard self.vault === vault else { throw NoteIssue.unavailable }
+        try await reloadLibrary(for: vault)
+        return count
+    }
+
     func snapshot(_ clip: Clip) async -> Bool {
         guard let vault, isUnlocked, let url = WebSnapshot.link(clip) else { return false }
         do {

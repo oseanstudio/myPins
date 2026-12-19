@@ -150,6 +150,7 @@ struct BatchBar: View {
     @ObservedObject var store: ClipStore
     @State private var editing = false
     @State private var sharingFiles = false
+    @State private var transferring = false
     @State private var namingStack = false
     @State private var stackName = ""
     @State private var deleting = false
@@ -170,6 +171,7 @@ struct BatchBar: View {
                     Button("Delete Permanently", role: .destructive) { deleting = true }
                 } else {
                     Button("Edit Pins", systemImage: "pencil") { editing = true }
+                    Button("Transfer to Library…", systemImage: "folder.badge.arrow.forward") { transferring = true }
                     Menu("Stack", systemImage: "square.stack.3d.up") {
                         Button("New Stack…") { stackName = ""; namingStack = true }
                         ForEach(store.stackChildren) { child in
@@ -216,6 +218,7 @@ struct BatchBar: View {
                 }
             }.disabled(ids.isEmpty).fixedSize()
         }
+        .sheet(isPresented: $transferring) { LibraryTransfer(store: store, pins: pins) }
         .sheet(isPresented: $sharingFiles) { ShareOriginals(store: store, pins: pins) }
         .alert("New Stack", isPresented: $namingStack) {
             TextField("Stack name", text: $stackName)

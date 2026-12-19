@@ -44,6 +44,8 @@ On a Mac or hardware keyboard, **⌘K** opens Quick Actions in the library. Sear
 
 **Crop & Rotate** saves a new PNG and keeps the original image. The editor uses a still frame for animated images. Connected Markdown and text files have a pencil button. Saving there updates the original file. The editor checks for changes before writing.
 
+**Transfer to Library** in the selection menu copies pins to a different existing library. It must have a usable saved key on this device. Choose **Move** to send originals to Trash after the copies are verified. If a source changes while copying, it stays in place and a copy may already exist. The command preserves pin IDs, media, tags and collection paths. Board layouts, empty folders and drawings stay in the original library.
+
 **Clean Up Library** compares exact links and identical uploaded files across the library, including archived pins. Review sizes and collections before moving a pin to Trash. Shared media is already stored once. Reported sizes use original file bytes and include cloud-only attachments. Enable **Reuse identical file uploads** to add an existing active file pin to a new collection on this device. Leave it off for separate pins.
 
 In Info, **Copy Tags** copies tags shared by all selected pins. **Paste Tags** previews comma-separated or line-separated tags before adding them.

@@ -792,6 +792,37 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(ShareOriginals.originals([trashed, pin, pin]), [media])
     }
 
+    func testTransferReencryptsAndChecksConflictBeforeTrashing() async throws {
+        let source = try EncryptedVault(vaultURL: makeTempDir(), keyStore: MemoryKeyStore())
+        let destination = try EncryptedVault(vaultURL: makeTempDir(), keyStore: MemoryKeyStore())
+        let bytes = Data("sample".utf8)
+        let file = try await source.storeMedia(data: bytes, originalURL: "source", mimeType: "text/plain", kind: .document)
+        let pin = Clip(url: Clip.clipboardFileURL, media: [file], tags: ["shared"], folder: "A/B")
+        try await source.saveClip(pin)
+        let moved = try await source.transfer(pin, to: destination, move: true)
+        XCTAssertNotNil(moved?.trashedAt)
+        let saved = try await destination.loadAllClips()
+        XCTAssertEqual(saved.first?.folder,"A/B")
+        XCTAssertNil(saved.first?.trashedAt)
+        let result = try await destination.loadMediaData(for: file)
+        XCTAssertEqual(result, bytes)
+        do {
+            _ = try await source.transfer(pin, to: destination, move: true)
+            XCTFail("Must not overwrite an existing pin")
+        } catch NoteIssue.conflict {}
+        var newer = pin
+        newer.notes = "Edited elsewhere"
+        try await source.saveClip(newer)
+        let second = try EncryptedVault(vaultURL: makeTempDir(), keyStore: MemoryKeyStore())
+        do {
+            _ = try await source.transfer(pin, to: second, move: true)
+            XCTFail("Must keep a changed source")
+        } catch NoteIssue.conflict {}
+        let originals = try await source.loadAllClips()
+        XCTAssertNil(originals.first?.trashedAt)
+        XCTAssertEqual(originals.first?.notes, "Edited elsewhere")
+    }
+
     func testCleanupGroupsExactFilesAndURLsOnly() async throws {
         let file = ArchivedMedia(originalURL: "", encryptedFilename: "one", mimeType: "image/png", byteSize: 120, sha256: "one")
         let a = Clip(url: Clip.clipboardFileURL, media: [file], folder: "First")

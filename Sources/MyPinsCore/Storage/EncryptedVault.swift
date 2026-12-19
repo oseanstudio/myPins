@@ -625,6 +625,42 @@ public actor EncryptedVault {
         try files.write(encrypted, to: destination)
     }
 
+    private func insertTransferredPin(_ pin: Clip) throws {
+        guard let masterKey, !containsClip(id: pin.id) else { throw NoteIssue.conflict }
+        let target = clipsDirectory.appendingPathComponent(pin.id.uuidString + ".clip.enc")
+        let bytes = try encoder.encode(pin)
+        let encrypted = try VaultCrypto.seal(bytes, using: masterKey)
+        try encrypted.write(to: target, options: .withoutOverwriting)
+        guard try VaultCrypto.open(files.data(at: target), using: masterKey) == bytes else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+    }
+
+    func transfer(_ pin: Clip, to other: EncryptedVault, move: Bool) async throws -> Clip? {
+        guard other !== self, pin.trashedAt == nil, pin.archiveStatus != .partial,
+              await other.isUnlocked, !(await other.containsClip(id: pin.id)) else { throw NoteIssue.conflict }
+        for file in pin.media {
+            try Task.checkCancellation()
+            let bytes = try loadMediaData(for: file)
+            let stored = try await other.storeMedia(data: bytes, originalURL: file.originalURL,
+                mimeType: file.mimeType, kind: file.kind, altText: file.altText, originalFilename: file.filename)
+            guard stored.sha256 == file.sha256, stored.encryptedFilename == file.encryptedFilename,
+                  try await other.loadMediaData(for: stored) == bytes else { throw CocoaError(.fileReadCorruptFile) }
+        }
+        try Task.checkCancellation()
+        try await other.insertTransferredPin(pin)
+        guard move else { return nil }
+        try Task.checkCancellation()
+        let expected = try encoder.encode(pin)
+        return try editClip(id: pin.id) { current in
+            let compare = JSONEncoder()
+            compare.dateEncodingStrategy = .iso8601
+            compare.outputFormatting = [.sortedKeys]
+            guard try compare.encode(current) == expected else { throw NoteIssue.conflict }
+            current.trashedAt = Date()
+        }
+    }
+
     func insertNote(_ note: Clip) throws {
         guard note.url == Clip.clipboardTextURL, !containsClip(id: note.id) else { throw NoteIssue.conflict }
         try saveClip(note)
