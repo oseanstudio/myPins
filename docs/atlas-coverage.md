@@ -1,0 +1,31 @@
+# Atlas workflow coverage in myPins 0.6.10
+
+This is a release checklist for the [Atlas feature overview](https://atlasformac.com/) and [release notes](https://atlasformac.com/release-notes). See the [myPins guide](setup.md) for controls and setup.
+
+| Workflow | Available in myPins | Verification boundary |
+| --- | --- | --- |
+| Browse | Grid, waterfall, justified rows, list, Infinity, canvas, per-library appearance, caption details and gallery positions | Layout tests cover phone and desktop sizes. Physical scrolling, pointer use and large-library performance need device checks. |
+| Collect | Nested collections, multiple memberships, tag folders, source groups, Inbox, stacks, saved filters, undo and redo | Tests cover duplicate branches, counts, conflicting edits and moving pins out of Trash. |
+| Capture | Mac menu drops, browser picker, in-page Quick Save, selection notes, screenshot cropping and batch imports | Browser tests use fixtures and simulated extension APIs. The picker accepts up to 180 URLs. Signed-in sites may provide only a link. |
+| View and edit | PDFs, movie playback, covers, Quick Look, slideshows, crop and rotate | Crop and rotate save a copy. Quick Look displays the first attachment. Live, encrypted and discontinuous HLS are excluded. |
+| Search | Text, OCR, labels, colors, site, source, duration, dimensions and similarity | Recognition depends on media availability and device support. |
+| Storage | Encrypted local and iCloud Drive vaults, connected folders, Eagle browsing, library transfers | LiveContainer may require a first folder grant. A successful package build cannot verify two-device sync. |
+| Drawing | Mac and touch canvas transforms, groups and synced ink | Merge and geometry tests run in CI. Pencil and live device round trips need physical hardware. |
+| Assistants | Reference search, tags and collections from an export, editable note drafts, CLI review of imports | Assistants work on user-chosen files. Direct live vault edits, image transforms and folder management through MCP remain open. |
+| Browser distribution | Chrome ZIP, Firefox development ZIP, Safari build from source | Safari CI verifies an unsigned extension bundle. Signed Safari distribution remains open. |
+
+## Reproduce the checks
+
+- On a Mac run `swift test` and `node scripts/test-reference-server.cjs "$(swift build --show-bin-path)/myPins"` after building the executable.
+- Run `node scripts/test-browser-picker.cjs` from the repository root. With Playwright and its Chromium, Firefox and WebKit engines installed, run `node scripts/test-browser-ui.cjs`.
+- Run the Safari extension check in GitHub Actions to validate Xcode conversion and packaged resources.
+
+## Device acceptance
+
+Use a disposable test library and two devices signed into the same iCloud account. Do not publish vault contents or identifiers in test logs.
+
+1. Save a link and image on Mac. Confirm both appear once on the phone. Open the image to fetch its bytes, then reopen it offline.
+2. Add the same pin to two sibling collections on the phone. Check the parent count on Mac. Rename one child on Mac and confirm the other membership survives.
+3. Move a canvas pin on Mac and draw beside it on iPad. Confirm position and ink after relaunching both apps.
+4. Change a title on Mac and a different field on iPhone. After both updates appear, undo the title change and check that the phone edit survives.
+5. Preview an attachment in Gallery, Infinity and Canvas. Close the preview and lock the vault. Verify the preview no longer shows library content.
