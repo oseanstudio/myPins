@@ -753,14 +753,22 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(edited, board)
         edited.transform([ids[0]], around: .zero, translation: CGSize(width: 10, height: 14))
         try await phone.saveBoard(edited, changed: [ids[0]])
-        _ = try await phone.editClip(id: ids[1]) { $0.tags = ["Mobile"] }
+        _ = try await phone.editClip(id: ids[1]) {
+            $0.tags = ["Mobile"]
+            $0.stackPath = ["Inspiration", "Details"]
+        }
         let merged = try await mac.loadBoard()
         XCTAssertEqual(merged, edited)
         let saved = try await mac.loadAllClips()
         XCTAssertEqual(saved.first { $0.id == ids[1] }?.tags, ["Mobile"])
+        XCTAssertEqual(saved.first { $0.id == ids[1] }?.stackPath, ["Inspiration", "Details"])
+        _ = try await mac.editClip(id: ids[1]) { $0.folder = "Moved" }
         let reopened = try EncryptedVault(vaultURL: library, locationKind: .iCloudDrive, keyStore: keys, openExisting: true)
         let restored = try await reopened.loadAllClips()
         XCTAssertEqual(restored.count, 7)
+        let moved = try XCTUnwrap(restored.first { $0.id == ids[1] })
+        XCTAssertEqual(moved.folder, "Moved")
+        XCTAssertEqual(moved.stackPath, ["Inspiration", "Details"])
     }
 
     @MainActor

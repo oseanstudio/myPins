@@ -9,10 +9,16 @@ button:disabled{opacity:.5;cursor:default}#save,#page{background:#126bd8;color:#
 #grid button{padding:0;aspect-ratio:1;overflow:hidden;position:relative;border:3px solid transparent}
 img{width:100%;height:100%;object-fit:cover}button[aria-pressed=true]{border-color:#278aff!important}
 button[aria-pressed=true]::after{content:"✓";background:#126bd8;position:absolute;top:4px;right:4px;color:white;padding:3px 6px;border-radius:20px}
+nav{display:flex;gap:6px;align-items:center}select{font:inherit;flex:1}nav button{padding:6px 8px}
+#grid button.video::before{content:"▶ Video";position:absolute;left:4px;bottom:4px;background:#111c;color:white;border-radius:4px;padding:3px 5px}
 p{line-height:1.4}footer button{flex:1}
 </style></head><body>
 <header><h1>myPins</h1><button id="page">Save Page</button></header>
-<p id="message" role="status">Looking for images on this page…</p>
+<p id="message" role="status">Looking for media on this page…</p>
+<nav aria-label="Media selection">
+<select id="filter" aria-label="Filter media"><option value="all">All media</option><option value="large">Large images (≥1024 px)</option><option value="video">Videos</option><option value="image">Images</option></select>
+<button id="pick" disabled>Select up to 20</button><button id="clear" disabled>Clear</button>
+</nav><p></p>
 <div id="grid"></div>
 <footer><button id="shot">Copy Screenshot</button><button id="save" disabled>Save Selected</button></footer>
 <script src="picker.js"></script></body></html>

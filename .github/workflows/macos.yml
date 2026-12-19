@@ -21,6 +21,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Check browser media picker
+        run: node scripts/test-browser-picker.cjs
+
       - name: Test
         run: swift test --disable-sandbox -Xswiftc -module-cache-path -Xswiftc "$RUNNER_TEMP/mypins-swift-cache"
 

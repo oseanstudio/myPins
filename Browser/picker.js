@@ -37,6 +37,21 @@ async function start() {
   const [{result}] = await api.scripting.executeScript({
     target:{tabId:tab.id}, func:() => {
       const found = new Map();
+      for (const movie of document.querySelectorAll("video")) {
+        if (found.size >= 60) break;
+        const url = movie.currentSrc || movie.src || movie.querySelector("source[src]")?.src;
+        if (!url || !/^https?:\/\//i.test(url) || found.has(url)) continue;
+        let preview = "";
+        if (movie.readyState >= 2 && !movie.mediaKeys) {
+          try {
+            const c = document.createElement("canvas");
+            c.width = 160; c.height = 120;
+            c.getContext("2d").drawImage(movie,0,0,160,120);
+            preview = c.toDataURL("image/jpeg",0.75);
+          } catch {}
+        }
+        found.set(url,{url,preview,kind:"video",label:movie.title.slice(0,80) || "Video " + (found.size+1)});
+      }
       for (const img of document.images) {
         if (found.size >= 180) break;
         if (img.naturalWidth < 90 || img.naturalHeight < 90) continue;
@@ -52,15 +67,16 @@ async function start() {
           c.getContext("2d").drawImage(img,(img.naturalWidth-size)/2,(img.naturalHeight-size)/2,size,size,0,0,160,160);
           preview = c.toDataURL("image/jpeg",0.75);
         } catch {}
-        found.set(url,{url,preview,label:img.alt.slice(0,80) || img.naturalWidth+" × "+img.naturalHeight});
+        found.set(url,{url,preview,kind:"image",size:Math.max(img.naturalWidth,img.naturalHeight),label:img.alt.slice(0,80) || img.naturalWidth+" × "+img.naturalHeight});
       }
       return [...found.values()];
     }
   });
-  for (const {url,preview,label} of result.filter(entry => safe(entry.url))) {
+  const cards = result.filter(entry => safe(entry.url)).map(({url, preview, label, kind, size}) => {
     const button = document.createElement("button");
     button.title = label;
-    button.setAttribute("aria-pressed","false");
+    button.className = kind;
+    button.setAttribute("aria-label",label);
     if (preview) {
       const img = document.createElement("img");
       img.src = preview;
@@ -70,14 +86,38 @@ async function start() {
     button.onclick = () => {
       if (selected.has(url)) selected.delete(url);
       else if (selected.size < 20) selected.add(url);
-      else return message("Choose up to 20 images at once.");
-      button.setAttribute("aria-pressed",String(selected.has(url)));
-      get("save").disabled = !selected.size;
-      get("save").textContent = selected.size ? "Save Selected ("+selected.size+")" : "Save Selected";
-      message(selected.size ? "Choose a collection on your Mac after clicking Save." : "Choose up to 20 images.");
+      else return message("Choose up to 20 items at once.");
+      refresh();
     };
     get("grid").append(button);
+    return {button,url,kind,size};
+  });
+  function refresh() {
+    const filter = get("filter").value;
+    let visible = 0, available = 0;
+    for (const {button,url,kind,size} of cards) {
+      button.hidden = !(filter === "all" || filter === kind || (filter === "large" && size >= 1024));
+      button.setAttribute("aria-pressed",String(selected.has(url)));
+      if (!button.hidden) {
+        visible++;
+        if (!selected.has(url)) available++;
+      }
+    }
+    const count = selected.size;
+    get("save").disabled = get("clear").disabled = !count;
+    get("pick").disabled = !available || count === 20;
+    get("save").textContent = count ? "Save Selected (" + count + ")" : "Save Selected";
+    message(visible ? visible + " items shown. Choose up to 20." : "No matching media on this page.");
   }
-  message(get("grid").childElementCount ? "Choose up to 20 images." : "No large images found.");
+  get("clear").onclick = () => { selected.clear(); refresh(); };
+  get("filter").onchange = () => { selected.clear(); refresh(); };
+  get("pick").onclick = () => {
+    for (const {url,button} of cards) {
+      if (selected.size >= 20) break;
+      if (!button.hidden) selected.add(url);
+    }
+    refresh();
+  };
+  refresh();
 }
-start().catch(() => message("This browser restricts access to images on this page."));
+start().catch(() => message("This browser restricts access to media on this page."));
