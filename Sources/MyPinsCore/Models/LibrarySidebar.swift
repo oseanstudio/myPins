@@ -9,6 +9,9 @@ public struct LibrarySidebar: View {
     let compact: Bool
     @AppStorage("collectionSidebarWidth") private var width = 238.0
     @GestureState private var resize: CGFloat = 0
+    @AppStorage("sidebarAlphabetical") private var alphabetical = false
+    @AppStorage("sidebarSources") private var showSources = true
+    @AppStorage("sidebarCollections") private var showCollections = true
     @State private var collapsed = Set<String>()
     @State private var selecting = false
     @State private var anchor: String?
@@ -26,10 +29,13 @@ public struct LibrarySidebar: View {
     }
 
     private var visible: [String] {
-        store.folders.filter { path in !collapsed.contains { path.hasPrefix($0 + "/") } }
+        guard showCollections else { return [] }
+        let rows = alphabetical ? CollectionTree.ordered(store.folders.sorted { $0.localizedStandardCompare($1) == .orderedAscending }) : store.folders
+        return rows.filter { path in !collapsed.contains { path.hasPrefix($0 + "/") } }
     }
 
     private func select(_ paths: Set<String>, focus: String?, filter: ClipFilter = .all) {
+        if PinSource.allCases.contains(where: { $0.query == store.searchQuery }) { store.searchQuery = "" }
         if !store.stackPath.isEmpty { store.showStack([]) }
         store.selectedFilter = filter
         store.selectedFolder = focus
@@ -111,6 +117,7 @@ public struct LibrarySidebar: View {
             Task { await store.moveClip(pin, toFolder: path) }
             return true
         }
+        if before && alphabetical { alphabetical = false }
         let action: CollectionChange = before ? .before(path) : .move(path)
         guard (try? action.plan(paths, paths: store.folders)) != nil else { return false }
         collapsed.remove(path)
@@ -157,9 +164,11 @@ public struct LibrarySidebar: View {
                 }.accessibilityLabel(collapsed.contains(path) ? "Expand" : "Collapse")
             } else { Color.clear.frame(width: 18, height: 1) }
             Button { tap(path) } label: {
+                HStack {
                 Label(title, systemImage: selecting ? (selected ? "checkmark.circle.fill" : "circle") : "folder")
                     .lineLimit(1).frame(maxWidth: .infinity, minHeight: compact ? 44 : 32, alignment: .leading)
-                    .contentShape(Rectangle())
+                counter(store.sidebarCounts.paths[path])
+                }.contentShape(Rectangle())
             }
         }
         .buttonStyle(.plain)
@@ -194,10 +203,39 @@ public struct LibrarySidebar: View {
         return .handled
     }
 
+    private func counter(_ value: Int?) -> some View {
+        Text(String(value ?? 0)).font(.caption.monospacedDigit()).foregroundStyle(.secondary).padding(.trailing, 6)
+    }
+
+    @ViewBuilder private var sourceRows: some View {
+        if !store.sidebarCounts.sources.isEmpty {
+            DisclosureGroup("Sources", isExpanded: $showSources) {
+                ForEach(PinSource.allCases, id: \.self) { source in
+                    if let count = store.sidebarCounts.sources[source] {
+                        Button {
+                            select([], focus: nil)
+                            store.searchQuery = source.query
+                            if compact { store.showsSidebar = false }
+                        } label: {
+                            HStack {
+                                Label(source.rawValue, systemImage: "globe")
+                                Spacer()
+                                counter(count)
+                            }
+                            .padding(.leading, 8).frame(minHeight: compact ? 44 : 32)
+                            .background(store.searchQuery == source.query ? Color.accentColor.opacity(0.19) : .clear, in: RoundedRectangle(cornerRadius: 7))
+                            .contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                    }
+                }
+            }.padding(.vertical, 4)
+        }
+    }
+
     public var body: some View {
         VStack(spacing: 6) {
             HStack {
-                Text("Collections").font(.headline)
+                Text("Library").font(.headline)
                 Spacer()
                 Button(selecting ? "Done" : "Select") { selecting.toggle() }
                 if !store.folderSelection.isEmpty {
@@ -216,14 +254,31 @@ public struct LibrarySidebar: View {
                                 if compact { store.showsSidebar = false }
                             } label: {
                                 let icons: [ClipFilter:String] = [.all:"square.grid.2x2", .inbox:"tray", .favorites:"heart", .archived:"archivebox", .trash:"trash"]
-                                Label(filter.rawValue, systemImage: icons[filter] ?? "folder")
+                                HStack {
+                                    Label(filter.rawValue, systemImage: icons[filter] ?? "folder")
+                                    Spacer()
+                                    counter(store.sidebarCounts.filters[filter])
+                                }
                                     .padding(.leading, 8).frame(maxWidth: .infinity, minHeight: compact ? 44 : 32, alignment: .leading)
-                                    .background(store.selectedFolder == nil && store.selectedFilter == filter ? Color.accentColor.opacity(0.19) : .clear, in: RoundedRectangle(cornerRadius: 7))
+                                    .background(store.selectedFolder == nil && store.selectedFilter == filter && !store.searchQuery.hasPrefix("source:") ? Color.accentColor.opacity(0.19) : .clear, in: RoundedRectangle(cornerRadius: 7))
                                     .contentShape(Rectangle())
                             }.buttonStyle(.plain)
                             .dropDestination(for: CollectionDrag.self) { values, _ in dropOnFilter(values, filter: filter) }
                         }
                         Divider().padding(.vertical, 4)
+                        sourceRows
+                        HStack {
+                            Button {
+                                showCollections.toggle()
+                            } label: {
+                                Label("Collections", systemImage: showCollections ? "chevron.down" : "chevron.right")
+                            }.buttonStyle(.plain)
+                            Spacer()
+                            Menu {
+                                Button("Manual Order", systemImage: alphabetical ? "list.bullet" : "checkmark") { alphabetical = false }
+                                Button("Alphabetical", systemImage: alphabetical ? "checkmark" : "textformat.abc") { alphabetical = true }
+                            } label: { Image(systemName: "arrow.up.arrow.down") }.fixedSize().accessibilityLabel("Sort collections")
+                        }.padding(.vertical, 5)
                         let parents = Set(store.folders.compactMap { item in item.lastIndex(of: "/").map { String(item[..<$0]) } })
                         ForEach(visible, id: \.self) { path in row(path, branch: parents.contains(path)).id(path) }
                         Button("New Collection", systemImage: "folder.badge.plus") { edit("") }
@@ -257,6 +312,7 @@ public struct LibrarySidebar: View {
                 if renaming { change(.rename(title), [parent]) }
                 else {
                     let path = parent.isEmpty ? title : parent + "/" + title
+                    showCollections = true
                     collapsed.remove(parent)
                     Task { await store.saveCollections(store.folders + [path]) }
                 }

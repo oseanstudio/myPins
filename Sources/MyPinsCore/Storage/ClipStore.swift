@@ -109,6 +109,7 @@ public final class ClipStore: ObservableObject {
     private var boardRevision = 0
     private var pendingBoardChanges: Set<UUID> = []
     @Published public private(set) var recentClips: [Clip] = []
+    @Published private(set) var sidebarCounts = SidebarCounts()
     @Published public private(set) var folders: [String] = []
     @Published public private(set) var vaultStatus: VaultStatus?
     @Published public private(set) var isUnlocked: Bool = false
@@ -291,6 +292,7 @@ public final class ClipStore: ObservableObject {
         isUnlocked = false
         selecting = false
         clips = []
+        sidebarCounts = SidebarCounts()
         stackPath = []; stackChildren = []; similarPin = nil
         recentClips = []
         folders = []
@@ -578,6 +580,8 @@ public final class ClipStore: ObservableObject {
         guard self.vault === vault, revision == vaultRevision else { return }
         recentClips = recent
         vaultStatus = status
+        let counts = await searchIndex.sidebarCounts()
+        if self.vault === vault, revision == vaultRevision, counts != sidebarCounts { sidebarCounts = counts }
     }
 
     public func setSortMode(_ mode: SortMode) {

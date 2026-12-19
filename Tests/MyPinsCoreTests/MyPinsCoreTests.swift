@@ -647,6 +647,25 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(GalleryNavigation.edgeStep(1000, height: 500), 32)
     }
 
+    func testSidebarCountsDistinctPinsAndRecognizesOriginalSources() {
+        var post = Clip(url: "https://cdn.example.org/picture.jpg")
+        post.sourceLinks = ["https://mobile.twitter.com/person/status/123"]
+        post.folder = "Art/Photo"
+        post.additionalFolders = ["Art/Design", "Other"]
+        post.isFavorite = true
+        let unrelated = Clip(url: "https://notx.com/a")
+        var old = Clip(url: "https://instagram.com/p/1")
+        old.isArchived = true
+        var deleted = Clip(url: "https://x.com/person/status/1")
+        deleted.trashedAt = Date()
+        let counts = SidebarCounts([post,unrelated,old,deleted])
+        XCTAssertEqual(counts.paths, ["Art":1,"Art/Photo":1,"Art/Design":1,"Other":1])
+        XCTAssertEqual(counts.filters, [.all:2,.inbox:1,.favorites:1,.archived:1,.trash:1])
+        XCTAssertEqual(counts.sources, [.x:1])
+        let results = LibraryQuery("source:x").apply([post,unrelated], folder: nil, filter: .all, sort: .newest, limit: 50)
+        XCTAssertEqual(results.map(\.id), [post.id])
+    }
+
     func testHistoryMergesOnlyEditedFieldsAndPreflightsBatches() async throws {
         let dir = try makeTempDir()
         let vault = try EncryptedVault(vaultURL: dir, keyStore: MemoryKeyStore())

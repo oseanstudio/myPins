@@ -304,6 +304,7 @@ public actor SearchIndex {
             try Self.writeClip(clip, db: db)
         }
         vectors[clip.id] = nil
+        cachedSidebar = nil
         indexed?[clip.id] = clip
     }
 
@@ -407,6 +408,7 @@ public actor SearchIndex {
             try Self.remove(id, from: db)
         }
         vectors[id] = nil
+        cachedSidebar = nil
         indexed?[id] = nil
     }
 
@@ -437,7 +439,18 @@ public actor SearchIndex {
             }
         }
         vectors = vectors.filter { next[$0.key] != nil && previous?[$0.key] == next[$0.key] }
+        cachedSidebar = nil
         indexed = next
+    }
+
+    private var cachedSidebar: SidebarCounts?
+
+    func sidebarCounts() -> SidebarCounts {
+        if let cachedSidebar { return cachedSidebar }
+        guard let indexed else { return SidebarCounts() }
+        let counts = SidebarCounts(indexed.values)
+        cachedSidebar = counts
+        return counts
     }
 
     func matchingFile(_ hash: String) -> UUID? {

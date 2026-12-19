@@ -21,6 +21,56 @@ extension Clip {
     }
 }
 
+enum PinSource: String, CaseIterable, Sendable {
+    case x = "X", instagram = "Instagram", pinterest = "Pinterest", youtube = "YouTube", bluesky = "Bluesky", threads = "Threads", tiktok = "TikTok"
+    var query: String { "source:" + rawValue.lowercased() }
+
+    static func identify(_ clip: Clip) -> Self? {
+        for address in [clip.url] + (clip.sourceLinks ?? []) {
+            guard let host = URL(string: address)?.host?.lowercased() else { continue }
+            let domain = host.split(separator: ".").suffix(2).joined(separator: ".")
+            switch domain {
+            case "x.com", "twitter.com", "vxtwitter.com", "fxtwitter.com", "twimg.com": return .x
+            case "instagram.com", "cdninstagram.com": return .instagram
+            case "pinterest.com", "pin.it", "pinimg.com": return .pinterest
+            case "youtube.com", "youtu.be": return .youtube
+            case "bsky.app", "bsky.social": return .bluesky
+            case "threads.net", "threads.com": return .threads
+            case "tiktok.com": return .tiktok
+            default: continue
+            }
+        }
+        return nil
+    }
+}
+
+struct SidebarCounts: Equatable, Sendable {
+    var filters = [ClipFilter:Int]()
+    var paths = [String:Int]()
+    var sources = [PinSource:Int]()
+
+    init() {}
+    init(_ pins: some Sequence<Clip>) {
+        for pin in pins {
+            if pin.trashedAt != nil { filters[.trash, default: 0] += 1; continue }
+            if pin.isArchived { filters[.archived, default: 0] += 1; continue }
+            filters[.all, default: 0] += 1
+            if pin.isFavorite { filters[.favorites, default: 0] += 1 }
+            if pin.paths.isEmpty { filters[.inbox, default: 0] += 1 }
+            if !pin.media.isEmpty { filters[.withMedia, default: 0] += 1 }
+            if let source = PinSource.identify(pin) { sources[source, default: 0] += 1 }
+            var seen = Set<String>()
+            for path in pin.paths {
+                var prefix = ""
+                for part in path.split(separator: "/") {
+                    prefix += (prefix.isEmpty ? "" : "/") + part
+                    if seen.insert(prefix).inserted { paths[prefix, default: 0] += 1 }
+                }
+            }
+        }
+    }
+}
+
 struct LibraryQuery {
     var text = ""
     var groups = [String:Set<String>]()
@@ -29,7 +79,7 @@ struct LibraryQuery {
         var words = [String]()
         for token in raw.split(whereSeparator: \.isWhitespace) {
             let parts = token.lowercased().split(separator: ":", maxSplits: 1).map(String.init)
-            if parts.count == 2, ["tag","taggroup","author","by","site","type","color","shape","has","is","before","after","location","stack","larger","smaller","longer","shorter","width","height"].contains(parts[0]) {
+            if parts.count == 2, ["source","tag","taggroup","author","by","site","type","color","shape","has","is","before","after","location","stack","larger","smaller","longer","shorter","width","height"].contains(parts[0]) {
                 terms.append((parts[0],parts[1].removingPercentEncoding ?? parts[1]))
             } else { words.append(String(token)) }
         }
@@ -63,6 +113,7 @@ struct LibraryQuery {
                         return key == "longer" ? duration > threshold : duration < threshold
                     }
                 case "author", "by": return [clip.uploaderHandle,clip.uploaderDisplayName].contains { $0?.localizedCaseInsensitiveContains(value) == true }
+                case "source": return PinSource.identify(clip)?.rawValue.lowercased() == value
                 case "site":
                     guard let host = URL(string: clip.url)?.host?.lowercased() else { return false }
                     return host == value || host.hasSuffix("." + value)

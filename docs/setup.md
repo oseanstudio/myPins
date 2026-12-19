@@ -6,6 +6,8 @@ Use the sidebar button beside the collection bar to see nested collections. On i
 
 Drop folders on another folder to nest them, or at the top edge of a row to insert before it. The menu can also return folders to the top level. Removing collections leaves pins in the library and preserves other memberships. **Archive Pins** archives the matching pins across all their collections. **Copy References for Agent** places titles, source URLs and myPins links for active pins on the clipboard. Review the text before sharing.
 
+The sidebar counts each pin once per parent, even when several subcollections contain it. Use the arrow menu to sort collections alphabetically or restore manual order. Sources groups active posts by site, including media with a saved original URL. Try `source:x` or `source:instagram` in search.
+
 Drag the right edge to resize the sidebar. Double-click the edge to restore its default width. Duplicate Collection creates a sibling with the same nested structure and memberships, sharing the original pins and media. Drag pins onto Inbox, Favorites, Archived or Trash to apply that action.
 
 ## Undo and redo
