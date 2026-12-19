@@ -27,7 +27,7 @@ native="$products/myPins.app"
 [[ ! -d "$guest/PlugIns" ]]
 lipo "$guest/myPinsLiveContainer" -verify_arch arm64
 [[ "$(plutil -extract CFBundleIdentifier raw "$guest/Info.plist")" == org.mypins.ios ]]
-[[ "$(plutil -extract CFBundleShortVersionString raw "$guest/Info.plist")" == "${MYPINS_IOS_VERSION:-0.4.1}" ]]
+[[ "$(plutil -extract CFBundleShortVersionString raw "$guest/Info.plist")" == "${MYPINS_IOS_VERSION:-0.4.2}" ]]
 
 mkdir -p "$stage/Payload" "$dist"
 ditto "$guest" "$stage/Payload/myPins.app"

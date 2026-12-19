@@ -178,42 +178,91 @@ private struct MobileUnlockView: View {
     @State private var code = ""
     @State private var usePassphrase = false
     @State private var unlocking = false
+    @State private var manual = false
+    @State private var fingerprint: String?
+    @State private var pairingError: String?
+
+    private func pair() async {
+        guard !library.isLocal, let folder = store.vaultStatus?.vaultURL else { return }
+        while !Task.isCancelled && !store.isUnlocked && !manual {
+            do {
+                let session = try await DevicePairing(in: folder)
+                fingerprint = session.request.fingerprint
+                pairingError = nil
+                do {
+                    while !Task.isCancelled && session.request.active && !manual && !store.isUnlocked {
+                        try await Task.sleep(for: .seconds(3))
+                        if let value = try await session.approvedKey() {
+                            guard !Task.isCancelled, library.store === store, !manual else { break }
+                            await library.unlock(with: value)
+                            break
+                        }
+                    }
+                } catch {
+                    await session.request.finish()
+                    throw error
+                }
+                await session.request.finish()
+            } catch {
+                if Task.isCancelled { return }
+                fingerprint = nil
+                pairingError = "Waiting for iCloud Drive. " + error.localizedDescription
+                try? await Task.sleep(for: .seconds(10))
+            }
+        }
+    }
 
     var body: some View {
         Form {
-            Section {
-                SecureField(usePassphrase ? "Sync Passphrase" : "iPhone Setup Code", text: $code)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                PasteButton(payloadType: String.self) { strings in
-                    guard !unlocking, let pasted = strings.first else { return }
-                    code = pasted
-                    let value = pasted.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !usePassphrase, Data(base64Encoded: value)?.count == 32 else { return }
-                    unlocking = true
-                    Task {
-                        defer { unlocking = false }
-                        await library.unlock(with: value)
+            if !library.isLocal && !manual {
+                Section("Connect with your Mac") {
+                    Label("Waiting for approval", systemImage: "icloud")
+                    if let fingerprint {
+                        Text(fingerprint).font(.title2.monospaced().bold())
                     }
+                    Text("Open myPins Settings on your Mac and approve the matching device. Your library will open automatically.")
+                    if let pairingError { Text(pairingError).foregroundStyle(.secondary) }
+                    Button("Other Unlock Options") { manual = true }
                 }
-                Button("Unlock Library", systemImage: "lock.open") {
-                    let value = code
-                    unlocking = true
-                    Task {
-                        defer { unlocking = false }
-                        if usePassphrase { await library.unlock(withPassphrase: value) }
-                        else { await library.unlock(with: value) }
+                .task(id: store.vaultStatus?.vaultURL) { await pair() }
+            } else {
+                Section {
+                    SecureField(usePassphrase ? "Sync Passphrase" : "iPhone Setup Code", text: $code)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    PasteButton(payloadType: String.self) { strings in
+                        guard !unlocking, let pasted = strings.first else { return }
+                        code = pasted
+                        let value = pasted.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !usePassphrase, Data(base64Encoded: value)?.count == 32 else { return }
+                        unlocking = true
+                        Task {
+                            defer { unlocking = false }
+                            await library.unlock(with: value)
+                        }
                     }
+                    Button("Unlock Library", systemImage: "lock.open") {
+                        let value = code
+                        unlocking = true
+                        Task {
+                            defer { unlocking = false }
+                            if usePassphrase { await library.unlock(withPassphrase: value) }
+                            else { await library.unlock(with: value) }
+                        }
+                    }
+                    .disabled(code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || unlocking)
+                } header: {
+                    Text("Unlock Your Library")
+                } footer: {
+                    Text("On your Mac, choose Settings → myPins on iPhone → Copy iPhone Setup Code. Tap Paste here to connect once. This device will remember the folder and reopen it automatically.")
                 }
-                .disabled(code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || unlocking)
-            } header: {
-                Text("Unlock Your Library")
-            } footer: {
-                Text("On your Mac, choose Settings → myPins on iPhone → Copy iPhone Setup Code. Tap Paste here to connect once. This device will remember the folder and reopen it automatically.")
-            }
 
-            if store.vaultStatus?.hasPassphraseBackup == true {
-                Toggle("Use Sync Passphrase", isOn: $usePassphrase)
+                if store.vaultStatus?.hasPassphraseBackup == true {
+                    Toggle("Use Sync Passphrase", isOn: $usePassphrase)
+                }
+                if !library.isLocal {
+                    Button("Connect with Mac") { manual = false }
+                }
             }
             Button("Choose Another Folder", action: chooseFolder)
             if !library.isLocal {

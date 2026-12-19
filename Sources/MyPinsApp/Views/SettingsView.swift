@@ -18,6 +18,7 @@ struct SettingsView: View {
     @State private var locationError: String?
     @State private var iPhoneFeedback: String?
     @State private var iPhoneSetupCode: String?
+    @State private var requests: [DeviceRequest] = []
 
     var body: some View {
         Form {
@@ -39,6 +40,15 @@ struct SettingsView: View {
             Text("Keep this encrypted library in iCloud Drive and open it on your iPhone.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
+            ForEach(requests) { request in
+                Button("Approve Device " + request.fingerprint, systemImage: "checkmark.icloud") {
+                    approve(request)
+                }
+                .disabled(!store.isUnlocked || isAuthenticating)
+            }
+            if !requests.isEmpty {
+                Text("Approve only if the identifier matches your iPhone or iPad. This grants access to all pins.")
+            }
             Button("Copy iPhone Setup Code…", systemImage: "iphone.and.arrow.forward", action: setUpIPhone)
                 .disabled(!store.isUnlocked || store.isBusy || isAuthenticating)
             if let iPhoneFeedback {
@@ -53,6 +63,34 @@ struct SettingsView: View {
                         .textSelection(.enabled)
                 }
             }
+        }
+        .task(id: store.vaultStatus?.vaultURL) {
+            requests = []
+            guard let status = store.vaultStatus, status.locationKind == .iCloudDrive else { return }
+            while !Task.isCancelled {
+                let found = (try? await DeviceRequest.pending(in: status.vaultURL)) ?? []
+                if Task.isCancelled { return }
+                requests = found
+                do { try await Task.sleep(for: .seconds(3)) } catch { return }
+            }
+        }
+    }
+
+    private func approve(_ request: DeviceRequest) {
+        guard let folder = store.vaultStatus?.vaultURL else { return }
+        isAuthenticating = true
+        Task {
+            defer { isAuthenticating = false }
+            do {
+                let context = LAContext()
+                guard try await context.evaluatePolicy(.deviceOwnerAuthentication,
+                      localizedReason: "Allow device " + request.fingerprint + " to access all your pins."),
+                      store.isUnlocked, store.vaultStatus?.vaultURL == folder,
+                      let code = await store.exportRecoveryKey(), store.vaultStatus?.vaultURL == folder else { return }
+                try await request.approve(code)
+                requests.removeAll { $0.id == request.id }
+                iPhoneFeedback = "Approved. Keep myPins open on your device while iCloud syncs."
+            } catch { iPhoneFeedback = error.localizedDescription }
         }
     }
 
