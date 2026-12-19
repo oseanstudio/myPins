@@ -3,6 +3,9 @@ import SwiftUI
 
 struct LibraryTools: View {
     @ObservedObject var store: ClipStore
+    @State private var showColors = false
+    @State private var importLinks = false
+    @State private var slideshow = false
     @State private var finding = false
     @State private var phrase = ""
     @State private var commands = false
@@ -19,6 +22,10 @@ struct LibraryTools: View {
 
     var body: some View {
         Menu {
+            Button("Save Color", systemImage: "eyedropper") { showColors = true }
+            Button("Import Links", systemImage: "link.badge.plus") { importLinks = true }
+            Button("Slideshow", systemImage: "play.rectangle") { slideshow = true }
+            Divider()
             Button("Quick Actions", systemImage: "command") { commands = true }
             Button("Search by Meaning", systemImage: "sparkle.magnifyingglass") { finding = true }
             Button("Select Pins", systemImage: "checkmark.circle") { store.selecting = true }
@@ -95,6 +102,13 @@ struct LibraryTools: View {
                 .keyboardShortcut("k", modifiers: .command)
                 .frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
         }
+        .sheet(isPresented: $showColors) { ColorComposer(store: store) }
+        .sheet(isPresented: $importLinks) { LinkBatch(store: store) }
+        #if os(macOS)
+        .sheet(isPresented: $slideshow) { SlideDeck(store: store) }
+        #else
+        .fullScreenCover(isPresented: $slideshow) { SlideDeck(store: store) }
+        #endif
         .sheet(isPresented: $commands) { LibraryCommands(store: store) }
         .alert("Search by Meaning", isPresented: $finding) {
             TextField("Describe what you want to find", text: $phrase)

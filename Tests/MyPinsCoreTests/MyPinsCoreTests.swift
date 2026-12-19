@@ -763,6 +763,16 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(restored.count, 7)
     }
 
+    @MainActor
+    func testColorChipAndBatchURLs() throws {
+        let chip = try XCTUnwrap(ColorChip("#04fFb0"))
+        XCTAssertEqual(chip.hex, "04FFB0")
+        let png = try chip.png()
+        XCTAssertEqual(CIImage(data: png)?.extent.size, CGSize(width: 512, height: 512))
+        XCTAssertNil(ColorChip("zzz000"))
+        XCTAssertEqual(LinkBatch.links("https://example.org/a\nfile:///private\nhttps://example.org/a https://user:pw@example.org http://example.org/b"), ["https://example.org/a","http://example.org/b"])
+    }
+
     func testConnectedNoteRefusesConcurrentChanges() throws {
         let dir = try makeTempDir()
         let url = dir.appendingPathComponent("Note.md")

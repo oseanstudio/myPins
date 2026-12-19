@@ -85,7 +85,7 @@ final class BasicClipsDropTests: XCTestCase {
         let app = NSApplication.shared
         let receiver = Receiver()
         app.delegate = receiver
-        app.run()
+        withExtendedLifetime(receiver) { app.run() }
         """.write(to: source, atomically: true, encoding: .utf8)
         try runTool("/usr/bin/xcrun", ["swiftc", source.path, "-o", executable.path])
         try runTool("/usr/bin/codesign", ["--force", "--sign", "-", app.path])
@@ -93,6 +93,10 @@ final class BasicClipsDropTests: XCTestCase {
         XCTAssertEqual(LSRegisterURL(app as CFURL, true), 0)
         let link = try XCTUnwrap(URL(string: "\(scheme)://clip/77?q=a%2Fb&source=mypins#preview"))
         XCTAssertTrue(BasicClipsDrop.canOpen(link, with: app))
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = false
+        let running = try await NSWorkspace.shared.openApplication(at: app, configuration: config)
+        XCTAssertFalse(running.isTerminated)
         let receipt = try await BasicClipsDrop.send(link, to: app)
         XCTAssertEqual(receipt, .handedOff)
         // LaunchServices may defer the first launch on a busy build host.
