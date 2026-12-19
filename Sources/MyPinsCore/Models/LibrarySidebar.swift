@@ -81,7 +81,7 @@ public struct LibrarySidebar: View {
     }
 
     private func dropOnFilter(_ values: [CollectionDrag], filter: ClipFilter) -> Bool {
-        guard let value = values.first else { return false }
+        guard ![ClipFilter.colors, .links, .notes, .withMedia].contains(filter), let value = values.first else { return false }
         let ids: Set<UUID>
         switch value {
         case .pin(let id): ids = [id]
@@ -252,12 +252,12 @@ public struct LibrarySidebar: View {
             ScrollViewReader { reader in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 2) {
-                        ForEach([ClipFilter.all, .inbox, .favorites, .archived, .trash]) { filter in
+                        ForEach(ClipFilter.allCases) { filter in
                             Button {
                                 select([], focus: nil, filter: filter)
                                 if compact { store.showsSidebar = false }
                             } label: {
-                                let icons: [ClipFilter:String] = [.all:"square.grid.2x2", .inbox:"tray", .favorites:"heart", .archived:"archivebox", .trash:"trash"]
+                                let icons: [ClipFilter:String] = [.all:"square.grid.2x2", .inbox:"tray", .favorites:"heart", .links:"link", .notes:"note.text", .colors:"paintpalette", .withMedia:"photo.on.rectangle", .archived:"archivebox", .trash:"trash"]
                                 HStack {
                                     Label(filter.rawValue, systemImage: icons[filter] ?? "folder")
                                     Spacer()

@@ -505,6 +505,15 @@ public actor SearchIndex {
             conditions.append("c.is_archived = 0")
         case .inbox:
             conditions.append("c.is_archived = 0 AND c.folder = ''")
+        case .links:
+            conditions.append("c.is_archived = 0 AND (c.url LIKE 'https://%' OR c.url LIKE 'http://%') AND c.url NOT LIKE 'https://clipboard.local/%'")
+        case .notes:
+            conditions.append("c.is_archived = 0 AND c.url = '\(Clip.clipboardTextURL)'")
+        case .colors:
+            conditions.append("""
+            c.is_archived = 0 AND c.url = '\(Clip.clipboardFileURL)'
+            AND json_extract(CAST(c.json_blob AS TEXT), '$.visual.labels') = '["color"]'
+            """)
         case .withMedia:
             conditions.append("c.is_archived = 0 AND c.media_count > 0")
         case .favorites:

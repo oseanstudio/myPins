@@ -591,6 +591,30 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(pins.first?.paths, ["Old/Ink"])
     }
 
+    func testSidebarKindsAgreeWithSearch() async throws {
+        let index = try SearchIndex(databaseURL: makeTempDir().appendingPathComponent("index.sqlite"))
+        var color = Clip(url: Clip.clipboardFileURL, folder: "Art")
+        color.visual = VisualInfo(text: "", labels: ["color"], colors: ["0077FF"], width: 512, height: 512)
+        var deleted = Clip(url: Clip.clipboardFileURL)
+        deleted.visual = color.visual
+        deleted.trashedAt = Date()
+        let note = Clip(url: Clip.clipboardTextURL)
+        let link = Clip(url: "https://example.org/page")
+        var archived = Clip(url: "https://example.org/archived")
+        archived.isArchived = true
+        let pins = [color, deleted, note, link, archived, Clip(url: Clip.clipboardImageURL), Clip(url: Clip.clipboardFileURL)]
+        try await index.replaceAll(with: pins)
+        let counts = SidebarCounts(pins)
+        let expected: [ClipFilter: UUID] = [.colors: color.id, .links: link.id, .notes: note.id]
+        for (filter, id) in expected {
+            let matches = try await index.search(query: "", filter: filter)
+            XCTAssertEqual(matches.map(\.id), [id])
+            XCTAssertEqual(counts.filters[filter], 1)
+        }
+        let outside = try await index.search(query: "", filter: .colors, folder: "Other")
+        XCTAssertTrue(outside.isEmpty)
+    }
+
     func testNestedCollectionsInboxAndEncryptedOrder() async throws {
         let dir = try makeTempDir()
         let vault = try EncryptedVault(vaultURL: dir, keyStore: MemoryKeyStore())
@@ -673,7 +697,7 @@ final class MyPinsCoreTests: XCTestCase {
         deleted.trashedAt = Date()
         let counts = SidebarCounts([post,unrelated,old,deleted])
         XCTAssertEqual(counts.paths, ["Art":1,"Art/Photo":1,"Art/Design":1,"Other":1])
-        XCTAssertEqual(counts.filters, [.all:2,.inbox:1,.favorites:1,.archived:1,.trash:1])
+        XCTAssertEqual(counts.filters, [.all:2,.inbox:1,.favorites:1,.links:2,.archived:1,.trash:1])
         XCTAssertEqual(counts.sources, [.x:1])
         let results = LibraryQuery("source:x").apply([post,unrelated], folder: nil, filter: .all, sort: .newest, limit: 50)
         XCTAssertEqual(results.map(\.id), [post.id])

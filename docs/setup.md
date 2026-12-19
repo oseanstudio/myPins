@@ -2,6 +2,8 @@
 
 ## Collection sidebar
 
+In the library, Option-Command-1 through 9 jump to All, Inbox, Favorites, Links, Colors, Notes, Media, Archived and Trash in that order. These shortcuts clear the current search and collection. Colors shows saved swatches. To search image palettes instead, use a hex code in All.
+
 Use the sidebar button beside the collection bar to see nested collections. On iPhone this opens a sheet. On Mac use Command-click to toggle rows, Shift-click to select a range, or the arrow keys to browse. Use **Select** on touch screens. The gallery shows each matching pin once, including pins in subcollections.
 
 Drop folders on another folder to nest them, or at the top edge of a row to insert before it. The menu can also return folders to the top level. Removing collections leaves pins in the library and preserves other memberships. **Archive Pins** archives the matching pins across all their collections. **Copy References for Agent** places titles, source URLs and myPins links for active pins on the clipboard. Review the text before sharing.

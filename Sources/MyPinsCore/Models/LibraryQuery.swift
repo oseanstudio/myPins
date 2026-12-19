@@ -76,6 +76,12 @@ struct SidebarCounts: Equatable, Sendable {
             if pin.trashedAt != nil { filters[.trash, default: 0] += 1; continue }
             if pin.isArchived { filters[.archived, default: 0] += 1; continue }
             filters[.all, default: 0] += 1
+            if pin.url == Clip.clipboardTextURL { filters[.notes, default: 0] += 1 }
+            if pin.url == Clip.clipboardFileURL, pin.visual?.labels == ["color"] { filters[.colors, default: 0] += 1 }
+            let url = pin.url.lowercased()
+            if (url.hasPrefix("https://") || url.hasPrefix("http://")) && !url.hasPrefix("https://clipboard.local/") {
+                filters[.links, default: 0] += 1
+            }
             if pin.isFavorite { filters[.favorites, default: 0] += 1 }
             if pin.paths.isEmpty { filters[.inbox, default: 0] += 1 }
             if !pin.media.isEmpty { filters[.withMedia, default: 0] += 1 }

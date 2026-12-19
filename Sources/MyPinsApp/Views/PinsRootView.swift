@@ -422,7 +422,8 @@ struct PinsRootView: View {
                         }
                     }
                     .labelsHidden()
-                    .pickerStyle(.segmented)
+                    .pickerStyle(.menu)
+                    .fixedSize()
                     .onChange(of: store.selectedFilter) { _, _ in reloadSearchResults() }
 
                     if store.sortMode == .relevance {

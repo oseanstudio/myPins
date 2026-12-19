@@ -129,6 +129,15 @@ public final class ClipStore: ObservableObject {
     }
     @Published private(set) var stackPath: [String] = []
     @Published private(set) var stackChildren: [StackGroup] = []
+    func openLibraryFilter(_ filter: ClipFilter) {
+        guard isUnlocked else { return }
+        selectedFolder = nil
+        selectedFilter = filter
+        searchQuery = ""
+        similarPin = nil
+        showStack([])
+    }
+
     func showStack(_ path: [String]) {
         selection.removeAll()
         stackPath = path

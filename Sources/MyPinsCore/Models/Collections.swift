@@ -147,6 +147,22 @@ public struct CollectionBar: View {
             }
         }
         #endif
+        .background {
+            // These shortcuts are local to a visible library, including when its sidebar is closed.
+            HStack(spacing: 0) {
+                ForEach(ClipFilter.allCases) { filter in
+                    if let index = ClipFilter.allCases.firstIndex(of: filter), index < 9 {
+                        Button(filter.rawValue) {
+                            store.openLibraryFilter(filter)
+                            #if os(iOS)
+                            store.showsSidebar = false
+                            #endif
+                        }
+                        .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: [.command, .option])
+                    }
+                }
+            }.frame(width: 0, height: 0).clipped().opacity(0).allowsHitTesting(false).accessibilityHidden(true)
+        }
         .sheet(isPresented: $inspecting) { SelectionInfo(store: store) }
         .padding(.horizontal, 14).padding(.vertical, 4)
         .alert(parent.map { "New collection in " + $0 } ?? "New Collection", isPresented: $creating) {
