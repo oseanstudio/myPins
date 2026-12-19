@@ -36,6 +36,7 @@ struct SettingsView: View {
                             NSWorkspace.shared.activateFileViewerSelecting([url])
                         }
                     }
+                    AssistantSessionView(store: store, session: store.assistant, copy: copySecret)
                     Button("Export Current Results for MCP…") {
                         do { try ReferenceServer.export(store.clips) }
                         catch { NSAlert(error: error).runModal() }
@@ -314,6 +315,43 @@ struct SettingsView: View {
         item.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
         NSPasteboard.general.clearContents()
         return NSPasteboard.general.writeObjects([item])
+    }
+}
+
+private struct AssistantSessionView: View {
+    @ObservedObject var store: ClipStore
+    @ObservedObject var session: LiveAssistant
+    let copy: (String) -> Bool
+    @State private var message = ""
+    @State private var confirming = false
+
+    var body: some View {
+        if let expiry = session.expires {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Live editing until \(expiry, style: .time)").font(.headline)
+                Text("Set MYPINS_SESSION in your trusted local assistant, then run myPins with --mcp-live. Keep this key private.").font(.caption)
+                HStack {
+                    Button("Copy Session Key") {
+                        if let key = session.credential {
+                            message = copy(key) ? "Copied" : "Copy failed"
+                        }
+                    }
+                    Button("Stop Live Editing", role: .destructive) { session.stop(); message = "" }
+                    Text(message).font(.caption)
+                }
+            }
+        } else {
+            Button("Start Live Assistant Session…") { confirming = true }
+                .disabled(!store.isUnlocked)
+                .confirmationDialog("Allow live editing for 15 minutes?", isPresented: $confirming) {
+                    Button("Start Session") {
+                        do { try session.start(store) } catch { NSAlert(error: error).runModal() }
+                    }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("Anyone with the key on this Mac can read active pins and notes, edit them and organize this library. Only give it to a trusted assistant. Locking or switching libraries ends access.")
+                }
+        }
     }
 }
 

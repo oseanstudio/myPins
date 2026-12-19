@@ -115,8 +115,8 @@ enum LocalBridge {
         let fd = try LocalBridge.socket(id, server: true)
         let queue = DispatchQueue(label: "org.mypins.live")
         let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
-        source.setCancelHandler { close(fd); unlink(LocalBridge.socketPath(id)) }
-        source.setEventHandler { [weak self] in
+        source.setCancelHandler { @Sendable in close(fd); unlink(LocalBridge.socketPath(id)) }
+        source.setEventHandler { @Sendable [weak self] in
             let connection = accept(fd, nil, nil)
             guard connection >= 0 else { return }
             guard LocalBridge.sameUser(connection), fcntl(connection, F_SETFL, 0) != -1 else {
@@ -128,7 +128,7 @@ enum LocalBridge {
                   request.secret == token else { close(connection); return }
             Task { @MainActor [weak self] in
                 let reply = await self?.respond(request)
-                DispatchQueue.global(qos: .userInitiated).async {
+                DispatchQueue.global(qos: .userInitiated).async { @Sendable in
                     defer { close(connection) }
                     guard let reply, let data = try? JSONEncoder().encode(reply) else { return }
                     try? LocalBridge.send(data, to: connection)

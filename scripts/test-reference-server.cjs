@@ -47,7 +47,17 @@ try {
   fs.writeFileSync(path.join(dir,"Sample Note.txt"),"local content");
   assert.equal(path.basename(command("--files",dir,"sample")[0]),"Sample Note.txt");
   assert.equal(command("--files",dir,"other").length,0);
-  console.log('Note tools and read-only export isolation passed');
+  const live = spawnSync(process.argv[2], ['--mcp-live'], {
+    env:{...process.env,MYPINS_SESSION:''}, encoding:'utf8',timeout:10000,
+    input:[{method:'tools/list'},{method:'tools/call',params:{name:'list_tags',arguments:{}}}]
+      .map((req,id)=>JSON.stringify({jsonrpc:'2.0',id,...req})).join('\n')+'\n'
+  });
+  assert.equal(live.status,0,live.stderr);
+  const [schema,denied]=live.stdout.trim().split('\n').map(line=>JSON.parse(line));
+  assert(schema.result.tools.some(t=>t.name==='update_pins' && !t.annotations.readOnlyHint));
+  assert(denied.result.isError);
+  assert(rpc('--mcp','update_pins',{ids:[]}).error);
+  console.log('Note tools, live session boundaries and read-only export isolation passed');
 } finally {
   fs.rmSync(dir,{recursive:true,force:true});
 }

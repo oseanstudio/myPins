@@ -12,6 +12,23 @@ enum MyPinsEntryPoint {
         if args.first == AppUpdateInstaller.helperArgument {
             exit(AppUpdateInstaller.runHelper(Array(args.dropFirst())))
         }
+        if args.first == "--mcp-live" {
+            guard args.count == 1 else { exit(64) }
+            ReferenceServer.run(file: URL(fileURLWithPath: "/dev/null"), session: true)
+            return
+        }
+        if args.first == "--live" {
+            guard args.count == 2, let tool = args.last else { exit(64) }
+            do {
+                let input = FileHandle.standardInput.readDataToEndOfFile()
+                let result = try ReferenceServer.live(tool, input)
+                FileHandle.standardOutput.write(result + Data([10]))
+            } catch {
+                FileHandle.standardError.write(Data(("Check MYPINS_SESSION and arguments. " + error.localizedDescription + "\n").utf8))
+                exit(1)
+            }
+            return
+        }
         if args.first == "--mcp" || args.first == "--mcp-notes" {
             guard args.count == 2, let path = args.last else { exit(64) }
             ReferenceServer.run(file: URL(fileURLWithPath: path), notes: args.first == "--mcp-notes")
