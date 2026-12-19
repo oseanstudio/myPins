@@ -21,6 +21,15 @@ try {
   assert(id);
   assert(!rpc('--mcp-notes','update_note',{id,...draft,body:'Two'}).result.isError);
   assert.equal(JSON.parse(rpc('--mcp-notes','read_note',{id}).result.content[0].text).body,'Two');
+  assert(!rpc('--mcp-notes','replace_note_text',{id,find:'Two',replacement:'Two and Two'}).result.isError);
+  assert(rpc('--mcp-notes','replace_note_text',{id,find:'Two',replacement:'Three'}).result.isError);
+  assert(!rpc('--mcp-notes','undo_note_edit',{id}).result.isError);
+  const read=spawnSync(process.argv[2],['--note',file,'read_note'],{input:JSON.stringify({id}),encoding:'utf8',timeout:10000});
+  assert.equal(read.status,0,read.stderr);
+  assert.equal(JSON.parse(read.stdout).body,'Two');
+  assert(!rpc('--mcp-notes','undo_note_edit',{id}).result.isError);
+  assert.equal(JSON.parse(rpc('--mcp-notes','read_note',{id}).result.content[0].text).body,'One');
+  assert(rpc('--mcp-notes','undo_note_edit',{id}).result.isError);
   const original = fs.readFileSync(file,'utf8');
   assert(rpc('--mcp','create_note',draft).error);
   assert(rpc('--mcp-notes','update_note',{id:'invalid',...draft}).result.isError);

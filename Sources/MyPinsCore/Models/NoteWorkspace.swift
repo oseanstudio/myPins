@@ -8,6 +8,11 @@ public struct NoteWorkspace: Codable, Sendable {
     public struct Entry: Codable, Identifiable, Sendable {
         public let id: UUID
         public var draft: LibraryNote
+        fileprivate var history: [Revision]? = nil
+    }
+    fileprivate struct Revision: Codable, Sendable {
+        let title: String
+        let body: String
     }
     private let format: String
     public private(set) var entries: [Entry]
@@ -46,9 +51,35 @@ public struct NoteWorkspace: Codable, Sendable {
         draft.title = title
         draft.body = body
         try draft.validate()
-        if let index { entries[index].draft = draft }
+        if let index {
+            let previous = entries[index].draft
+            guard previous != draft else { return target }
+            var history = Array((entries[index].history ?? []).suffix(9))
+            history.append(Revision(title: previous.title, body: previous.body))
+            entries[index].history = history
+            entries[index].draft = draft
+        }
         else { entries.append(Entry(id: target, draft: draft)) }
         return target
+    }
+
+    public mutating func replace(id: UUID, find: String, replacement: String) throws {
+        guard !find.isEmpty, let draft = entries.first(where: { $0.id == id })?.draft,
+              let match = draft.body.range(of: find, options: .literal),
+              draft.body.range(of: find, options: [.literal, .backwards]) == match else { throw NoteIssue.conflict }
+        let body = draft.body.replacingCharacters(in: match, with: replacement)
+        _ = try write(id: id, title: draft.title, body: body)
+    }
+
+    public mutating func undo(id: UUID) throws {
+        guard let index = entries.firstIndex(where: { $0.id == id }),
+              let previous = entries[index].history?.last else { throw NoteIssue.conflict }
+        var draft = entries[index].draft
+        draft.title = previous.title
+        draft.body = previous.body
+        try draft.validate()
+        entries[index].draft = draft
+        entries[index].history?.removeLast()
     }
 }
 

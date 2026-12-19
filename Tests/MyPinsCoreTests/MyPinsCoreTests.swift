@@ -527,6 +527,24 @@ final class MyPinsCoreTests: XCTestCase {
         }
     }
 
+    func testImportArgumentsKeepFileAndWebRequestsSeparate() throws {
+        let dir = try makeTempDir()
+        let paths = ["first pin", "second"].map { dir.appendingPathComponent($0).path }
+        for path in paths { try Data().write(to: URL(fileURLWithPath: path)) }
+        XCTAssertEqual(try ImportArguments.resolve(["--add",paths.joined(separator: ",")]).map(\.path), paths)
+        let single = dir.appendingPathComponent("one,two")
+        try Data().write(to: single)
+        XCTAssertEqual(try ImportArguments.resolve(["--add", single.path]), [single])
+        let links = ["https://example.org/test?foo=1&url=2", "https://example.org/b#anchor"]
+        let capture = try XCTUnwrap(ImportArguments.resolve(["--add"] + links).first)
+        XCTAssertEqual(URLComponents(url: capture, resolvingAgainstBaseURL: false)?.queryItems?.compactMap(\.value), links)
+        XCTAssertThrowsError(try ImportArguments.resolve(["--add", paths[0], links[0]]))
+        XCTAssertThrowsError(try ImportArguments.resolve(["--add", "https://user@example.org"]))
+        XCTAssertThrowsError(try ImportArguments.resolve(["--open", links[0]]))
+        let id = UUID()
+        XCTAssertEqual(try ImportArguments.resolve(["--open",id.uuidString]).first?.absoluteString, "mypins://item/" + id.uuidString)
+    }
+
     func testBranchMovesAndRemovalPreservePins() async throws {
         let dir = try makeTempDir()
         let vault = try EncryptedVault(vaultURL: dir, keyStore: MemoryKeyStore())

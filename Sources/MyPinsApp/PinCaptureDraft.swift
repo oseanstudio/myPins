@@ -168,16 +168,34 @@ final class PinCaptureDraft: ObservableObject {
         return true
     }
 
-    private func importDrop(_ items: [PastedPinContent]) {
+    func drop(urls: [URL]) -> Bool {
+        guard canReceiveDrop(), !urls.isEmpty,
+              urls.allSatisfy({ $0.isFileURL || ["http", "https"].contains($0.scheme?.lowercased() ?? "") }) else { return false }
+        importDrop([], urls: urls)
+        return true
+    }
+
+    private func importDrop(_ items: [PastedPinContent], urls: [URL] = []) {
         let target = destination
         let root = store.vaultStatus?.vaultURL
         isSaving = true
         Task {
             defer { isSaving = false }
             var count = 0, failures = 0
-            for item in items {
+            for index in 0..<(items.count + urls.count) {
                 guard store.isUnlocked, store.vaultStatus?.vaultURL == root else { break }
                 do {
+                    let item: PastedPinContent
+                    if index < items.count { item = items[index] }
+                    else {
+                        let url = urls[index - items.count]
+                        pasteFeedback = "Reading \(index + 1) of \(urls.count)"
+                        item = try await Task.detached {
+                            if url.isFileURL { return try PastedPinContent.loadFile(url) }
+                            return PastedPinContent.text(url.absoluteString)
+                        }.value
+                        guard store.isUnlocked, store.vaultStatus?.vaultURL == root else { return }
+                    }
                     let saved: Clip?
                     switch item {
                     case .folder(let url):

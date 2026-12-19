@@ -17,8 +17,25 @@ enum MyPinsEntryPoint {
             ReferenceServer.run(file: URL(fileURLWithPath: path), notes: args.first == "--mcp-notes")
             return
         }
-        if let command = args.first, ["--files","--related","--search","--help"].contains(command) {
+        if let command = args.first, ["--files","--related","--search","--note","--help"].contains(command) {
             exit(ReferenceServer.command(Array(args)))
+        }
+        if args.first == "--add" || args.first == "--open" {
+            do {
+                let urls = try ImportArguments.resolve(Array(args))
+                guard Bundle.main.bundleURL.pathExtension == "app" else { throw CocoaError(.fileNoSuchFile) }
+                let process = Process()
+                process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+                process.arguments = ["-a", Bundle.main.bundleURL.path] + urls.map { $0.isFileURL ? $0.path : $0.absoluteString }
+                try process.run()
+                process.waitUntilExit()
+                guard process.terminationStatus == 0 else { exit(1) }
+                print("Sent to myPins. Confirm imports in the app.")
+                return
+            } catch {
+                FileHandle.standardError.write(Data("Check the file paths or web links and run this command from the installed app.\n".utf8))
+                exit(64)
+            }
         }
         if args.first == "--version" {
             print(Bundle.main.infoDictionary?["CFBundleShortVersionString"] ?? "development")
@@ -67,6 +84,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var mainWindow: NSWindow?
     private var store: ClipStore?
     private var pendingBrowserURL: URL?
+    private var pendingFiles: [URL] = []
     private var captureDraft: PinCaptureDraft?
     private var deviceRefresh: Task<Void, Never>?
     private var cloudRefresh: Task<Void, Never>?
@@ -141,6 +159,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             updater.start()
             basicClips.start(using: store)
             if let pendingBrowserURL { application(NSApp, open: [pendingBrowserURL]) }
+            if !pendingFiles.isEmpty { application(NSApp, open: pendingFiles) }
         } catch {
             let alert = NSAlert()
             alert.messageText = "Failed to initialize myPins"
@@ -152,6 +171,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
+        if !urls.isEmpty, urls.allSatisfy(\.isFileURL) {
+            guard let store else { pendingFiles += urls; return }
+            pendingFiles.removeAll()
+            Task {
+                if !store.isUnlocked { await store.refreshStateFromVault() }
+                let alert = NSAlert()
+                alert.messageText = urls.count == 1 ? "Import \(urls[0].lastPathComponent)?" : "Import \(urls.count) items?"
+                alert.informativeText = "Folders include all supported files in their subfolders.\n\n" +
+                    urls.prefix(10).map(\.path).joined(separator: "\n") + (urls.count > 10 ? "\n…" : "")
+                alert.addButton(withTitle: "Import")
+                alert.addButton(withTitle: "Cancel")
+                let choices = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 270, height: 28))
+                let folders = store.folders
+                choices.addItems(withTitles: ["Inbox"] + folders)
+                alert.accessoryView = choices
+                let root = store.vaultStatus?.vaultURL
+                guard alert.runModal() == .alertFirstButtonReturn, store.vaultStatus?.vaultURL == root else { return }
+                let index = choices.indexOfSelectedItem
+                let target = index > 0 ? folders[index - 1] : nil
+                let importer = PinCaptureDraft(store: store, basicClips: basicClips)
+                importer.folder = target
+                importer.overrideFolder = true
+                if !importer.drop(urls: urls) {
+                    let error = NSAlert()
+                    error.messageText = "Open your library and wait for the current save to finish, then try again."
+                    error.runModal()
+                }
+            }
+            return
+        }
         if let url = urls.first, url.scheme == "mypins", url.host == "item", let id = UUID(uuidString: url.lastPathComponent) {
             guard let store else { pendingBrowserURL = url; return }
             pendingBrowserURL = nil
@@ -403,7 +452,7 @@ private final class MenuDropTarget: NSView {
         defer { Task { showResult() } }
         let pasteboard = sender.draggingPasteboard
         let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: nil) as? [URL] ?? []
-        if urls.count > 1 { return draft.drop([]) }
+        if urls.count > 1 { return draft.drop(urls: urls) }
         if let url = urls.first {
             return url.isFileURL ? draft.drop(file: url) : draft.drop([.text(url.absoluteString)])
         }

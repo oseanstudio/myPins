@@ -8,10 +8,14 @@ import UniformTypeIdentifiers
 enum ReferenceServer {
     static func command(_ args: [String]) -> Int32 {
         let usage = """
+        myPins --add FILE...            Send files or folders to myPins for review
+        myPins --add URL...             Send web links to myPins for review
+        myPins --open ID                Open a pin by UUID or item link
         myPins --files FOLDER [TEXT]     List matching files as JSON
         myPins --related FOLDER TEXT    Rank connected files by meaning
         myPins --search EXPORT [TEXT]   Search a references JSON export
         myPins --mcp EXPORT             Serve read-only references over stdio
+        myPins --note WORKSPACE TOOL    Read JSON arguments from stdin and print the result
         myPins --mcp-notes WORKSPACE    Serve editable drafts over stdio
         """
         if args.first == "--help" { print(usage); return 0 }
@@ -22,7 +26,13 @@ enum ReferenceServer {
         let query = args.dropFirst(2).joined(separator: " ")
         do {
             let data: Data
-            if args[0] == "--search" {
+            if args[0] == "--note" {
+                guard args.count == 3, file.pathExtension == "json" else { return 64 }
+                let input = FileHandle.standardInput.readDataToEndOfFile()
+                guard input.count <= 4_194_304,
+                      let arguments = try JSONSerialization.jsonObject(with: input) as? Object else { return 64 }
+                data = Data(try noteCall(file: file, tool: args[2], arguments: arguments).utf8)
+            } else if args[0] == "--search" {
                 let all = try JSONDecoder().decode([Reference].self, from: Data(contentsOf: file))
                 let matches = all.filter { item in
                     let names = [item.title, item.link ?? "", item.context ?? "", item.collection ?? ""]
@@ -85,11 +95,15 @@ enum ReferenceServer {
     }
 
     static func noteTools() -> [Object] {
-        ["list_notes", "read_note", "create_note", "update_note"].map { name in
+        ["list_notes", "read_note", "create_note", "update_note", "replace_note_text", "undo_note_edit"].map { name in
             var properties: Object = [:]
-            if name == "read_note" || name == "update_note" { properties["id"] = ["type": "string"] }
-            let write = name == "create_note" || name == "update_note"
-            if write {
+            if name != "list_notes" && name != "create_note" { properties["id"] = ["type": "string"] }
+            let write = name != "list_notes" && name != "read_note"
+            if name == "replace_note_text" {
+                properties["find"] = ["type": "string", "description": "Exact text that occurs once in the note body."]
+                properties["replacement"] = ["type": "string"]
+            }
+            if name == "create_note" || name == "update_note" {
                 properties["title"] = ["type": "string"]
                 properties["body"] = ["type": "string"]
             }
@@ -111,6 +125,16 @@ enum ReferenceServer {
             guard let value = arguments["id"] as? String, let id = UUID(uuidString: value),
                   let item = workspace.entries.first(where: { $0.id == id }) else { throw NoteIssue.conflict }
             output = ["id": value, "title": item.draft.title, "body": item.draft.body]
+        case "replace_note_text", "undo_note_edit":
+            guard let value = arguments["id"] as? String, let id = UUID(uuidString: value) else { throw NoteIssue.invalid }
+            if tool == "undo_note_edit" {
+                try workspace.undo(id: id)
+            } else {
+                guard let find = arguments["find"] as? String, let replacement = arguments["replacement"] as? String else { throw NoteIssue.invalid }
+                try workspace.replace(id: id, find: find, replacement: replacement)
+            }
+            try workspace.save(file)
+            output = ["id": id.uuidString, "status": "Draft saved for review"]
         case "create_note", "update_note":
             let id = (arguments["id"] as? String).flatMap { UUID(uuidString: $0) }
             guard tool == "create_note" ? arguments["id"] == nil : id != nil,

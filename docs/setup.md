@@ -96,6 +96,8 @@ Image indexing uses Apple Vision locally. Automatic analysis skips cloud-only fi
 
 GitHub's Mac release includes Chrome and Firefox extension ZIPs. Firefox is an unsigned development package. Extract it, open **about:debugging → This Firefox → Load Temporary Add-on** and choose manifest.json. Choose a destination and confirm the save in myPins. Sites with private or temporary video streams may only save a link. Safari uses the same extension source. Run **bash scripts/build-safari.sh** from a checkout with DEVELOPMENT_TEAM set to your Apple signing team. The unsigned build is for compilation checks only.
 
+The notes workspace stores up to ten earlier drafts per note in the same unencrypted JSON. The tools `replace_note_text` and `undo_note_edit` accept a note ID. Replacement also needs `find` and `replacement` and requires a unique, exact match. The Mac command `myPins --note WORKSPACE TOOL` accepts the same JSON arguments on standard input. For example, run `echo '{}' | "$app" --note notes.json list_notes`. Changes stay in the workspace until reviewed.
+
 To edit notes through a trusted assistant, choose **Settings → Integrations → Export Notes for Editing**. This makes an unencrypted file. Start the same executable described below with **--mcp-notes** and the file path. It offers **list_notes**, **read_note**, **create_note** and **update_note**. The assistant can edit that file only through these tools. Open **… → Review Note Changes**, select the file and review drafts before saving. If a note has since changed, export again. Delete the plaintext file when finished.
 
 In Terminal, run these commands with paths you control. The first two scan a folder without importing it. The last reads your exported references.
@@ -104,6 +106,9 @@ In Terminal, run these commands with paths you control. The first two scan a fol
 app=/Applications/myPins.app/Contents/MacOS/myPins
 "$app" --files "$HOME/Pictures" landscape
 "$app" --related "$HOME/Pictures" "coastal architecture"
+"$app" --add "$HOME/Pictures/References" # confirm the destination in myPins
+"$app" --add https://example.org
+"$app" --open "$PIN_ID" # UUID or mypins://item/ link
 "$app" --search "$HOME/Documents/myPins-references.json" blue
 ```
 

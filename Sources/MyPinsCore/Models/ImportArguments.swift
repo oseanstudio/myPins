@@ -1,0 +1,40 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import Foundation
+
+public enum ImportArguments {
+    public static func resolve(_ arguments: [String]) throws -> [URL] {
+        let invalid = CocoaError(.fileReadInvalidFileName)
+        if arguments.first == "--open", arguments.count == 2 {
+            let value = arguments[1]
+            let prefix = "mypins://item/"
+            guard let id = UUID(uuidString: value.hasPrefix(prefix) ? String(value.dropFirst(prefix.count)) : value),
+                  let link = URL(string: prefix + id.uuidString) else { throw invalid }
+            return [link]
+        }
+        guard arguments.first == "--add", arguments.count > 1 else { throw invalid }
+        var files = [URL]()
+        var links = [URLQueryItem]()
+        for input in arguments.dropFirst() {
+            guard !input.isEmpty else { throw invalid }
+            if let url = URL(string: input), let scheme = url.scheme?.lowercased(), ["http","https"].contains(scheme) {
+                guard let host = url.host, !host.isEmpty, url.user == nil, url.password == nil,
+                      url.absoluteString.utf8.count < 16384 else { throw invalid }
+                links.append(URLQueryItem(name: "url", value: url.absoluteString))
+            } else {
+                let paths = FileManager.default.fileExists(atPath: input) ? [input] : input.components(separatedBy: ",")
+                for path in paths {
+                    guard !path.isEmpty, FileManager.default.fileExists(atPath: path) else { throw invalid }
+                    files.append(URL(fileURLWithPath: path).standardizedFileURL)
+                }
+            }
+        }
+        if links.isEmpty { return files }
+        guard files.isEmpty, links.count <= 20 else { throw invalid }
+        var capture = URLComponents()
+        capture.scheme = "mypins"
+        capture.host = "capture"
+        capture.queryItems = links
+        guard let url = capture.url, url.absoluteString.utf8.count < 32000 else { throw invalid }
+        return [url]
+    }
+}
