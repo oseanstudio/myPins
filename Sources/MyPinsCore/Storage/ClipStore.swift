@@ -6,6 +6,8 @@ import Foundation
 import UniformTypeIdentifiers
 #if os(macOS)
 import AppKit
+#else
+import UIKit
 #endif
 
 public struct AppPreferences: Codable, Sendable {
@@ -957,6 +959,24 @@ public final class ClipStore: ObservableObject {
 
     public func toggleFavorite(_ clip: Clip) async {
         await editClip(id: clip.id) { $0.isFavorite.toggle() }
+    }
+
+    func copyCollectionReferences(_ paths: Set<String>) async {
+        guard let vault, isUnlocked, !paths.isEmpty else { return }
+        do {
+            let pins = try await searchIndex.search(query: "", limit: -1, folders: paths)
+            guard self.vault === vault, isUnlocked else { return }
+            guard !pins.isEmpty else { lastError = "No active pins in these collections."; return }
+            let items = pins.map { ["item": "mypins://item/" + $0.id.uuidString, "title": $0.displayTitle, "url": $0.url] }
+            let data = try JSONEncoder().encode(items)
+            let text = String(decoding: data, as: UTF8.self)
+            #if os(macOS)
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+            #else
+            UIPasteboard.general.string = text
+            #endif
+        } catch { lastError = error.localizedDescription }
     }
 
     func changeCollections(_ action: CollectionChange, selected: Set<String>) async {

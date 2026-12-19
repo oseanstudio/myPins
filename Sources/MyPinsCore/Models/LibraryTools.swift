@@ -458,7 +458,8 @@ private struct LibraryCommands: View {
             },
             Action("Find Duplicates", "square.on.square") { browse(.all, search: "is:duplicate") },
             Action("Toggle Captions", "text.below.photo") { captions.toggle() },
-            Action("Toggle Collections", "sidebar.left") { collections.toggle() }
+            Action("Toggle Sidebar", "sidebar.left") { store.showsSidebar.toggle() },
+            Action("Toggle Collection Bar", "folder") { collections.toggle() }
         ]
         for filter in ClipFilter.allCases {
             result.append(Action("Show " + filter.rawValue, "line.3.horizontal.decrease.circle") { browse(filter) })

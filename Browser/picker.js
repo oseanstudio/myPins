@@ -28,9 +28,13 @@ async function start() {
   const [{result}] = await api.scripting.executeScript({
     target:{tabId:tab.id}, func:() => {
       const found = new Map();
+      let streaming = false;
       for (const movie of document.querySelectorAll("video")) {
         if (found.size >= 60) break;
-        const url = movie.currentSrc || movie.src || movie.querySelector("source[src]")?.src;
+        if (movie.mediaKeys) continue;
+        if (movie.currentSrc?.startsWith("blob:")) streaming = true;
+        const url = [movie.currentSrc, movie.src, movie.querySelector?.("source[src]")?.src]
+          .find(src => /^https?:\/\//i.test(src));
         if (!url || !/^https?:\/\//i.test(url) || found.has(url)) continue;
         let preview = "";
         if (movie.readyState >= 2 && !movie.mediaKeys) {
@@ -42,6 +46,17 @@ async function start() {
           } catch {}
         }
         found.set(url,{url,preview,kind:"video",label:movie.title.slice(0,80) || "Video " + (found.size+1)});
+      }
+      // Only offer public playlist URLs. Never copy tokens from a resource log.
+      if (streaming) {
+        for (const entry of globalThis.performance?.getEntriesByType?.("resource") || []) {
+          if (found.size >= 60) break;
+          if (!/^https?:\/\/[^?#]+\.m3u8$/i.test(entry.name) || found.has(entry.name)) continue;
+          let source;
+          try { source = new URL(entry.name); } catch { continue; }
+          if (source.username || source.password) continue;
+          found.set(source.href,{url:source.href,preview:"",kind:"video",label:"Stream · "+source.hostname});
+        }
       }
       for (const img of document.images) {
         if (found.size >= 180) break;

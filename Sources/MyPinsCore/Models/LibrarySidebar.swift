@@ -102,6 +102,9 @@ public struct LibrarySidebar: View {
                 }
             }
         }
+        Button("Copy References for Agent", systemImage: "doc.on.doc") {
+            Task { await store.copyCollectionReferences(paths) }
+        }
         Button("Archive Pins", systemImage: "archivebox") { change(.archive, paths) }
         Button("Remove Collections", systemImage: "trash", role: .destructive) {
             pending = paths

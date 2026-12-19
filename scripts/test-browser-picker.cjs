@@ -11,7 +11,7 @@ const images = Array.from({length:25},(_,i) => ({
 images.push({...images[0]}, {...images[0],src:"https://user:password@example.org/private"});
 const document = {
   images,
-  querySelectorAll: () => [{src:"https://example.org/movie.mp4",title:"Movie"}, {src:"blob:local",title:""}],
+  querySelectorAll: () => [{src:"https://example.org/movie.mp4",title:"Movie"}, {currentSrc:"blob:local",title:""}, {src:"https://example.org/locked.mp4",mediaKeys:{}}],
   getElementById: id => controls[id] ||= {},
   createElement: () => ({setAttribute(name,value){ this[name] = value; }})
 };
@@ -21,9 +21,10 @@ const chrome = {
   scripting:{executeScript:async({func})=>[{result:func()}]}
 };
 async function run() {
-  const env=vm.createContext({chrome,document,URL});
+  const performance={getEntriesByType:()=>["master.m3u8","master.m3u8","manifest.m3u8?token=private","segment.ts"].map(name=>({name:"https://example.org/"+name}))};
+  const env=vm.createContext({chrome,document,URL,performance});
   for (const file of ["tools.js","picker.js"]) await vm.runInContext(fs.readFileSync(path.join(__dirname,"../Browser",file),"utf8"),env);
-  assert.equal(buttons.length,26);
+  assert.equal(buttons.length,27);
   controls.pick.onclick();
   await controls.save.onclick();
   assert.equal(sent[0].searchParams.getAll("url").length,20);
@@ -32,7 +33,7 @@ async function run() {
   assert.equal(controls.save.disabled,true);
   controls.pick.onclick();
   await controls.save.onclick();
-  assert.deepEqual(sent[1].searchParams.getAll("url"),["https://example.org/movie.mp4"]);
+  assert.deepEqual(sent[1].searchParams.getAll("url"),["https://example.org/movie.mp4","https://example.org/master.m3u8"]);
   controls.filter.value = "large";
   controls.filter.onchange();
   controls.pick.onclick();
@@ -73,6 +74,24 @@ async function run() {
   assert.equal(controls.image.height,500);
   controls.reset.onclick();
   assert.equal(controls.image.height,2900);
+  let click, copiedText;
+  const page = "https://example.org/article";
+  const menu = {
+    chrome:{...chrome, runtime:{onInstalled:{addListener(){}}},contextMenus:{onClicked:{addListener(fn){click=fn;}}},
+      scripting:{executeScript:async({func,args})=>[{result:await func(...args)}]}},
+    URL,TextEncoder,crypto:env.crypto,location:{href:page},document:{hasFocus:()=>true},
+    navigator:{clipboard:{writeText:async text=>{copiedText=text;}}}
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,"../Browser/capture.js"),"utf8"),menu);
+  const note={menuItemId:"mypins-note",selectionText:" First \n \n\nLast ",pageUrl:page};
+  await click(note,{id:2});
+  assert.equal(copiedText,"First\n\nLast");
+  assert.equal(sent.at(-1).searchParams.get("noteDigest"),require("node:crypto").createHash("sha256").update(copiedText).digest("hex"));
+  assert.equal(sent.at(-1).href.includes("Last"),false);
+  const count=sent.length;
+  menu.location.href=page+"-changed";
+  await click(note,{id:2});
+  assert.equal(sent.length,count);
   console.log("Picker selection, safety, limits and filters passed");
 }
 run().catch(error=>{ console.error(error); process.exitCode=1; });

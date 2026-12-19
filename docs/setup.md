@@ -1,5 +1,17 @@
 # myPins setup
 
+## Collection sidebar
+
+Use the sidebar button beside the collection bar to see nested collections. On iPhone this opens a sheet. On Mac use Command-click to toggle rows, Shift-click to select a range, or the arrow keys to browse. Use **Select** on touch screens. The gallery shows each matching pin once, including pins in subcollections.
+
+Drop folders on another folder to nest them, or at the top edge of a row to insert before it. The menu can also return folders to the top level. Removing collections leaves pins in the library and preserves other memberships. **Archive Pins** archives the matching pins across all their collections. **Copy References for Agent** places titles, source URLs and myPins links for active pins on the clipboard. Review the text before sharing.
+
+## Streaming video
+
+Save a direct HLS link or a page with an exposed on-demand playlist. myPins downloads supported unencrypted presentations when saving, including MPEG-TS and fragmented MP4 with separate audio. It stores the resulting MP4 in the encrypted library. Live broadcasts, protected streams, discontinuities and oversized media are skipped. A saved source link is not proof that a video was archived.
+
+The browser picker can list public playlists for blob-backed players. Right-click selected text to copy it and confirm a new note in myPins. Only the source URL and a digest travel in the app link.
+
 ## Visual library
 
 Choose **Infinity** in the layout menu to pan in both directions through the filtered pins. Pinch to zoom or move the size slider. The scope button returns to the start. The same menu controls spacing, corners and background. Canvas positions stay separate from Infinity.

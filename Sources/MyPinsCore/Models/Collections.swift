@@ -48,6 +48,7 @@ enum CollectionTree {
 
 public struct CollectionBar: View {
     @ObservedObject var store: ClipStore
+    @AppStorage("showCollectionBar") private var expanded = true
     @State private var inspecting = false
     @State private var creating = false
     @State private var name = ""
@@ -98,12 +99,14 @@ public struct CollectionBar: View {
             } else {
             Button("Collections", systemImage: store.showsSidebar ? "sidebar.left" : "sidebar.leading") { store.showsSidebar.toggle() }
                 .labelStyle(.iconOnly).buttonStyle(.borderless)
+                .help("Toggle collection sidebar")
+                .contextMenu { Toggle("Show Collection Bar", isOn: $expanded) }
             if store.similarPin != nil {
                 Button("Clear Similarity Sort", systemImage: "xmark.circle.fill") { store.rankSimilar(to: nil) }
                     .labelStyle(.iconOnly).help("Clear Similarity Sort")
             }
             StackPicker(store: store)
-            if !store.showsSidebar {
+            if expanded && !store.showsSidebar {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         chip("All", folder: nil)

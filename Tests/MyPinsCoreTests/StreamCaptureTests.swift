@@ -51,6 +51,40 @@ final class StreamCaptureTests: XCTestCase {
         XCTAssertTrue(limited.isEmpty)
     }
 
+    func testFragmentedVideoWithSeparateAudio() async throws {
+        let http = MockHTTPClient()
+        func register(_ path: String, _ data: Data) {
+            let url = base.appendingPathComponent(path)
+            http.responses[url.absoluteString] = HTTPResponseData(data: data, statusCode: 200, mimeType: nil, finalURL: url)
+        }
+        for track in ["a","v"] {
+            let file = try Data(contentsOf: folder.appendingPathComponent(track + ".mp4"))
+            let split = try XCTUnwrap(file.range(of: Data("moof".utf8))).lowerBound - 4
+            register(track + ".init", file.prefix(split))
+            register(track + ".m4s", Data(file.dropFirst(split)))
+            let list = "#EXTM3U\n#EXT-X-MAP:URI=\"\(track).init\"\n#EXTINF:2,\n\(track).m4s\n#EXT-X-ENDLIST"
+            register(track + ".m3u8", Data(list.utf8))
+        }
+        let master = """
+        #EXTM3U
+        #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="stereo",DEFAULT=YES,URI="a.m3u8"
+        #EXT-X-STREAM-INF:BANDWIDTH=100000,AUDIO="stereo"
+        v.m3u8
+        """
+        let source = HTTPResponseData(data: Data(master.utf8), statusCode: 200, mimeType: nil, finalURL: base)
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp4")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let movie = try await StreamCapture(http: http, limit: 100000).movie(source)
+        try movie.write(to: file)
+        let asset = AVURLAsset(url: file)
+        let audio = try await asset.loadTracks(withMediaType: .audio)
+        let video = try await asset.loadTracks(withMediaType: .video)
+        XCTAssertEqual(audio.count, 1)
+        XCTAssertEqual(video.count, 1)
+        let length = try await asset.load(.duration).seconds
+        XCTAssertEqual(length, 2, accuracy: 0.4)
+    }
+
     func testUnsupportedPlaylistsDoNotBecomeFakeMovies() async throws {
         let http = MockHTTPClient()
         let url = base.appendingPathComponent("test.m3u8")
