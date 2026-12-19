@@ -301,7 +301,7 @@ public struct PinEditor: View {
     @FocusState private var focus: Field?
     @State private var source = ""
     private var webPin: Bool {
-        guard pins.count == 1, let value = pins.first?.url, let url = URL(string: value) else { return false }
+        guard pins.count == 1, let value = pins.first?.url, !value.hasPrefix("https://clipboard.local/"), let url = URL(string: value) else { return false }
         return ["http","https"].contains(url.scheme?.lowercased() ?? "")
     }
     @ObservedObject var store: ClipStore

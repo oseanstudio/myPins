@@ -827,6 +827,27 @@ public final class ClipStore: ObservableObject {
         await editClip(id: clip.id) { $0 = clip }
     }
 
+    func snapshot(_ clip: Clip) async -> Bool {
+        guard let vault, isUnlocked, let url = WebSnapshot.link(clip) else { return false }
+        do {
+            let bytes = try await WebSnapshot.capture(url)
+            guard self.vault === vault, isUnlocked, !Task.isCancelled else { return false }
+            let media = try await vault.storeMedia(data: bytes, originalURL: clip.url,
+                mimeType: "image/jpeg", originalFilename: "Website.jpg")
+            guard self.vault === vault, isUnlocked, !Task.isCancelled else { return false }
+            vaultRevision += 1
+            guard let updated = try await vault.editClip(id: clip.id, { current in
+                guard current.url == clip.url, current.media.isEmpty, current.trashedAt == nil else {
+                    throw CocoaError(.fileWriteFileExists)
+                }
+                current.media = [media]
+                current.archiveStatus = .complete
+            }), self.vault === vault else { return false }
+            await indexSavedClip(updated, in: vault)
+            return true
+        } catch { return false }
+    }
+
     public func editClip(id: UUID, _ edit: @Sendable (inout Clip) -> Void) async {
         guard let vault else { return }
         vaultRevision += 1

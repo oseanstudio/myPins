@@ -792,6 +792,16 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(ShareOriginals.originals([trashed, pin, pin]), [media])
     }
 
+    func testWebsitePreviewEligibility() {
+        var pin = Clip(url: "https://example.org/page")
+        XCTAssertEqual(WebSnapshot.link(pin)?.host, "example.org")
+        pin.trashedAt = Date()
+        XCTAssertNil(WebSnapshot.link(pin))
+        for url in [Clip.clipboardTextURL, "file:///tmp/a", "http://user:password@example.org", "javascript:alert(1)"] {
+            XCTAssertNil(WebSnapshot.link(Clip(url: url)))
+        }
+    }
+
     func testConnectedFolderCopyPreservesOriginals() throws {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)

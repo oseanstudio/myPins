@@ -83,6 +83,7 @@ public struct PinInfo: View {
                     }
                 }
             }.buttonStyle(.bordered).controlSize(.small)
+            SnapshotButton(store: store, pins: [clip])
             Menu("Copy", systemImage: "doc.on.doc") {
                 Button("Item Link") { copy("mypins://item/" + clip.id.uuidString) }
                 Button("Reference for Agent") { copy(clip.reference) }

@@ -102,6 +102,7 @@ struct SelectionInfo: View {
                             Button("References for Agent") { copy(pins.map(\.reference)) }
                         }
                     }
+                    SnapshotButton(store: store, pins: pins)
                     if canEdit {
                         Button("Edit Details", systemImage: "pencil") { editing = true }
                         Menu("Move to Collection", systemImage: "folder") {
