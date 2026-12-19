@@ -44,6 +44,8 @@ struct PinEdit: Sendable {
         try apply(\.rawExtractedText)
         try apply(\.notes)
         try apply(\.context)
+        try apply(\.linkAppearance)
+        try apply(\.websiteSnapshot)
         try apply(\.sourceLinks)
         try apply(\.uploaderHandle)
         try apply(\.uploaderDisplayName)

@@ -1441,6 +1441,51 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(match, a.id)
     }
 
+    func testLinkAppearanceAndSnapshotRecovery() async throws {
+        let dir = try makeTempDir()
+        let vault = try EncryptedVault(vaultURL: dir.appendingPathComponent("Source"), keyStore: MemoryKeyStore())
+        let address = "https://www.github.com/example/project"
+        let hero = try await vault.storeMedia(data: Data([1, 2]), originalURL: "https://example.org/hero.jpg", mimeType: "image/jpeg")
+        let first = try await vault.storeMedia(data: Data([3, 4]), originalURL: address, mimeType: "image/jpeg")
+        let second = try await vault.storeMedia(data: Data([5, 6]), originalURL: address, mimeType: "image/jpeg")
+        let pin = Clip(url: address, media: [hero])
+        try await vault.saveClip(pin)
+        XCTAssertEqual(pin.siteName, "GitHub")
+        XCTAssertEqual(pin.cardRatio(0.75), 4.0 / 3.0)
+        XCTAssertEqual(pin.cardMedia(default: .snapshot), hero)
+        XCTAssertNil(pin.cardMedia(default: .title))
+        let initial = try await vault.editClip(id: pin.id) { try $0.setSnapshot(first, matching: pin) }
+        let captured = try XCTUnwrap(initial)
+        XCTAssertEqual(captured.media, [hero])
+        XCTAssertEqual(captured.cardMedia(default: .preview), first)
+        var test = captured
+        test.linkAppearance = .preview
+        XCTAssertEqual(test.cardMedia(default: .snapshot), hero)
+        test.linkAppearance = .title
+        XCTAssertNil(test.cardMedia(default: .preview))
+        XCTAssertThrowsError(try test.setSnapshot(second, matching: captured))
+        let result = try await vault.recordedEdit(id: pin.id) { try $0.setSnapshot(second, matching: captured) }
+        let edit = try XCTUnwrap(result)
+        XCTAssertEqual(edit.after.media, [hero])
+        XCTAssertEqual(edit.after.savedSnapshot, second)
+        let history = LibraryEdit(title: "Capture Website", pins: [edit])
+        let restored = try await vault.replay(history, redo: false)
+        XCTAssertEqual(restored.first?.savedSnapshot, first)
+        let target = try EncryptedVault(vaultURL: dir.appendingPathComponent("Phone"), keyStore: MemoryKeyStore())
+        try await target.importDeviceLibrary(from: vault)
+        let copy = try await target.loadAllClips()
+        XCTAssertEqual(copy.first?.cardMedia(default: .title), first)
+        let payload = try await target.loadMediaData(for: first)
+        XCTAssertEqual(payload, Data([3,4]))
+        XCTAssertEqual(Clip(url: "https://instagram.com/p/item").cardRatio(0.75), 0.75)
+        XCTAssertEqual(Clip(url: "https://instagram.com/p/item").cardRatio(2), 1)
+        XCTAssertEqual(Clip(url: "https://notgithub.com/item").siteName, "notgithub.com")
+        let direct = Clip(url: hero.originalURL, media: [hero])
+        XCTAssertNil(direct.siteName)
+        XCTAssertEqual(direct.cardRatio(0.5), 0.5)
+        XCTAssertEqual(direct.cardMedia(default: .title), hero)
+    }
+
     func testWebsitePreviewEligibility() {
         var pin = Clip(url: "https://example.org/page")
         XCTAssertEqual(WebSnapshot.link(pin)?.host, "example.org")

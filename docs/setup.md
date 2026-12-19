@@ -28,6 +28,12 @@ Choose **Caption Detail** in the gallery layout menu to display dimensions, file
 
 The gallery remembers the last visible pin for each search, stack and collection during the session. Drag selected pins to a sidebar collection together, or use **Remove from Current Collections** to keep other memberships. Drag a selection box near the top or bottom of the Mac gallery to scroll.
 
+## Link previews
+
+The layout menu’s **Link Previews** changes the default for this library on the current device. Choose a website snapshot, preview image or title. Website snapshot uses available media until you capture a page. Use **Show Site Instead of Title** to shorten the label over an image.
+
+Right-click or long-press a link and use **Show As** to override the default on that pin. **Automatic** follows the library setting again. **Capture Website** and **Retake Snapshot** visit the site after confirmation in a private web view with scripts disabled. Snapshots are encrypted separately from attachments and follow the pin across devices.
+
 ## Video controls
 
 Hover over a video thumbnail on Mac or tap its play button on iPhone or iPad. Drag the slim timeline under a preview or an open video. Hold Shift on Mac, or slide up while dragging on a touchscreen, to step frame by frame. Release to resume at the previous speed. A paused clip stays paused.

@@ -82,6 +82,7 @@ private struct PinFolderMenu: ViewModifier {
     @State private var showsNewFolder = false
     @State private var editing = false
     @State private var transfer: [Clip]?
+    @State private var captureWebsite = false
 
     private func copy(_ text: String) {
         NSPasteboard.general.clearContents()
@@ -100,6 +101,7 @@ private struct PinFolderMenu: ViewModifier {
     func body(content: Content) -> some View {
         content
             .contextMenu {
+                LinkCardMenu(clip: clip, store: store, capture: $captureWebsite)
                 if !clip.media.isEmpty {
                     Button("Refresh Thumbnail", systemImage: "arrow.clockwise") { store.refreshThumbnail(clip) }
                 }
@@ -171,6 +173,7 @@ private struct PinFolderMenu: ViewModifier {
                 }
             }
             .pinTransferSheet($transfer, store: store)
+            .snapshotConfirmation($captureWebsite, clip: clip, store: store)
             .sheet(isPresented: $editing) { PinEditor(store: store, pins: [clip]) }
             .newFolderAlert(visible: $showsNewFolder, name: $newFolderName, choose: move)
     }

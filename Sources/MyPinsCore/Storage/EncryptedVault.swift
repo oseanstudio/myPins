@@ -868,9 +868,9 @@ public actor EncryptedVault {
             let current = try decoder.decode(Clip.self, from: VaultCrypto.open(files.data(at: file), using: masterKey))
             if requireActive && (current.trashedAt != nil || current.isArchived) { throw PinEdit.Conflict.changed }
             var pin = try change.applying(to: current, redo: redo)
-            if current.media != pin.media {
-                let existing = Set(current.media.map(\.sha256))
-                for media in pin.media where !existing.contains(media.sha256) {
+            if current.storedMedia != pin.storedMedia {
+                let existing = Set(current.storedMedia.map(\.sha256))
+                for media in pin.storedMedia where !existing.contains(media.sha256) {
                     _ = try loadMediaData(for: media)
                 }
             }

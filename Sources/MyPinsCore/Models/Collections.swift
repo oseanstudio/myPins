@@ -242,9 +242,11 @@ private struct MobilePinActions: ViewModifier {
     @ObservedObject var store: ClipStore
     let clip: Clip
     @State private var transfer: [Clip]?
+    @State private var captureWebsite = false
 
     func body(content: Content) -> some View {
         content.contextMenu {
+            LinkCardMenu(clip: clip, store: store, capture: $captureWebsite)
             if clip.trashedAt == nil {
                 Button("Transfer to Library…", systemImage: "folder.badge.arrow.forward") {
                     transfer = store.transferSelection(for: clip)
@@ -282,5 +284,6 @@ private struct MobilePinActions: ViewModifier {
                 }
             }
         }.pinTransferSheet($transfer, store: store)
+        .snapshotConfirmation($captureWebsite, clip: clip, store: store)
     }
 }

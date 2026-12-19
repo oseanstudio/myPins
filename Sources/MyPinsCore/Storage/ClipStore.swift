@@ -1078,16 +1078,16 @@ public final class ClipStore: ObservableObject {
                 mimeType: "image/jpeg", originalFilename: "Website.jpg")
             guard self.vault === vault, isUnlocked, !Task.isCancelled else { return false }
             vaultRevision += 1
-            guard let updated = try await vault.editClip(id: clip.id, { current in
-                guard current.url == clip.url, current.media.isEmpty, current.trashedAt == nil else {
-                    throw CocoaError(.fileWriteFileExists)
-                }
-                current.media = [media]
-                current.archiveStatus = .complete
+            guard let edit = try await vault.recordedEdit(id: clip.id, { current in
+                try current.setSnapshot(media, matching: clip)
             }), self.vault === vault else { return false }
-            await indexSavedClip(updated, in: vault)
+            history.record(LibraryEdit(title: "Capture Website", pins: [edit]))
+            await indexSavedClip(edit.after, in: vault)
             return true
-        } catch { return false }
+        } catch {
+            if self.vault === vault && !Task.isCancelled { lastError = error.localizedDescription }
+            return false
+        }
     }
 
     public func editClip(id: UUID, _ edit: @Sendable (inout Clip) -> Void) async {

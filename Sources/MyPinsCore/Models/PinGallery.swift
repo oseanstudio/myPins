@@ -63,6 +63,8 @@ public struct PinThumbnail: View {
     let store: ClipStore
     let clip: Clip
     let report: (CGFloat) -> Void
+    @AppStorage("linkAppearance") private var style = LinkAppearance.snapshot
+    @AppStorage("linkSiteBadge") private var siteBadge = false
     @State private var image: CGImage?
     @State private var revision = 0
 
@@ -73,14 +75,20 @@ public struct PinThumbnail: View {
     }
 
     private var cover: ArchivedMedia? {
-        clip.media.first(where: { $0.kind == .video && $0.coverSeconds != nil }) ?? clip.media.first(where: { $0.kind == .image }) ?? clip.media.first(where: { $0.kind == .video || $0.kind == .document })
+        clip.cardMedia(default: style)
     }
 
     public var body: some View {
         ZStack {
             Color.secondary.opacity(0.08)
-            if let image {
-                Image(decorative: image, scale: 1).resizable().scaledToFit()
+            if let image, let cover {
+                let snapshot = cover.id == clip.savedSnapshot?.id
+                Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: snapshot ? .fill : .fit)
+            } else if let site = clip.siteName {
+                VStack(spacing: 6) {
+                    Text(clip.displayTitle).font(.callout.weight(.medium)).lineLimit(3)
+                    Text(site).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }.multilineTextAlignment(.center).padding(10)
             } else {
                 VStack(spacing: 6) {
                     Image(systemName: clip.hasVideo ? "play.rectangle" : clip.media.isEmpty ? "text.alignleft" : "doc")
@@ -91,6 +99,18 @@ public struct PinThumbnail: View {
             }
         }
         .clipped()
+        .overlay(alignment: .bottomLeading) {
+            if let site = clip.siteName, image != nil, cover != nil {
+                GeometryReader { proxy in
+                    Text(siteBadge ? site : clip.displayTitle)
+                        .font(.caption.weight(.medium)).foregroundStyle(.white).lineLimit(1)
+                        .padding(.horizontal, 7).padding(.vertical, 4)
+                        .background(.black.opacity(0.72), in: Capsule())
+                        .frame(maxWidth: proxy.size.width * 0.85, alignment: .leading)
+                        .padding(7).frame(maxHeight: .infinity, alignment: .bottom)
+                }.allowsHitTesting(false)
+            }
+        }
         .onReceive(store.thumbnailRefresh) { id in if id == clip.id { revision += 1 } }
         .task(id: (cover?.thumbnailID ?? "") + String(revision)) {
             image = nil
@@ -285,7 +305,7 @@ public struct PinGallery<Card: View>: View {
             let scope = store.galleryScope
             let engine = GalleryLayoutEngine(mode: mode == .infinity ? .grid : mode, metrics: .init(
                 targetSize: size, spacing: gap, insets: 10, captionHeight: captions ? 36 : 0, listRowHeight: 72))
-            let frames = engine.layout(aspectRatios: clips.map { ratios[$0.id] ?? 1 }, width: proxy.size.width).frames
+            let frames = engine.layout(aspectRatios: clips.map { $0.cardRatio(ratios[$0.id]) }, width: proxy.size.width).frames
             let columns = mode == .masonry
             let groups = Dictionary(grouping: frames.indices) { columns ? frames[$0].minX : frames[$0].minY }
             let keys = groups.keys.sorted()
@@ -585,6 +605,7 @@ public struct GalleryControls: View {
                 Toggle("Sound on Hover", isOn: $sound).disabled(!previews && !always)
                 #endif
                 Toggle("Keep View When Switching Collections", isOn: $keepCollectionView)
+                LinkAppearancePicker()
                 Toggle("Show Captions", isOn: $captions)
                 if captions {
                     Picker("Caption Detail", selection: $detail) {
