@@ -42,7 +42,7 @@ struct LibraryQuery {
             if let folder, !clip.paths.contains(where: { $0 == folder || $0.hasPrefix(folder + "/") }) { return false }
             return terms.allSatisfy { key, value in
                 switch key {
-                case "tag": return clip.tags.contains { $0.lowercased() == value }
+                case "tag": return clip.tags.contains { $0.lowercased() == value || $0.lowercased().hasPrefix(value + "/") }
                 case "location":
                     return clip.paths.contains { $0.localizedCaseInsensitiveContains(value) }
                 case "stack":

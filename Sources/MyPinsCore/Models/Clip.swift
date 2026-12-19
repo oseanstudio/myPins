@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
+import UniformTypeIdentifiers
 
 public enum MediaKind: String, Codable, Sendable, CaseIterable {
     case image
@@ -49,6 +50,22 @@ public struct ArchivedMedia: Codable, Identifiable, Hashable, Sendable {
         self.sha256 = sha256
         self.altText = altText
         self.filename = filename
+    }
+}
+
+extension ArchivedMedia {
+    static func validBase(_ value: String) -> Bool {
+        let name = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !name.isEmpty && name != "." && name != ".." && name.utf8.count <= 192 &&
+            value.rangeOfCharacter(from: CharacterSet(charactersIn: "/\\:").union(.controlCharacters)) == nil
+    }
+
+    mutating func rename(_ base: String) {
+        guard Self.validBase(base) else { return }
+        let old = (filename ?? "") as NSString
+        let ext = old.pathExtension.isEmpty ? (UTType(mimeType: mimeType)?.preferredFilenameExtension ?? "") : old.pathExtension
+        guard ext.utf8.count <= 32, ext.allSatisfy({ $0.isLetter || $0.isNumber }) else { return }
+        filename = ext.isEmpty || base.lowercased().hasSuffix("." + ext.lowercased()) ? base : base + "." + ext
     }
 }
 

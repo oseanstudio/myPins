@@ -43,7 +43,7 @@ Right-click or long-press an analyzed image and choose **Show Similar Images Fir
 
 ## Organizing a library
 
-Open **…** beside Collections and choose **Select Pins**. Select individual cards or all current results. The selection menu can move pins, add them to a second collection, favorite, archive, edit, share references, or move to Trash. **Edit Pins** numbers names in gallery order. Clearing a batch field leaves the original values intact. **Trash** keeps deleted pins until you explicitly delete them permanently. Select them there to restore them.
+Open **…** beside Collections and choose **Select Pins**. Select individual cards or all current results. The selection menu can move pins, add them to a second collection, favorite, archive, edit, share references, or move to Trash. **Edit Pins** numbers names in gallery order. Enable **Use title for attachment filenames** to also rename exported attachments while keeping their extension. This leaves the connected originals and encrypted storage names alone. Type tags like **Art/Ink** to group them. Searching for **tag:Art** includes nested tags. Clearing a batch field leaves the original values intact. **Trash** keeps deleted pins until you explicitly delete them permanently. Select them there to restore them.
 
 On a Mac or hardware keyboard, **⌘K** opens Quick Actions in the library. Search for a collection, sorting option or action. In a pin's detail view, **Copy → Item Link** creates a link to the item in an unlocked library. These links carry only the item identifier. LiveContainer may not route a guest's URL scheme. **Copy → Reference for Agent** places readable metadata and notes on your clipboard.
 

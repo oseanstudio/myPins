@@ -871,6 +871,20 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: file), Data("two".utf8))
     }
 
+    func testTagPathsAndFileTitles() {
+        var file = ArchivedMedia(originalURL: "", encryptedFilename: "hash.media.enc", mimeType: "image/jpeg",
+                                 byteSize: 24, sha256: "hash", filename: "test.JPG")
+        file.rename("Study 001")
+        XCTAssertEqual(file.filename, "Study 001.JPG")
+        file.rename("../bad")
+        XCTAssertEqual(file.filename, "Study 001.JPG")
+        XCTAssertEqual(file.encryptedFilename, "hash.media.enc")
+        let pins = [Clip(url: "a", tags: ["Art/Ink"]), Clip(url: "b", tags: ["Artist"])]
+        let results = LibraryQuery("tag:art").apply(pins, folder: nil, filter: .all, sort: .newest, limit: 10)
+        XCTAssertEqual(results.first?.url, "a")
+        XCTAssertEqual(results.count, 1)
+    }
+
     func testGalleryKeyReassignment() {
         let keys = GalleryAction.defaults
         XCTAssertEqual(GalleryAction.allCases.count, keys.count)

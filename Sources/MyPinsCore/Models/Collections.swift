@@ -142,6 +142,21 @@ public struct CollectionBar: View {
 public extension View {
     func mobileCollectionActions(_ clip: Clip, store: ClipStore) -> some View {
         self.contextMenu {
+            Menu("Tags", systemImage: "tag") {
+                let names = Array(Set(store.clips.flatMap(\.tags) + (clip.visual?.labels ?? []))).sorted()
+                ForEach(names, id: \.self) { name in
+                    Button(name, systemImage: clip.tags.contains(name) ? "checkmark" : "tag") {
+                        Task {
+                            await store.editClip(id: clip.id) { pin in
+                                if let index = pin.tags.firstIndex(of: name) { pin.tags.remove(at: index) }
+                                else { pin.tags.append(name) }
+                            }
+                        }
+                    }
+                }
+                if names.isEmpty { Text("Add tags in Edit Pin") }
+            }
+            ShareLink(item: clip.reference) { Label("Share Reference", systemImage: "square.and.arrow.up") }
             if clip.visual != nil {
                 Button("Show Similar Images First", systemImage: "photo.stack") { store.rankSimilar(to: clip) }
             }

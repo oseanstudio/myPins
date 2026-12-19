@@ -79,8 +79,11 @@ struct LibraryTools: View {
                 }
             }
             Menu("Tags", systemImage: "tag") {
-                ForEach(Array(Set(store.clips.flatMap(\.tags))).sorted(), id: \.self) { tag in
-                    Button(tag) { search("tag:" + tag.replacingOccurrences(of: " ", with: "%20")) }
+                let paths = CollectionTree.ordered(Array(Set(store.clips.flatMap(\.tags))).sorted())
+                ForEach(paths, id: \.self) { tag in
+                    let parts = tag.split(separator: "/")
+                    let title = String(repeating: "    ", count: max(0, parts.count - 1)) + String(parts.last ?? "")
+                    Button(title) { search("tag:" + (tag.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? tag)) }
                 }
             }
             Button("Clean Up Library", systemImage: "externaldrive") { cleanup = true }
@@ -317,6 +320,7 @@ public struct PinEditor: View {
     private let initialField: Field?
     @FocusState private var focus: Field?
     @State private var source = ""
+    @State private var renameFiles = false
     private var webPin: Bool {
         guard pins.count == 1, let value = pins.first?.url, !value.hasPrefix("https://clipboard.local/"), let url = URL(string: value) else { return false }
         return ["http","https"].contains(url.scheme?.lowercased() ?? "")
@@ -351,6 +355,9 @@ public struct PinEditor: View {
             Form {
                 Section {
                     TextField(pins.count == 1 ? "Title" : "Name prefix", text: $title)
+                    if pins.contains(where: { !$0.media.isEmpty }) {
+                        Toggle("Use title for attachment filenames", isOn: $renameFiles)
+                    }
                     TextField("Author", text: $author).focused($focus, equals: .author)
                     TextField("Tags, separated by commas", text: $tags).focused($focus, equals: .tags)
                     TextField("Context", text: $context, axis: .vertical)
@@ -385,7 +392,12 @@ public struct PinEditor: View {
         }) else { error = "Use full web addresses starting with https:// or http://."; return }
         let newTags = tags.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         let ids = pins.map(\.id), single = pins.count == 1
+        let rename = renameFiles
         let name = title, by = author, detail = context, note = notes
+        if rename && !ArchivedMedia.validBase(name) {
+            error = "Use a short name without path separators."
+            return
+        }
         saving = true
         Task {
             let ok = await store.batch(ids) { index, pin in
@@ -396,6 +408,13 @@ public struct PinEditor: View {
                     pin.sourceLinks = urls
                     pin.notes = note
                 } else if !name.isEmpty { pin.title = name + String(format: " %03d", index + 1) }
+                if rename {
+                    let many = pin.media.count > 1
+                    for i in pin.media.indices {
+                        let base = pin.title + (many ? String(format: " - %02d", i + 1) : "")
+                        pin.media[i].rename(base)
+                    }
+                }
                 if single || !by.isEmpty { pin.uploaderDisplayName = by }
                 if single || !detail.isEmpty { pin.context = detail }
                 for tag in newTags where !pin.tags.contains(where: { $0.caseInsensitiveCompare(tag) == .orderedSame }) { pin.tags.append(tag) }
