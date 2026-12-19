@@ -1131,6 +1131,64 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(ShareOriginals.originals([trashed, pin, pin]), [media])
     }
 
+    func testBranchTransferPreservesSharedPinsAndEmptyFolders() async throws {
+        let source = try EncryptedVault(vaultURL: makeTempDir(), keyStore: MemoryKeyStore())
+        let target = try EncryptedVault(vaultURL: makeTempDir(), keyStore: MemoryKeyStore())
+        _ = try await source.saveCollectionOrder(["A", "A/Empty", "A/Photos", "AB", "Other"])
+        _ = try await target.saveCollectionOrder(["First", "A", "A/Existing"])
+        var shared = Clip(url: "https://example.org/shared", folder: "Other")
+        shared.additionalFolders = ["A/Photos", "A", "AB"]
+        shared.stackPath = ["Summer", "Beach"]
+        try await source.saveClip(shared)
+        var archived = Clip(url: "https://example.org/archived", folder: "A/Photos")
+        archived.isArchived = true
+        try await source.saveClip(archived)
+        let branch = try await source.prepareBranch(["A", "A/Photos"])
+        XCTAssertEqual(branch.paths, ["A", "A/Empty", "A/Photos"])
+        XCTAssertEqual(branch.pins.count, 2)
+        try await target.receiveBranch(branch)
+        for pin in branch.pins {
+            _ = try await source.transfer(pin, to: target, move: true, branch: branch)
+        }
+        let removed = try await source.finishMovingBranch(branch)
+        XCTAssertTrue(removed)
+        let originals = try await source.loadAllClips()
+        let kept = try XCTUnwrap(originals.first { $0.id == shared.id })
+        XCTAssertNil(kept.trashedAt)
+        XCTAssertEqual(kept.paths, ["Other", "AB"])
+        XCTAssertNotNil(originals.first { $0.id == archived.id }?.trashedAt)
+        let copies = try await target.loadAllClips()
+        let copy = try XCTUnwrap(copies.first { $0.id == shared.id })
+        XCTAssertEqual(copy.paths, ["A/Photos", "A"])
+        XCTAssertEqual(copy.stackPath, shared.stackPath)
+        XCTAssertEqual(copies.first { $0.id == archived.id }?.isArchived, true)
+        let order = try await target.collectionOrder()
+        XCTAssertEqual(order, ["First", "A", "A/Existing", "A/Empty", "A/Photos"])
+        let remaining = try await source.collectionOrder()
+        XCTAssertEqual(remaining, ["AB", "Other"])
+    }
+
+    func testBranchTransferKeepsConcurrentAdditionsAndTrash() async throws {
+        let source = try EncryptedVault(vaultURL: makeTempDir(), keyStore: MemoryKeyStore())
+        _ = try await source.saveCollectionOrder(["A"])
+        let empty = try await source.prepareBranch(["A"])
+        XCTAssertTrue(empty.pins.isEmpty)
+        _ = try await source.saveCollectionOrder(["A/New"])
+        let removed = try await source.finishMovingBranch(empty)
+        XCTAssertFalse(removed)
+        let before = try await source.prepareBranch(["A"])
+        var pin = Clip(url: "https://example.org/new", folder: "A/New")
+        try await source.saveClip(pin)
+        let erased = try await source.finishMovingBranch(before)
+        XCTAssertFalse(erased)
+        pin.trashedAt = Date()
+        try await source.saveClip(pin)
+        let after = try await source.prepareBranch(["A"])
+        XCTAssertTrue(after.pins.isEmpty)
+        let pruned = try await source.finishMovingBranch(after)
+        XCTAssertFalse(pruned)
+    }
+
     func testTransferReencryptsAndChecksConflictBeforeTrashing() async throws {
         let source = try EncryptedVault(vaultURL: makeTempDir(), keyStore: MemoryKeyStore())
         let destination = try EncryptedVault(vaultURL: makeTempDir(), keyStore: MemoryKeyStore())

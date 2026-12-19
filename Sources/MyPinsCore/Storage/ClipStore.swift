@@ -985,7 +985,21 @@ public final class ClipStore: ObservableObject {
         await editClip(id: clip.id) { $0 = clip }
     }
 
-    func transferPins(_ pins: [Clip], to folder: URL, move: Bool, onProgress: (Int) -> Void) async throws -> Int {
+    func prepareTransfer(_ roots: Set<String>) async -> EncryptedVault.BranchTransfer? {
+        guard let vault, isUnlocked, !isBusy else { return nil }
+        do {
+            let branch = try await vault.prepareBranch(roots)
+            guard self.vault === vault, isUnlocked else { return nil }
+            return branch
+        } catch {
+            lastError = error.localizedDescription
+            return nil
+        }
+    }
+
+    func transferPins(_ pins: [Clip], to folder: URL, move: Bool,
+                      branch: EncryptedVault.BranchTransfer? = nil,
+                      onProgress: (Int) -> Void) async throws -> (count: Int, retained: Bool) {
         guard let vault, isUnlocked, !isBusy else { throw NoteIssue.unavailable }
         isBusy = true
         vaultRevision += 1
@@ -1001,11 +1015,18 @@ public final class ClipStore: ObservableObject {
         let destination = try EncryptedVault(vaultURL: folder, locationKind: .customFolder,
             keyStore: LocalVaultKeyStore(directory: keys, vaultURL: folder), openExisting: true)
         guard await destination.isUnlocked else { throw EncryptedVaultError.vaultLocked }
+        if let branch {
+            guard self.vault === vault, isUnlocked, branch.source == vault.vaultURL, pins == branch.pins else {
+                throw NoteIssue.conflict
+            }
+            try Task.checkCancellation()
+            try await destination.receiveBranch(branch)
+        }
         var count = 0
         for (index, pin) in pins.enumerated() {
             guard self.vault === vault, isUnlocked, !Task.isCancelled else { break }
             do {
-                let changed = try await vault.transfer(pin, to: destination, move: move)
+                let changed = try await vault.transfer(pin, to: destination, move: move, branch: branch)
                 guard self.vault === vault else { throw NoteIssue.unavailable }
                 if let changed { try await searchIndex.upsert(changed) }
                 count += 1
@@ -1013,8 +1034,15 @@ public final class ClipStore: ObservableObject {
             onProgress(index + 1)
         }
         guard self.vault === vault else { throw NoteIssue.unavailable }
+        var retained = false
+        if let branch, move {
+            retained = true
+            if count == pins.count, isUnlocked, !Task.isCancelled {
+                retained = (try? await vault.finishMovingBranch(branch)) != true
+            }
+        }
         try await reloadLibrary(for: vault)
-        return count
+        return (count, retained)
     }
 
     func snapshot(_ clip: Clip) async -> Bool {

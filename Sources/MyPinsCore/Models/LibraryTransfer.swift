@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 struct LibraryTransfer: View {
     @ObservedObject var store: ClipStore
     let pins: [Clip]
+    var branch: EncryptedVault.BranchTransfer? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var moving = false
     @State private var picking = false
@@ -22,7 +23,12 @@ struct LibraryTransfer: View {
                         Text("Move").tag(true)
                     }.pickerStyle(.segmented)
                     Text("Choose an existing myPins library you’ve opened on this device. Pins keep their tags, collection names and original files. Canvas positions and drawings stay here.")
-                    if moving {
+                    if let branch {
+                        Text("\(branch.paths.count) collections including subcollections. Same-name folders merge. Archived pins are included. Trash and memberships outside this selection stay here.")
+                        if moving {
+                            Text("Pins used elsewhere stay in this library. Other originals move to Trash only after the copy is verified. Existing IDs and unfinished pins are skipped.")
+                        }
+                    } else if moving {
                         Text("After each copy is verified, its original moves to Trash. Existing IDs, missing files and unfinished pins are skipped.")
                     }
                     Button("Choose Destination Library…") { picking = true }
@@ -49,8 +55,12 @@ struct LibraryTransfer: View {
                 active = Task {
                     defer { active = nil }
                     do {
-                        let count = try await store.transferPins(pins, to: folder, move: moving) { processed = $0 }
-                        message = "\(count) transferred, \(pins.count-count) skipped. Open the destination library to check your pins."
+                        let result = try await store.transferPins(pins, to: folder, move: moving, branch: branch) { processed = $0 }
+                        message = "\(result.count) pins transferred, \(pins.count-result.count) skipped."
+                        if let branch {
+                            message += " \(branch.paths.count) collections added or merged."
+                            if result.retained { message += " The source folders were kept because some items remain or the transfer stopped." }
+                        }
                         finished = true
                     } catch {
                         message = "Couldn’t transfer pins. Check that the destination library is accessible and unlocked on this device."
@@ -61,7 +71,7 @@ struct LibraryTransfer: View {
         .interactiveDismissDisabled(active != nil)
         .onDisappear { active?.cancel() }
         #if os(macOS)
-        .frame(width: 470, height: 380)
+        .frame(width: 470, height: branch == nil ? 380 : 500)
         #endif
     }
 }

@@ -690,7 +690,65 @@ public actor EncryptedVault {
         }
     }
 
-    func transfer(_ pin: Clip, to other: EncryptedVault, move: Bool) async throws -> Clip? {
+    struct BranchTransfer: Identifiable, Sendable {
+        let id = UUID()
+        let source: URL
+        let roots: Set<String>
+        let paths: [String]
+        let pins: [Clip]
+
+        func contains(_ path: String) -> Bool {
+            roots.contains { path == $0 || path.hasPrefix($0 + "/") }
+        }
+
+        func projected(_ pin: Clip) throws -> Clip {
+            let memberships = pin.paths.filter(contains)
+            guard let first = memberships.first else { throw NoteIssue.conflict }
+            var copy = pin
+            copy.folder = first
+            copy.additionalFolders = memberships.count > 1 ? Array(memberships.dropFirst()) : nil
+            return copy
+        }
+    }
+
+    func prepareBranch(_ roots: Set<String>) throws -> BranchTransfer {
+        guard !roots.isEmpty, !roots.contains("") else { throw CollectionChange.Failure.invalid }
+        let snapshot = try scanClips()
+        guard !snapshot.downloadsPending else { throw CollectionChange.Failure.pending }
+        func matches(_ path: String) -> Bool {
+            roots.contains { path == $0 || path.hasPrefix($0 + "/") }
+        }
+        let order = try collectionOrder()
+        let paths = CollectionTree.ordered(order + snapshot.clips.flatMap(\.paths)).filter(matches)
+        guard roots.isSubset(of: Set(paths)) else { throw NoteIssue.conflict }
+        let pins = snapshot.clips.filter { $0.trashedAt == nil && $0.paths.contains(where: matches) }
+        return BranchTransfer(source: vaultURL, roots: roots, paths: paths, pins: pins)
+    }
+
+    func receiveBranch(_ branch: BranchTransfer) throws {
+        guard branch.source != vaultURL else { throw NoteIssue.conflict }
+        let existing = try collectionOrder()
+        _ = try saveCollectionOrder(existing + branch.paths)
+        guard Set(branch.paths).isSubset(of: Set(try collectionOrder())) else { throw NoteIssue.conflict }
+    }
+
+    // Retain a branch if another device added a pin or subcollection during the transfer.
+    func finishMovingBranch(_ branch: BranchTransfer) throws -> Bool {
+        guard let masterKey, branch.source == vaultURL else { throw NoteIssue.unavailable }
+        let snapshot = try scanClips()
+        guard !snapshot.downloadsPending,
+              !snapshot.clips.contains(where: { $0.paths.contains(where: branch.contains) }) else { return false }
+        let order = try collectionOrder()
+        guard Set(order.filter(branch.contains)).isSubset(of: Set(branch.paths)) else { return false }
+        try Task.checkCancellation()
+        let remaining = order.filter { !branch.contains($0) }
+        try files.write(VaultCrypto.seal(encoder.encode(remaining), using: masterKey), to: collectionURL)
+        return true
+    }
+
+    func transfer(_ pin: Clip, to other: EncryptedVault, move: Bool, branch: BranchTransfer? = nil) async throws -> Clip? {
+        if let branch, branch.source != vaultURL { throw NoteIssue.conflict }
+        let output = try branch?.projected(pin) ?? pin
         guard other !== self, pin.trashedAt == nil, pin.archiveStatus != .partial,
               await other.isUnlocked, !(await other.containsClip(id: pin.id)) else { throw NoteIssue.conflict }
         for file in pin.storedMedia {
@@ -702,7 +760,7 @@ public actor EncryptedVault {
                   try await other.loadMediaData(for: stored) == bytes else { throw CocoaError(.fileReadCorruptFile) }
         }
         try Task.checkCancellation()
-        try await other.insertTransferredPin(pin)
+        try await other.insertTransferredPin(output)
         guard move else { return nil }
         try Task.checkCancellation()
         let expected = try encoder.encode(pin)
@@ -711,6 +769,10 @@ public actor EncryptedVault {
             compare.dateEncodingStrategy = .iso8601
             compare.outputFormatting = [.sortedKeys]
             guard try compare.encode(current) == expected else { throw NoteIssue.conflict }
+            if let branch {
+                current.removeMemberships(branch.roots)
+                if !current.paths.isEmpty { return }
+            }
             current.trashedAt = Date()
         }
     }

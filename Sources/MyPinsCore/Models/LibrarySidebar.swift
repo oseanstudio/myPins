@@ -21,6 +21,7 @@ public struct LibrarySidebar: View {
     @State private var name = ""
     @State private var removing = false
     @State private var pending = Set<String>()
+    @State private var transfer: EncryptedVault.BranchTransfer?
     @FocusState private var focused: Bool
 
     public init(store: ClipStore, compact: Bool = false) {
@@ -139,6 +140,9 @@ public struct LibrarySidebar: View {
                 }
             }
         }
+        Button("Transfer to Library…", systemImage: "folder.badge.arrow.forward") {
+            Task { transfer = await store.prepareTransfer(paths) }
+        }.disabled(store.isBusy)
         Button("Copy References for Agent", systemImage: "doc.on.doc") {
             Task { await store.copyCollectionReferences(paths) }
         }
@@ -303,6 +307,9 @@ public struct LibrarySidebar: View {
                     .onTapGesture(count: 2) { width = 238 }
                     .accessibilityLabel("Resize sidebar")
             }
+        }
+        .sheet(item: $transfer) { branch in
+            LibraryTransfer(store: store, pins: branch.pins, branch: branch)
         }
         .alert(renaming ? "Rename Collection" : "New Collection", isPresented: $editing) {
             TextField("Name", text: $name)
