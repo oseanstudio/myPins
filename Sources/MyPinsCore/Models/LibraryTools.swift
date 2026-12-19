@@ -3,6 +3,7 @@ import SwiftUI
 
 struct LibraryTools: View {
     @ObservedObject var store: ClipStore
+    @State private var cleanup = false
     @State private var rebuilding = false
     @State private var filtering = false
     @State private var reviewNotes = false
@@ -80,6 +81,7 @@ struct LibraryTools: View {
                     Button(tag) { search("tag:" + tag.replacingOccurrences(of: " ", with: "%20")) }
                 }
             }
+            Button("Clean Up Library", systemImage: "externaldrive") { cleanup = true }
             Button(rebuilding ? "Rebuilding…" : "Rebuild Search Index", systemImage: "arrow.triangle.2.circlepath") {
                 rebuilding = true
                 Task {
@@ -117,6 +119,7 @@ struct LibraryTools: View {
                 .keyboardShortcut("k", modifiers: .command)
                 .frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
         }
+        .sheet(isPresented: $cleanup) { LibraryCleanup(store: store) }
         .sheet(isPresented: $filtering) { SmartFilters(store: store) }
         .sheet(isPresented: $reviewNotes) { NoteReview(store: store) }
         .sheet(isPresented: $newNote) { NoteEditor(store: store) }

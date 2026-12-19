@@ -67,6 +67,8 @@ struct SelectionInfo: View {
     @State private var fields: [CameraField] = []
     @State private var working = false
     @State private var failure = ""
+    @State private var pendingTags = [String]()
+    @State private var confirming = false
     private var selected: [Clip] {
         store.selection.isEmpty ? store.clips : store.clips.filter { store.selection.contains($0.id) }
     }
@@ -104,6 +106,27 @@ struct SelectionInfo: View {
                     }
                     SnapshotButton(store: store, pins: pins)
                     if canEdit {
+                        HStack {
+                            Button("Copy Tags") { copy([summary.tags.joined(separator: ", ")]) }
+                                .keyboardShortcut("c", modifiers: [.command,.shift])
+                                .disabled(summary.tags.isEmpty)
+                            Button("Paste Tags") {
+                                #if os(macOS)
+                                let text = NSPasteboard.general.string(forType: .string)
+                                #else
+                                let text = UIPasteboard.general.string
+                                #endif
+                                let parsed = (text ?? "").split { $0 == "," || $0.isNewline }
+                                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+                                guard !parsed.isEmpty, parsed.count <= 100, parsed.allSatisfy({ $0.count <= 100 }) else {
+                                    failure = "Copy up to 100 short tags, separated by commas."
+                                    return
+                                }
+                                pendingTags = parsed
+                                confirming = true
+                            }
+                            .keyboardShortcut("v", modifiers: [.command,.shift])
+                        }
                         Button("Edit Details", systemImage: "pencil") { editing = true }
                         Menu("Move to Collection", systemImage: "folder") {
                             Button("Inbox") { move(pins, nil) }
@@ -131,6 +154,17 @@ struct SelectionInfo: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
         .disabled(working)
+        .alert("Add tags to \(pins.count) pins?", isPresented: $confirming) {
+            Button("Add Tags") {
+                let tags = pendingTags
+                update(pins) { pin in
+                    for tag in tags where !pin.tags.contains(where: { $0.caseInsensitiveCompare(tag) == .orderedSame }) {
+                        pin.tags.append(tag)
+                    }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text(pendingTags.joined(separator: ", ")) }
         .sheet(isPresented: $editing, onDismiss: { if !store.selecting { dismiss() } }) { PinEditor(store: store, pins: pins) }
         .task(id: single?.id) {
             fields = []

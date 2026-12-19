@@ -440,6 +440,11 @@ public actor SearchIndex {
         indexed = next
     }
 
+    func matchingFile(_ hash: String) -> UUID? {
+        indexed?.values.filter { !$0.isArchived && LibraryInventory.identity($0) == "file:" + hash }
+            .min { $0.savedAt < $1.savedAt }?.id
+    }
+
     func clipCount() throws -> Int {
         guard let db else { return 0 }
         let statement = try Self.prepare("SELECT COUNT(*) FROM clips;", db: db)

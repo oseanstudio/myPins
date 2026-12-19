@@ -44,6 +44,10 @@ On a Mac or hardware keyboard, **⌘K** opens Quick Actions in the library. Sear
 
 **Crop & Rotate** saves a new PNG and keeps the original image. The editor uses a still frame for animated images. Connected Markdown and text files have a pencil button. Saving there updates the original file. The editor checks for changes before writing.
 
+**Clean Up Library** compares exact links and identical uploaded files across the library, including archived pins. Review sizes and collections before moving a pin to Trash. Shared media is already stored once. Reported sizes use original file bytes and include cloud-only attachments. Enable **Reuse identical file uploads** to add an existing active file pin to a new collection on this device. Leave it off for separate pins.
+
+In Info, **Copy Tags** copies tags shared by all selected pins. **Paste Tags** previews comma-separated or line-separated tags before adding them.
+
 ## Finding pins
 
 If results appear stale, **… → Rebuild Search Index** reconstructs the local text and metadata index from the unlocked library. Use **Index Images on Device** for missing image analysis.

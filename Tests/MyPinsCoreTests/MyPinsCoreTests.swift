@@ -792,6 +792,26 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(ShareOriginals.originals([trashed, pin, pin]), [media])
     }
 
+    func testCleanupGroupsExactFilesAndURLsOnly() async throws {
+        let file = ArchivedMedia(originalURL: "", encryptedFilename: "one", mimeType: "image/png", byteSize: 120, sha256: "one")
+        let a = Clip(url: Clip.clipboardFileURL, media: [file], folder: "First")
+        let b = Clip(url: Clip.clipboardImageURL, media: [file], folder: "Second")
+        let link = Clip(url: "https://example.org", media: [file])
+        var removed = Clip(url: "https://example.org", media: [file])
+        removed.trashedAt = Date()
+        let pins = [a, b, link, removed, Clip(url: Clip.clipboardTextURL), Clip(url: Clip.clipboardTextURL)]
+        let report = LibraryInventory(pins)
+        XCTAssertEqual(report.repeats.count, 1)
+        XCTAssertEqual(report.repeats.first?.count, 2)
+        XCTAssertEqual(report.largest.count, 3)
+        XCTAssertEqual(report.diskBytes, 120)
+        XCTAssertEqual(report.sharedBytes, 240)
+        let index = try SearchIndex(databaseURL: makeTempDir().appendingPathComponent("test.sqlite"))
+        try await index.replaceAll(with: [a, removed, link])
+        let match = await index.matchingFile("one")
+        XCTAssertEqual(match, a.id)
+    }
+
     func testWebsitePreviewEligibility() {
         var pin = Clip(url: "https://example.org/page")
         XCTAssertEqual(WebSnapshot.link(pin)?.host, "example.org")

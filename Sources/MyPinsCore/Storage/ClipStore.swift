@@ -738,6 +738,25 @@ public final class ClipStore: ObservableObject {
                 folder: canonicalFolder(folder)
             )
 
+            if appearance.bool(forKey: "reuseLocalFiles"), notes.isEmpty, chosenHandle == nil,
+               clip.url == Clip.clipboardImageURL || clip.url == Clip.clipboardFileURL,
+               let hash = clip.media.first?.sha256, let id = await searchIndex.matchingFile(hash),
+               self.vault === vault, isUnlocked,
+               let reused = try await vault.editClip(id: id, { current in
+                   guard LibraryInventory.identity(current) == "file:" + hash, !current.isArchived else {
+                       throw CocoaError(.fileReadUnknown)
+                   }
+                   if let folder = clip.folder, !current.paths.contains(folder) {
+                       if current.folder == nil { current.folder = folder }
+                       else { current.additionalFolders = (current.additionalFolders ?? []) + [folder] }
+                   }
+                   for tag in clip.tags where !current.tags.contains(tag) { current.tags.append(tag) }
+               }) {
+                guard self.vault === vault, isUnlocked else { return nil }
+                clearPreview()
+                await indexSavedClip(reused, in: vault)
+                return reused
+            }
             try await vault.saveClip(clip)
             if self.vault === vault {
                 clearPreview()
