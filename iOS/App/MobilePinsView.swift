@@ -58,7 +58,7 @@ struct MobilePinsView: View {
                     ContentUnavailableView {
                         Label("No Pins Yet", systemImage: "pin")
                     } description: {
-                        Text(library.isLocal ? "Save a pin here or open your Mac library from iCloud Drive." : "Save a link, note, or file to get started.")
+                        Text(library.isLocal ? "In iCloud Drive, select the circle beside myPins using … → Select. Or drag the folder here from Files." : "Save a link, note, or file to get started.")
                     } actions: {
                         if library.isLocal {
                             Button("Open myPins in iCloud Drive", action: chooseFolder)

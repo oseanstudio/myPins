@@ -33,6 +33,18 @@ private struct MobileRootView: View {
     @State private var choosingFolder = false
     @State private var showingSync = false
     @State private var pickerError: String?
+    @State private var pickAfterSync = false
+    @State private var dropping = false
+
+    private func selectFolder(_ urls: [URL]) {
+        choosingFolder = false
+        guard urls.count == 1, let url = urls.first, url.isFileURL else {
+            pickerError = "Select just the myPins folder. " + VaultFolderChoice.instructions
+            return
+        }
+        pickerError = nil
+        Task { await library.connect(to: url) }
+    }
 
     var body: some View {
         NavigationStack {
@@ -83,16 +95,36 @@ private struct MobileRootView: View {
                         .background(.regularMaterial, in: .rect(cornerRadius: 16))
                 }
             }
-            .fileImporter(isPresented: $choosingFolder, allowedContentTypes: [.folder]) { result in
-                switch result {
-                case .success(let url):
-                    pickerError = nil
-                    Task { await library.connect(to: url) }
-                case .failure(let error):
-                    pickerError = error.localizedDescription
+            .overlay {
+                if dropping {
+                    Label("Connect myPins Folder", systemImage: "folder.badge.plus")
+                        .padding().background(.regularMaterial, in: .rect(cornerRadius: 16))
                 }
             }
-            .sheet(isPresented: $showingSync) {
+            .onDrop(of: [.folder], isTargeted: $dropping) { providers in
+                VaultFolderChoice.drop(providers) { data in
+                    var stale = false
+                    guard let data, let url = try? URL(resolvingBookmarkData: data, options: [.withoutUI],
+                                                       bookmarkDataIsStale: &stale) else {
+                        pickerError = "Files didn’t grant access to the original folder. Use the cloud button to select it."
+                        return
+                    }
+                    selectFolder([url])
+                }
+            }
+            .sheet(isPresented: $choosingFolder) {
+                VaultDirectoryPicker(selected: selectFolder) {
+                    choosingFolder = false
+                    pickerError = VaultFolderChoice.instructions
+                }
+                .ignoresSafeArea()
+            }
+            .sheet(isPresented: $showingSync, onDismiss: {
+                if pickAfterSync {
+                    pickAfterSync = false
+                    choosingFolder = true
+                }
+            }) {
                 NavigationStack {
                     Form {
                         Section("Library") {
@@ -103,8 +135,8 @@ private struct MobileRootView: View {
                                 }
                             }
                             Button("Choose iCloud Folder", systemImage: "folder") {
+                                pickAfterSync = true
                                 showingSync = false
-                                choosingFolder = true
                             }
                             Button("Refresh Library", systemImage: "arrow.clockwise") { Task { await library.refresh() } }
                                 .disabled(library.store == nil)

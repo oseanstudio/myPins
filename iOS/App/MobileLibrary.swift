@@ -62,6 +62,15 @@ final class MobileLibrary: ObservableObject {
         isConnecting = true
         defer { isConnecting = false }
         do {
+            guard url.startAccessingSecurityScopedResource() else {
+                error = "Files couldn’t grant access. " + VaultFolderChoice.instructions
+                return
+            }
+            defer { url.stopAccessingSecurityScopedResource() }
+            guard try url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true else {
+                error = "Select the myPins folder itself, not a file inside it. " + VaultFolderChoice.instructions
+                return
+            }
             let newStore = try ClipStore(
                 vaultURL: url, keyStore: MobileVaultKeyStore(vaultURL: url),
                 openExistingVault: true, useSecurityScopedVault: true,
