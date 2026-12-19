@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+name: Safari extension check
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - Browser/**
+      - scripts/build-safari.sh
+      - .github/workflows/safari.yml
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: macos-26
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify picker and extension bundle
+        run: |
+          set -euo pipefail
+          node scripts/test-browser-picker.cjs
+          bash scripts/build-safari.sh | tee "$RUNNER_TEMP/safari-build.log"
+          app="$(tail -1 "$RUNNER_TEMP/safari-build.log")"
+          test -d "$app/Contents/PlugIns"
+          plugin="$(find "$app/Contents/PlugIns" -name '*.appex' -type d -print -quit)"
+          test -n "$plugin"
+          plutil -lint "$plugin/Contents/Info.plist"
+          for item in manifest.json picker.html picker.js tools.js capture.js; do
+            test -n "$(find "$plugin/Contents/Resources" -type f -name "$item" -print -quit)"
+          done
