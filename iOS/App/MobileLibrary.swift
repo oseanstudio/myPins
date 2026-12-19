@@ -26,17 +26,6 @@ final class MobileLibrary: ObservableObject {
     private let bookmarkKey = "myPinsVaultFolder"
     private let pendingFolderKey = "myPinsPendingFolder"
 
-    private let requestedAccessKey = "myPinsRequestedCloudAccess"
-    func needsCloudPermission() -> Bool {
-        let defaults = UserDefaults.standard
-        return isLocal && !isConnecting && !defaults.bool(forKey: requestedAccessKey)
-            && defaults.data(forKey: bookmarkKey) == nil && defaults.data(forKey: pendingFolderKey) == nil
-    }
-
-    func markPermissionRequested() {
-        UserDefaults.standard.set(true, forKey: requestedAccessKey)
-    }
-
     func restore() async {
         guard store == nil, !restoring, !isConnecting else { return }
         restoring = true
@@ -75,7 +64,6 @@ final class MobileLibrary: ObservableObject {
 
     func useLocal() async {
         guard !isConnecting, !isDraining, !importing else { return }
-        markPermissionRequested()
         do {
             UserDefaults.standard.removeObject(forKey: pendingFolderKey)
             try await openLocal()
@@ -84,7 +72,10 @@ final class MobileLibrary: ObservableObject {
     }
 
     func connect(to url: URL, remember: Bool = true) async {
-        guard !isConnecting, !isDraining, !importing else { return }
+        guard !isConnecting, !isDraining, !importing else {
+            error = "myPins is finishing a sync. Try opening the folder again in a moment."
+            return
+        }
         isConnecting = true
         defer { isConnecting = false }
         do {

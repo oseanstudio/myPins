@@ -115,18 +115,9 @@ private struct MobileRootView: View {
                     selectFolder([url])
                 }
             }
-            .onChange(of: library.isLocal, initial: true) { _, _ in
-                if library.needsCloudPermission(), !showingSync {
-                    choosingFolder = true
-                }
-            }
-            .fullScreenCover(isPresented: $choosingFolder) {
-                VaultDirectoryPicker(selected: selectFolder) {
-                    choosingFolder = false
-                    pickerError = nil
-                }
-                .ignoresSafeArea()
-                .onAppear { library.markPermissionRequested() }
+            .background {
+                VaultDirectoryPicker(requested: $choosingFolder, selected: selectFolder)
+                    .frame(width: 0, height: 0)
             }
             .sheet(isPresented: $showingSync, onDismiss: {
                 if pickAfterSync {
