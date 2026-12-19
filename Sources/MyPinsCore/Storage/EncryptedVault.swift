@@ -469,6 +469,16 @@ public actor EncryptedVault {
     }
 
     public func loadMediaData(for media: ArchivedMedia) throws -> Data {
+        try readMedia(media, requestDownload: true)
+    }
+
+    func residentMedia(_ media: ArchivedMedia) throws -> Data? {
+        do { return try readMedia(media, requestDownload: false) }
+        catch EncryptedVaultError.mediaNotFound { return nil }
+        catch CocoaError.fileReadNoSuchFile { return nil }
+    }
+
+    private func readMedia(_ media: ArchivedMedia, requestDownload: Bool) throws -> Data {
         guard let masterKey else { throw EncryptedVaultError.vaultLocked }
         guard media.encryptedFilename == "\(media.sha256).media.enc", media.sha256.count == 64,
               media.sha256.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else {
@@ -476,7 +486,12 @@ public actor EncryptedVault {
         }
         let fileURL = mediaDirectory.appendingPathComponent(media.encryptedFilename)
         do {
-            try triggerUbiquitousDownloadIfNeeded(at: fileURL)
+            if requestDownload {
+                try triggerUbiquitousDownloadIfNeeded(at: fileURL)
+            } else if (try? fileURL.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey])
+                .ubiquitousItemDownloadingStatus) == .notDownloaded {
+                throw EncryptedVaultError.mediaNotFound(media.encryptedFilename)
+            }
             guard fileManager.fileExists(atPath: fileURL.path) else {
                 throw EncryptedVaultError.mediaNotFound(media.encryptedFilename)
             }

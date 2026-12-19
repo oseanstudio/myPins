@@ -52,21 +52,12 @@ struct SendPinsButton: View {
                 localizedReason: "Send an encrypted copy of your pins to the paired iPhone (\(request.fingerprint)).")
             guard authorized, store.vaultStatus?.vaultURL == folder,
                   let archive = try await store.basicClipsArchive() else { throw EncryptedVaultError.vaultLocked }
-            status = "Preparing your pins for offline use…"
-            if store.vaultStatus?.locationKind == .iCloudDrive {
-                status = "Downloading your pins from iCloud…"
-                for attempt in 0..<24 {
-                    if try await archive.vault.keepDownloaded() { break }
-                    if attempt == 23 { throw CocoaError(.fileReadUnknown, userInfo: [NSLocalizedDescriptionKey:
-                        "iCloud is still downloading your library. Try again in a moment."]) }
-                    try await Task.sleep(for: .seconds(5))
-                }
-            }
-            status = "Sending an encrypted copy…"
-            try await archive.vault.makePhoneSnapshot(for: request, in: dir)
+            status = "Sending available pins…"
+            let complete = try await archive.vault.makePhoneSnapshot(for: request, in: dir)
             guard store.isUnlocked, store.vaultStatus?.vaultURL == folder else { throw EncryptedVaultError.vaultLocked }
             try await run("send", in: dir)
-            status = "Sent. Keep myPins open on iPhone to finish saving."
+            status = complete ? "Sent. Keep myPins open on iPhone to finish saving."
+                : "Sent available pins. Send again later to add files still in iCloud."
         } catch { status = error.localizedDescription }
     }
 }

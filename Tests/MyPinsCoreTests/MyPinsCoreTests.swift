@@ -118,6 +118,43 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertThrowsError(try CloudLibraryFolder.resolve(in: root))
     }
 
+    func testPhoneTransferSkipsCloudOnlyFilesAndBackfillsMedia() async throws {
+        let dir = try makeTempDir()
+        let mac = dir.appendingPathComponent("Mac")
+        let source = try EncryptedVault(vaultURL: mac, keyStore: MemoryKeyStore())
+        let phone = try EncryptedVault(vaultURL: dir.appendingPathComponent("Phone"), keyStore: MemoryKeyStore())
+        let bytes = Data("download later".utf8)
+        let media = try await source.storeMedia(data: bytes, originalURL: "clipboard://photo", mimeType: "image/png")
+        let clip = Clip(url: Clip.clipboardImageURL, media: [media])
+        try await source.saveClip(clip)
+        let file = mac.appendingPathComponent("media").appendingPathComponent(media.encryptedFilename)
+        let stub = file.deletingLastPathComponent().appendingPathComponent("." + media.encryptedFilename + ".icloud")
+        try FileManager.default.moveItem(at: file, to: stub)
+        let pending = mac.appendingPathComponent("clips/.missing.clip.enc.icloud")
+        try Data().write(to: pending)
+        let offline = dir.appendingPathComponent("Offline")
+        XCTAssertFalse(try EncryptedVault.mirror(from: mac, to: offline))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: offline.appendingPathComponent("clips/" + clip.id.uuidString + ".clip.enc").path))
+        let pair = try await DevicePairing(in: dir)
+        let complete = try await source.makePhoneSnapshot(for: pair.request, in: dir)
+        XCTAssertFalse(complete)
+        let received = try await phone.receivePhoneSnapshot(pair, in: dir)
+        XCTAssertTrue(received)
+        let first = try await phone.loadAllClips()
+        XCTAssertEqual(first.map(\.id), [clip.id])
+        _ = try await phone.editClip(id: clip.id) { $0.folder = "Keep my edit" }
+        try FileManager.default.removeItem(at: pending)
+        try FileManager.default.moveItem(at: stub, to: file)
+        let retry = try await DevicePairing(in: dir)
+        let second = try await source.makePhoneSnapshot(for: retry.request, in: dir)
+        XCTAssertTrue(second)
+        _ = try await phone.receivePhoneSnapshot(retry, in: dir)
+        let updated = try await phone.loadAllClips()
+        XCTAssertEqual(updated.first?.folder, "Keep my edit")
+        let recovered = try await phone.loadMediaData(for: media)
+        XCTAssertEqual(recovered, bytes)
+    }
+
     func testPairedOfflineCopyAndEncryptedMirror() async throws {
         let dir = try makeTempDir()
         let mac = dir.appendingPathComponent("Mac")

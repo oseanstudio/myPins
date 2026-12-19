@@ -219,7 +219,7 @@ private struct MobileUnlockView: View {
                     if let fingerprint {
                         Text(fingerprint).font(.title2.monospaced().bold())
                     }
-                    Text("Open myPins Settings on your Mac and approve the matching device. Your library will open automatically.")
+                    Text("Click myPins in your Mac menu bar and approve the matching device. Your library will open automatically.")
                     if let pairingError { Text(pairingError).foregroundStyle(.secondary) }
                     Button("Other Unlock Options") { manual = true }
                 }

@@ -74,9 +74,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 while !Task.isCancelled {
                     try? await Task.sleep(for: .seconds(30))
                     guard !Task.isCancelled, let store else { return }
+                    await store.retryInitialCloudSetup()
                     if store.vaultStatus?.locationKind == .iCloudDrive, store.isUnlocked {
                         await store.refreshStateFromVault()
-                        _ = try? await store.keepDownloaded()
+                        store.cacheOfflineFiles()
                     }
                 }
             }

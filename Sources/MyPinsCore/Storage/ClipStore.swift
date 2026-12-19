@@ -10,12 +10,13 @@ import AppKit
 public struct AppPreferences: Codable, Sendable {
     public var customVaultPath: String?
     public var useICloudDrive: Bool
+    var pendingInitialCloudSetup: Bool?
     public var enablePlatformAPIFallbacks: Bool
     public var maxImagesPerPost: Int
     public var sortMode: SortMode
 
     private enum CodingKeys: String, CodingKey {
-        case customVaultPath, useICloudDrive, enablePlatformAPIFallbacks, maxImagesPerPost, sortMode
+        case customVaultPath, useICloudDrive, pendingInitialCloudSetup, enablePlatformAPIFallbacks, maxImagesPerPost, sortMode
     }
 
     public init(
@@ -36,6 +37,7 @@ public struct AppPreferences: Codable, Sendable {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         let defaults = AppPreferences()
         customVaultPath = try values.decodeIfPresent(String.self, forKey: .customVaultPath)
+        pendingInitialCloudSetup = try values.decodeIfPresent(Bool.self, forKey: .pendingInitialCloudSetup)
         useICloudDrive = try values.decodeIfPresent(Bool.self, forKey: .useICloudDrive) ?? defaults.useICloudDrive
         enablePlatformAPIFallbacks = try values.decodeIfPresent(Bool.self, forKey: .enablePlatformAPIFallbacks)
             ?? defaults.enablePlatformAPIFallbacks
@@ -154,13 +156,20 @@ public final class ClipStore: ObservableObject {
             try openVault(at: vaultURL, locationKind: useSecurityScopedVault ? .iCloudDrive : nil)
         } else if let path = preferences.customVaultPath {
             try openVault(at: URL(fileURLWithPath: path, isDirectory: true))
+        } else if preferences.pendingInitialCloudSetup == true {
+            try openVault(at: nil, persistLocation: false)
         } else if preferences.useICloudDrive || (preferCloudOnFirstLaunch
                     && !FileManager.default.fileExists(atPath: preferencesURL.path)
                     && !FileManager.default.fileExists(atPath: appDir.appendingPathComponent("Vault").path)) {
             do {
                 try openVault(at: nil, locationKind: .iCloudDrive)
             } catch EncryptedVaultError.iCloudDriveUnavailable {
+                let firstLaunch = !preferences.useICloudDrive
                 try openVault(at: nil, persistLocation: false)
+                if firstLaunch {
+                    preferences.pendingInitialCloudSetup = true
+                    savePreferences()
+                }
             }
         } else {
             try openVault(at: nil)
@@ -219,6 +228,7 @@ public final class ClipStore: ObservableObject {
         mediaBytesCache.removeAllObjects()
 
         if persistLocation {
+            preferences.pendingInitialCloudSetup = nil
             preferences.customVaultPath = kind == .customFolder ? url.path : nil
             preferences.useICloudDrive = kind == .iCloudDrive
             savePreferences()
@@ -229,9 +239,14 @@ public final class ClipStore: ObservableObject {
         }
     }
 
-    public func keepDownloaded() async throws -> Bool {
-        guard let vault, isUnlocked else { return false }
-        return try await vault.keepDownloaded()
+    private var cachingFiles = false
+    public func cacheOfflineFiles() {
+        guard !cachingFiles, let vault, isUnlocked, vault.locationKind == .iCloudDrive else { return }
+        cachingFiles = true
+        Task {
+            defer { cachingFiles = false }
+            _ = try? await vault.keepDownloaded()
+        }
     }
 
     public func refreshStateFromVault() async {
@@ -854,6 +869,24 @@ public final class ClipStore: ObservableObject {
         } catch {
             guard self.vault === vault else { return }
             lastError = error.localizedDescription
+        }
+    }
+
+    public func retryInitialCloudSetup() async {
+        guard preferences.pendingInitialCloudSetup == true, isUnlocked, !isBusy, pendingArchives == 0,
+              vault?.locationKind == .localFallback,
+              let destination = try? EncryptedVault.iCloudDriveVaultURL() else { return }
+        // Never merge independent encrypted libraries or switch away from offline saves.
+        if FileManager.default.fileExists(atPath: destination.path) {
+            guard let vault, let records = try? await vault.scanClips(),
+                  records.clips.isEmpty, !records.downloadsPending,
+                  !FileManager.default.fileExists(atPath: vault.vaultURL.appendingPathComponent("ink").path),
+                  !FileManager.default.fileExists(atPath: vault.vaultURL.appendingPathComponent("canvas.enc").path),
+                  CloudLibraryFolder.hasManifest(destination), self.vault === vault,
+                  !isBusy, pendingArchives == 0 else { return }
+            try? openVault(at: nil, locationKind: .iCloudDrive)
+        } else {
+            _ = try? await prepareIPhoneSync()
         }
     }
 

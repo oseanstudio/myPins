@@ -7,11 +7,14 @@ extension EncryptedVault {
             .appendingPathComponent(VaultCrypto.sha256Hex(Data(vaultURL.standardizedFileURL.path.utf8)), isDirectory: true)
     }
 
-    /// Materialize Drive placeholders, then retain ciphertext in Application Support
-    /// so evicting a downloaded iCloud file doesn't evict the app's copy.
-    public func keepDownloaded() throws -> Bool {
+    /// Mirror resident ciphertext without putting the vault actor behind a full folder copy.
+    public func keepDownloaded() async throws -> Bool {
         guard locationKind == .iCloudDrive, isUnlocked else { return false }
-        return try Self.mirror(from: vaultURL, to: offlineDirectory)
+        let root = vaultURL
+        let target = offlineDirectory
+        return try await Task.detached(priority: .utility) {
+            try Self.mirror(from: root, to: target)
+        }.value
     }
 
     static func mirror(from root: URL, to destination: URL) throws -> Bool {
@@ -41,9 +44,7 @@ extension EncryptedVault {
                     .fileSizeKey, .contentModificationDateKey, .ubiquitousItemDownloadingStatusKey])
                 guard values.isSymbolicLink != true else { throw CocoaError(.fileReadNoPermission) }
                 if placeholder || values.ubiquitousItemDownloadingStatus == .notDownloaded {
-                    let url = source.appendingPathComponent(name)
-                    do { try fm.startDownloadingUbiquitousItem(at: url) }
-                    catch { try? fm.startDownloadingUbiquitousItem(at: item) }
+                    // Browsing requests pin metadata and visible attachments separately.
                     ready = false
                     continue
                 }
@@ -52,8 +53,13 @@ extension EncryptedVault {
                 if let date = values.contentModificationDate,
                    let saved = try? target.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]),
                    saved.fileSize == values.fileSize, saved.contentModificationDate == date { continue }
-                let data = try access.data(at: item)
-                try data.write(to: target, options: .atomic)
+                do {
+                    let data = try access.data(at: item)
+                    try data.write(to: target, options: .atomic)
+                } catch CocoaError.fileReadNoSuchFile {
+                    ready = false
+                    continue
+                }
                 if let date = values.contentModificationDate {
                     try fm.setAttributes([.modificationDate: date], ofItemAtPath: target.path)
                 }

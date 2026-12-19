@@ -26,6 +26,17 @@ final class MobileLibrary: ObservableObject {
     private let bookmarkKey = "myPinsVaultFolder"
     private let pendingFolderKey = "myPinsPendingFolder"
 
+    private let requestedAccessKey = "myPinsRequestedCloudAccess"
+    func needsCloudPermission() -> Bool {
+        let defaults = UserDefaults.standard
+        return isLocal && !isConnecting && !defaults.bool(forKey: requestedAccessKey)
+            && defaults.data(forKey: bookmarkKey) == nil && defaults.data(forKey: pendingFolderKey) == nil
+    }
+
+    func markPermissionRequested() {
+        UserDefaults.standard.set(true, forKey: requestedAccessKey)
+    }
+
     func restore() async {
         guard store == nil, !restoring, !isConnecting else { return }
         restoring = true
@@ -38,7 +49,15 @@ final class MobileLibrary: ObservableObject {
             var stale = false
             let url = try URL(resolvingBookmarkData: bookmark, options: [.withoutUI], bookmarkDataIsStale: &stale)
             await connect(to: url, remember: stale)
+            if store == nil, !UserDefaults.standard.bool(forKey: importedKey) {
+                UserDefaults.standard.set(bookmark, forKey: pendingFolderKey)
+                try await openLocal()
+            }
         } catch {
+            if store == nil, !UserDefaults.standard.bool(forKey: importedKey), let bookmark = UserDefaults.standard.data(forKey: bookmarkKey) {
+                UserDefaults.standard.set(bookmark, forKey: pendingFolderKey)
+                try? await openLocal()
+            }
             self.error = error.localizedDescription
         }
     }
@@ -56,10 +75,11 @@ final class MobileLibrary: ObservableObject {
 
     func useLocal() async {
         guard !isConnecting, !isDraining, !importing else { return }
+        markPermissionRequested()
         do {
+            UserDefaults.standard.removeObject(forKey: pendingFolderKey)
             try await openLocal()
             UserDefaults.standard.removeObject(forKey: bookmarkKey)
-            UserDefaults.standard.removeObject(forKey: pendingFolderKey)
         } catch { self.error = error.localizedDescription }
     }
 
@@ -179,7 +199,6 @@ final class MobileLibrary: ObservableObject {
                 error = nil
             } catch {
                 self.error = "Device pins are waiting to sync. " + error.localizedDescription
-                return
             }
         }
         await drainInbox()
@@ -190,10 +209,8 @@ final class MobileLibrary: ObservableObject {
             if !isLocal {
                 pairing = nil
                 fingerprint = nil
-                let done = try await store.keepDownloaded()
-                if self.store === store {
-                    offlineStatus = done ? "Saved on this device" : "Downloading from iCloud…"
-                }
+                store.cacheOfflineFiles()
+                offlineStatus = "iCloud sync is on. Media downloads as you browse."
             } else {
                 #if LIVECONTAINER
                 try await receiveFromMac(store)
