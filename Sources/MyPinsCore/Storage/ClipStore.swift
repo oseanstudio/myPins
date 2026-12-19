@@ -54,6 +54,11 @@ public final class ClipStore: ObservableObject {
     @Published public private(set) var clips: [Clip] = []
     @Published public private(set) var board = PinBoard()
     @Published public private(set) var boardError: String?
+    @Published public private(set) var ink: [InkStroke] = []
+    @Published public private(set) var inkError: String?
+    private var inkQueue: [InkEdit] = []
+    private var inkRevision = 0
+    private var writingInk = false
     private var boardRevision = 0
     private var pendingBoardChanges: Set<UUID> = []
     @Published public private(set) var recentClips: [Clip] = []
@@ -187,6 +192,11 @@ public final class ClipStore: ObservableObject {
         self.vault = newVault
         board = PinBoard()
         pendingBoardChanges.removeAll()
+        inkRevision += 1
+        inkQueue.removeAll()
+        writingInk = false
+        ink = []
+        inkError = nil
         boardError = nil
         boardRevision += 1
         searchRevision += 1
@@ -236,6 +246,7 @@ public final class ClipStore: ObservableObject {
                 guard self.vault === vault, revision == vaultRevision else { return }
                 self.lastError = nil
                 await refreshBoard(vault, ids: allClips.map(\.id))
+                await refreshInk(vault)
             } catch {
                 if self.vault === vault, revision == vaultRevision { self.lastError = error.localizedDescription }
             }
@@ -248,6 +259,45 @@ public final class ClipStore: ObservableObject {
             let status = await vault.status(clipCount: 0, lastSyncedAt: nil)
             guard self.vault === vault else { return }
             self.vaultStatus = status
+        }
+    }
+
+    public func editInk(adding: [InkStroke] = [], erasing: Set<UUID> = []) {
+        guard let vault, isUnlocked, !adding.isEmpty || !erasing.isEmpty else { return }
+        inkRevision += 1
+        ink = ink.filter { !erasing.contains($0.id) } + adding
+        inkQueue.append(InkEdit(added: adding, erased: erasing))
+        Task { await flushInk(vault) }
+    }
+
+    private func flushInk(_ vault: EncryptedVault) async {
+        guard self.vault === vault, !writingInk else { return }
+        writingInk = true
+        defer { if self.vault === vault { writingInk = false } }
+        do {
+            while let next = inkQueue.first {
+                try await vault.saveInk(next)
+                guard self.vault === vault else { return }
+                inkQueue.removeFirst()
+            }
+            inkError = nil
+        } catch {
+            if self.vault === vault { inkError = "Drawing waiting to sync. " + error.localizedDescription }
+        }
+    }
+
+    private func refreshInk(_ vault: EncryptedVault) async {
+        guard self.vault === vault else { return }
+        if !inkQueue.isEmpty { await flushInk(vault) }
+        guard self.vault === vault, inkQueue.isEmpty else { return }
+        let revision = inkRevision
+        do {
+            let strokes = try await vault.loadInk()
+            guard self.vault === vault, revision == inkRevision else { return }
+            if ink != strokes { ink = strokes }
+            inkError = nil
+        } catch {
+            if self.vault === vault { inkError = "Drawing unavailable. " + error.localizedDescription }
         }
     }
 

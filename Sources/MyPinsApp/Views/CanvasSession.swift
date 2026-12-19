@@ -90,7 +90,7 @@ final class CanvasSession {
     }
 
     func frameAll() {
-        board.frame(Set(ids), in: size)
+        board.frame(Set(ids), in: size, ink: store?.ink ?? [])
         persist()
     }
 

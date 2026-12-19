@@ -92,8 +92,9 @@ public struct PinBoard: Codable, Equatable, Sendable {
         origin = CGPoint(x: cursor.x - anchor.x * zoom, y: cursor.y - anchor.y * zoom)
     }
 
-    public mutating func frame(_ ids: Set<UUID>, in size: CGSize) {
-        let bounds = ids.compactMap { placements[$0]?.bounds }.reduce(CGRect.null) { $0.union($1) }
+    public mutating func frame(_ ids: Set<UUID>, in size: CGSize, ink: [InkStroke] = []) {
+        let inkBounds = ink.reduce(CGRect.null) { $0.union($1.bounds) }
+        let bounds = ids.compactMap { placements[$0]?.bounds }.reduce(inkBounds) { $0.union($1) }
         guard !bounds.isNull, size.width > 48, size.height > 48 else { return }
         zoom = max(0.005, min(2.5, (size.width - 48) / bounds.width, (size.height - 48) / bounds.height))
         origin = CGPoint(x: size.width / 2 - bounds.midX * zoom, y: size.height / 2 - bounds.midY * zoom)

@@ -27,11 +27,12 @@ struct PinCanvasView: View {
                                 .position(point)
                         }
                     }
+                    CanvasInk(board: canvas.board, strokes: store.ink)
                     CanvasInput(session: canvas) { id in
                         if let clip = store.clips.first(where: { $0.id == id }) { open(clip) }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    if store.clips.isEmpty {
+                    if store.clips.isEmpty && store.ink.isEmpty {
                         ContentUnavailableView("No pins in this view", systemImage: "square.grid.2x2",
                                                description: Text("Try another filter or save a pin."))
                             .allowsHitTesting(false)
@@ -42,9 +43,12 @@ struct PinCanvasView: View {
                 .onChange(of: store.clips.map(\.id), initial: true) { _, ids in
                     canvas.load(ids, store: store)
                 }
+                .onChange(of: store.ink.isEmpty) { wasEmpty, empty in
+                    if wasEmpty && !empty && store.clips.isEmpty { canvas.frameAll() }
+                }
                 .onChange(of: store.board) { _, board in canvas.receive(board) }
                 .overlay(alignment: .top) {
-                    if let error = store.boardError { Text(error).padding(8).background(.bar) }
+                    if let error = store.inkError ?? store.boardError { Text(error).padding(8).background(.bar) }
                 }
                 .onChange(of: store.selectedFolder) { _, _ in canvas.frameOnNextChange = true }
                 .onChange(of: store.selectedFilter) { _, _ in canvas.frameOnNextChange = true }

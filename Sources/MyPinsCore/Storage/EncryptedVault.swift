@@ -317,6 +317,9 @@ public actor EncryptedVault {
         defer { try? fileManager.removeItem(at: stage) }
         try copyRecords(in: clipsDirectory, into: stage.appendingPathComponent("clips"), suffix: ".clip.enc")
         try copyRecords(in: mediaDirectory, into: stage.appendingPathComponent("media"), suffix: ".media.enc")
+        if fileManager.fileExists(atPath: inkDirectory.path) {
+            try copyRecords(in: inkDirectory, into: stage.appendingPathComponent("ink"), suffix: ".ink.enc")
+        }
         if try loadBoard() != nil {
             try files.data(at: boardURL).write(to: stage.appendingPathComponent("canvas.enc"), options: .atomic)
         }
@@ -473,6 +476,41 @@ public actor EncryptedVault {
         }
         let encrypted = try files.data(at: fileURL)
         return try VaultCrypto.open(encrypted, using: masterKey)
+    }
+
+    private var inkDirectory: URL { vaultURL.appendingPathComponent("ink", isDirectory: true) }
+    private var inkCache: [UUID: InkEdit] = [:]
+
+    func saveInk(_ edit: InkEdit) throws {
+        guard let masterKey else { throw EncryptedVaultError.vaultLocked }
+        try fileManager.createDirectory(at: inkDirectory, withIntermediateDirectories: true)
+        let file = inkDirectory.appendingPathComponent(edit.id.uuidString + ".ink.enc")
+        let encrypted = try VaultCrypto.seal(JSONEncoder().encode(edit), using: masterKey)
+        try files.write(encrypted, to: file)
+        inkCache[edit.id] = edit
+    }
+
+    func loadInk() throws -> [InkStroke] {
+        guard let masterKey else { throw EncryptedVaultError.vaultLocked }
+        guard fileManager.fileExists(atPath: inkDirectory.path) else { return [] }
+        for url in try files.files(in: inkDirectory) {
+            let name = url.lastPathComponent
+            if name.hasPrefix("."), name.hasSuffix(".ink.enc.icloud") {
+                try? triggerUbiquitousDownloadIfNeeded(at: inkDirectory.appendingPathComponent(String(name.dropFirst().dropLast(7))))
+                continue
+            }
+            guard name.hasSuffix(".ink.enc"), let id = UUID(uuidString: String(name.dropLast(8))),
+                  inkCache[id] == nil else { continue }
+            if (try? url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey]).ubiquitousItemDownloadingStatus) == .notDownloaded {
+                try fileManager.startDownloadingUbiquitousItem(at: url)
+                continue
+            }
+            let data = try VaultCrypto.open(files.data(at: url), using: masterKey)
+            let edit = try JSONDecoder().decode(InkEdit.self, from: data)
+            guard edit.id == id else { throw CocoaError(.fileReadCorruptFile) }
+            inkCache[id] = edit
+        }
+        return InkEdit.visible(Array(inkCache.values))
     }
 
     private var boardURL: URL { vaultURL.appendingPathComponent("canvas.enc") }

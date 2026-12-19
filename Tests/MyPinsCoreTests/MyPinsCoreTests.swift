@@ -115,6 +115,11 @@ final class MyPinsCoreTests: XCTestCase {
         layout.zoom(by: 4, at: CGPoint(x: 200, y: 300))
         try await local.saveBoard(layout, changed: [original.id])
 
+        var pen = InkStroke(pigment: .violet)
+        pen.append(CGPoint(x: -100, y: 400), width: 6)
+        pen.append(CGPoint(x: 150, y: 200), width: 3)
+        let ink = InkEdit(added: [pen], erased: [])
+        try await local.saveInk(ink)
         let cloudURL = directory.appendingPathComponent("Cloud", isDirectory: true)
         let macKey = MemoryKeyStore()
         let code = try await local.prepareIPhoneSync(at: cloudURL, destinationKeyStore: macKey)
@@ -129,6 +134,11 @@ final class MyPinsCoreTests: XCTestCase {
             XCTAssertNil(try phoneKey.loadKey())
         }
         try await phone.unlockWithRecoveryKey(code)
+        let drawing = try await phone.loadInk()
+        XCTAssertEqual(drawing, [pen])
+        let sealedInk = try Data(contentsOf: cloudURL.appendingPathComponent("ink/\(ink.id.uuidString).ink.enc"))
+        XCTAssertNil(sealedInk.range(of: Data(pen.id.uuidString.utf8)))
+        try await phone.saveInk(InkEdit(added: [], erased: [pen.id]))
         let sharedBoard = try await phone.loadBoard()
         XCTAssertEqual(sharedBoard?.placements, layout.placements)
         XCTAssertEqual(sharedBoard?.zoom, 1)
@@ -144,6 +154,8 @@ final class MyPinsCoreTests: XCTestCase {
         let newPin = Clip(url: "https://example.com/from-iphone")
         try await phone.saveClip(newPin)
         let mac = try EncryptedVault(vaultURL: cloudURL, keyStore: macKey, openExisting: true)
+        let erasedInk = try await mac.loadInk()
+        XCTAssertTrue(erasedInk.isEmpty)
         let macPins = try await mac.loadAllClips()
         XCTAssertEqual(Set(macPins.map(\.id)), [original.id, newPin.id])
         let backup = try await local.loadAllClips()
@@ -381,6 +393,24 @@ final class MyPinsCoreTests: XCTestCase {
                 }
             }
         }
+    }
+
+    func testInkMergesOutOfOrderAndFramesAnEmptyCanvas() {
+        var line = InkStroke(pigment: .red)
+        line.append(CGPoint(x: -400, y: 80), width: 2)
+        line.append(CGPoint(x: 400, y: 80), width: 6)
+        XCTAssertTrue(line.touches(CGPoint(x: 0, y: 81), radius: 2))
+        XCTAssertFalse(line.touches(CGPoint(x: 0, y: 120), radius: 2))
+        let added = InkEdit(added: [line], erased: [])
+        let removed = InkEdit(added: [], erased: [line.id])
+        let restored = line.copyForUndo()
+        let undo = InkEdit(added: [restored], erased: [])
+        XCTAssertEqual(InkEdit.visible([removed, added, added, undo]), [restored])
+        var board = PinBoard()
+        board.frame([], in: CGSize(width: 320, height: 600), ink: [line])
+        XCTAssertGreaterThan(board.screen(line.samples[0].point).x, 20)
+        XCTAssertLessThan(board.screen(line.samples[1].point).x, 300)
+        XCTAssertEqual(board.world(board.screen(line.samples[1].point)).x, 400, accuracy: 0.001)
     }
 
     func testCanvasTouchTransformsRespectViewportAndKeepOtherPinsFixed() throws {

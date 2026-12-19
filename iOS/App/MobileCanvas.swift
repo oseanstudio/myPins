@@ -5,6 +5,7 @@ import SwiftUI
 struct MobileCanvas: View {
     @ObservedObject var store: ClipStore
     @State private var board = PinBoard()
+    @State private var drawing = false
     @State private var selected: UUID?
     @State private var fingerPan = false
     @State private var gesture: Stroke?
@@ -35,18 +36,24 @@ struct MobileCanvas: View {
                         card(clip, item)
                     }
                 }
-                if let selected, let item = board.placements[selected] {
-                    handle("arrow.clockwise", at: point(item, tool: .rotate))
-                    handle("arrow.up.left.and.arrow.down.right", at: point(item, tool: .resize))
+                if drawing {
+                    DrawingLayer(store: store, board: $board) { drawing = false }
+                        .frame(width: space.size.width, height: space.size.height)
+                } else {
+                    CanvasInk(board: board, strokes: store.ink)
+                    if let selected, let item = board.placements[selected] {
+                        handle("arrow.clockwise", at: point(item, tool: .rotate))
+                        handle("arrow.up.left.and.arrow.down.right", at: point(item, tool: .resize))
+                    }
+                    CanvasTouches(tap: { selected = hit($0) }, begin: begin, drag: drag, finish: finish,
+                                  magnify: { board.zoom(by: $0, at: $1) })
+                        .frame(width: space.size.width, height: space.size.height)
                 }
-                CanvasTouches(tap: { selected = hit($0) }, begin: begin, drag: drag, finish: finish,
-                              magnify: { board.zoom(by: $0, at: $1) })
-                    .frame(width: space.size.width, height: space.size.height)
             }
             .frame(width: space.size.width, height: space.size.height)
             .clipped()
             .overlay(alignment: .top) {
-                if let error = store.boardError {
+                if let error = store.inkError ?? store.boardError {
                     Text(error).font(.caption).padding().background(.bar)
                 }
             }
@@ -58,6 +65,9 @@ struct MobileCanvas: View {
                     if firstLayout { fit(space.size) }
                 }
             }
+            .onChange(of: store.ink.isEmpty) { wasEmpty, empty in
+                if wasEmpty && !empty && ids.isEmpty && !drawing { fit(space.size) }
+            }
             .onChange(of: ids) { old, new in
                 if let selected, !new.contains(selected) { self.selected = nil }
                 if Set(old) != Set(new) {
@@ -67,7 +77,7 @@ struct MobileCanvas: View {
                 }
             }
             .onDisappear { finish(false) }
-            .overlay(alignment: .bottom) { controls(space.size) }
+            .overlay(alignment: .bottom) { if !drawing { controls(space.size) } }
         }
     }
 
@@ -96,6 +106,12 @@ struct MobileCanvas: View {
 
     private func controls(_ size: CGSize) -> some View {
         HStack(spacing: 0) {
+            Button {
+                selected = nil
+                drawing = true
+            } label: {
+                Label("Draw", systemImage: "pencil.tip.crop.circle").frame(width: 44, height: 44)
+            }
             Button(fingerPan ? "Move pins with touch" : "Pan with touch", systemImage: fingerPan ? "hand.raised.fill" : "hand.draw") {
                 fingerPan.toggle()
             }
@@ -210,6 +226,6 @@ struct MobileCanvas: View {
     private func fit(_ size: CGSize) {
         gesture = nil
         refresh()
-        board.frame(Set(ids), in: CGSize(width: size.width, height: max(0, size.height - 44)))
+        board.frame(Set(ids), in: CGSize(width: size.width, height: max(0, size.height - 44)), ink: store.ink)
     }
 }

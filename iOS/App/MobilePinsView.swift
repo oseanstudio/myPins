@@ -53,7 +53,7 @@ struct MobilePinsView: View {
             }
         }
         .overlay {
-            if store.clips.isEmpty {
+            if !canvas && store.clips.isEmpty {
                 if store.searchQuery.isEmpty, store.selectedFolder == nil, store.selectedFilter == .all {
                     ContentUnavailableView("No Pins Yet", systemImage: "pin", description: Text("Save a link, note, or file to get started."))
                 } else {
