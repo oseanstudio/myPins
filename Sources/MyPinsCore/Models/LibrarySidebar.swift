@@ -77,6 +77,7 @@ public struct LibrarySidebar: View {
         switch first {
         case .collection(let source): paths = [source]
         case .folders(let sources): paths = sources
+        case .pins(let ids): return !before && !path.isEmpty && store.dropSelection(ids, into: path)
         case .pin(let id):
             guard !before, !path.isEmpty, let pin = store.clips.first(where: { $0.id == id }) else { return false }
             Task { await store.moveClip(pin, toFolder: path) }

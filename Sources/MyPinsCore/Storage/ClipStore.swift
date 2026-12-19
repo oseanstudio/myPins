@@ -136,6 +136,8 @@ public final class ClipStore: ObservableObject {
     private var previewTask: Task<Void, Never>?
     private var activePreviewInputURL: URL?
     private var searchRevision = 0
+    private(set) var galleryScope = GalleryScope()
+    let galleryMemory = GalleryMemory()
     private var vaultRevision = 0
     private var pendingArchives = 0
 
@@ -264,6 +266,7 @@ public final class ClipStore: ObservableObject {
         folders = []
         searches = [:]
         selectedFolder = nil
+        galleryMemory.clear()
         vaultStatus = nil
         lastError = nil
         #if os(macOS)
@@ -330,6 +333,7 @@ public final class ClipStore: ObservableObject {
             try? await searchIndex.replaceAll(with: [])
             guard self.vault === vault, revision == vaultRevision, !self.isUnlocked else { return }
             self.selecting = false
+            galleryMemory.clear()
             self.clips = []
             self.stackPath = []; self.stackChildren = []; self.similarPin = nil
             self.recentClips = []
@@ -515,6 +519,7 @@ public final class ClipStore: ObservableObject {
                 if similarPin != nil { similarPin = nil }
                 clips = scope.pins
             }
+            galleryScope = GalleryScope(filter: selectedFilter, folders: folderSelection, stack: stackPath, query: searchQuery)
         }
     }
 
@@ -1014,7 +1019,7 @@ public final class ClipStore: ObservableObject {
     public func moveClip(_ clip: Clip, toFolder folder: String?) async {
         let name = canonicalFolder(folder)
         guard folder == nil || name != nil else { return }
-        await editClip(id: clip.id) { $0.folder = name; $0.additionalFolders = nil }
+        await editClip(id: clip.id) { $0.moveToCollection(name) }
     }
 
     private func canonicalFolder(_ folder: String?) -> String? {

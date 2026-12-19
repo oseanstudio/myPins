@@ -194,6 +194,12 @@ struct BatchBar: View {
                         Button("Inbox") { move(ids, nil) }
                         ForEach(store.folders, id: \.self) { name in Button(name) { move(ids, name) } }
                     }
+                    if !store.folderSelection.isEmpty {
+                        Button("Remove from Current Collections") {
+                            let paths = store.folderSelection
+                            Task { _ = await store.batch(ids) { _, pin in pin.removeMemberships(paths) } }
+                        }
+                    }
                     Menu("Also Add to Collection") {
                         ForEach(store.folders, id: \.self) { name in
                             Button(name) {
@@ -252,7 +258,7 @@ struct BatchBar: View {
     }
 
     func move(_ ids: [UUID], _ folder: String?) {
-        Task { _ = await store.batch(ids) { _, pin in pin.folder = folder; pin.additionalFolders = nil } }
+        Task { _ = await store.batch(ids) { _, pin in pin.moveToCollection(folder) } }
     }
 }
 

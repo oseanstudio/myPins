@@ -616,6 +616,40 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(result.first?.id.lastPathComponent, "original.jpg")
     }
 
+    @MainActor
+    func testGalleryMemoryAndMarqueeEdges() {
+        let memory = GalleryMemory()
+        let first = Clip(url: "https://example.org/a")
+        let second = Clip(url: "https://example.org/b")
+        let pins = [first,second]
+        let scope = GalleryScope(folders: ["A","B"])
+        memory.remember(second.id, in: scope)
+        XCTAssertEqual(memory.anchor(in: GalleryScope(folders: ["B","A"]), pins: pins), second.id)
+        XCTAssertEqual(memory.anchor(in: GalleryScope(folders: ["A"]), pins: pins), first.id)
+        XCTAssertEqual(memory.anchor(in: scope, pins: [first]), first.id)
+        memory.clear()
+        XCTAssertEqual(memory.anchor(in: scope, pins: pins), first.id)
+        XCTAssertEqual(GalleryNavigation.edgeStep(250, height: 500), 0)
+        XCTAssertLessThan(GalleryNavigation.edgeStep(10, height: 500), 0)
+        XCTAssertGreaterThan(GalleryNavigation.edgeStep(490, height: 500), 0)
+        XCTAssertEqual(GalleryNavigation.edgeStep(1000, height: 500), 32)
+    }
+
+    func testRemoveMembershipAndRestoreToFolder() {
+        var pin = Clip(url: "https://example.org", folder: "Art/Ink")
+        pin.additionalFolders = ["Artist", "Design", "Art/Sketch"]
+        pin.removeMemberships(["Art"])
+        XCTAssertEqual(pin.paths, ["Artist", "Design"])
+        pin.removeMemberships(["Design","Artist"])
+        XCTAssertTrue(pin.paths.isEmpty)
+        pin.isArchived = true
+        pin.trashedAt = Date()
+        pin.moveToCollection("Recovered")
+        XCTAssertEqual(pin.paths, ["Recovered"])
+        XCTAssertNil(pin.trashedAt)
+        XCTAssertFalse(pin.isArchived)
+    }
+
     func testGalleryLayoutsFitPhoneAndDesktop() {
         for width: CGFloat in [320, 768, 1440] {
             for mode in GalleryViewMode.allCases {

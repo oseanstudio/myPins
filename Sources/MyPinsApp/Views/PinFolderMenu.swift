@@ -124,6 +124,7 @@ private struct PinFolderMenu: ViewModifier {
                         Button(name, systemImage: clip.tags.contains(name) ? "checkmark" : "tag") { toggle(name) }
                     }
                 }
+                if !store.folders.isEmpty && clip.trashedAt == nil { MembershipMenu(store: store, clip: clip) }
                 Menu("Move to Folder", systemImage: "folder") {
                     FolderChoices(folders: store.folders, current: clip.folder, choose: move) {
                         newFolderName = ""

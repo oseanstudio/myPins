@@ -97,6 +97,14 @@ public struct PinThumbnail: View {
 }
 
 enum GalleryNavigation {
+    static func edgeStep(_ y: CGFloat, height: CGFloat) -> CGFloat {
+        let edge = min(36, height / 4)
+        guard edge > 0 else { return 0 }
+        if y < edge { return max(-32, (y - edge) * 0.7) }
+        if y > height - edge { return min(32, (y - height + edge) * 0.7) }
+        return 0
+    }
+
     static func next(from index: Int?, frames: [CGRect], horizontal: Bool, forward: Bool) -> Int {
         guard let index, frames.indices.contains(index) else { return forward ? 0 : frames.count - 1 }
         let current = frames[index]
@@ -129,6 +137,8 @@ public struct PinGallery<Card: View>: View {
     @State private var editField: PinEditor.Field?
     @State private var cursor: UUID?
     @State private var anchor: UUID?
+    @State private var scrollSpace = UUID()
+    @State private var restored: GalleryScope?
     @State private var ratios: [UUID: CGFloat] = [:]
 
     public init(store: ClipStore, mode: GalleryViewMode, size: Double,
@@ -207,6 +217,7 @@ public struct PinGallery<Card: View>: View {
     private var standard: some View {
         GeometryReader { proxy in
             let clips = store.clips
+            let scope = store.galleryScope
             let engine = GalleryLayoutEngine(mode: mode == .infinity ? .grid : mode, metrics: .init(
                 targetSize: size, spacing: gap, insets: 10, captionHeight: captions ? 36 : 0, listRowHeight: 72))
             let frames = engine.layout(aspectRatios: clips.map { ratios[$0.id] ?? 1 }, width: proxy.size.width).frames
@@ -242,6 +253,25 @@ public struct PinGallery<Card: View>: View {
                 #if os(macOS)
                 .modifier(GalleryMarquee(store: store, frames: frames, clips: clips))
                 #endif
+            }
+            .coordinateSpace(name: scrollSpace)
+            .task(id: scope) {
+                restored = nil
+                cursor = nil
+                anchor = nil
+                if let target = store.galleryMemory.anchor(in: scope, pins: clips) {
+                    await Task.yield()
+                    guard !Task.isCancelled, store.galleryScope == scope else { return }
+                    proxy.scrollTo(target, anchor: .top)
+                }
+                await Task.yield()
+                if !Task.isCancelled { restored = scope }
+            }
+            .onPreferenceChange(TopPin.self) { item in
+                Task { @MainActor in
+                    guard let item, restored == scope, store.galleryScope == scope else { return }
+                    store.galleryMemory.remember(item.id, in: scope)
+                }
             }
             .focusable()
             .focused($galleryFocused)
@@ -312,6 +342,17 @@ public struct PinGallery<Card: View>: View {
                             }
                     }.buttonStyle(.plain).accessibilityLabel(clip.displayTitle)
                     .accessibilityAddTraits(selected ? .isSelected : [])
+                    .draggable(selected ? CollectionDrag.pins(store.selection) : CollectionDrag.pin(clip.id)) {
+                        Label(selected ? "\(store.selection.count) Pins" : clip.displayTitle, systemImage: "square.stack")
+                            .padding(8).background(.regularMaterial, in: Capsule())
+                    }
+                }
+            }
+            .background {
+                GeometryReader { tile in
+                    let rect = tile.frame(in: .named(scrollSpace))
+                    Color.clear.preference(key: TopPin.self, value: rect.maxY > 1 ?
+                        VisibleAnchor(id: clip.id, y: max(0, rect.minY), x: rect.minX) : nil)
                 }
             }
             .id(clip.id)
@@ -320,15 +361,47 @@ public struct PinGallery<Card: View>: View {
 }
 
 #if os(macOS)
+private final class MarqueeSurface: NSView {
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    func followPointer() -> CGPoint? {
+        guard let window, let scroll = enclosingScrollView, let document = scroll.documentView,
+              NSEvent.pressedMouseButtons & 1 == 1 else { return nil }
+        let position = window.mouseLocationOutsideOfEventStream
+        let clip = scroll.contentView
+        let cursor = clip.convert(position, from: nil)
+        let bounds = clip.bounds
+        let delta = GalleryNavigation.edgeStep(cursor.y - bounds.minY, height: bounds.height)
+        if delta != 0 {
+            var next = bounds
+            next.origin.y += delta
+            clip.scroll(to: clip.constrainBoundsRect(next).origin)
+            scroll.reflectScrolledClipView(clip)
+        }
+        guard document.window === window else { return nil }
+        return convert(position, from: nil)
+    }
+}
+
+private struct MarqueeBackground: NSViewRepresentable {
+    let surface: MarqueeSurface
+    func makeNSView(context: Context) -> MarqueeSurface { surface }
+    func updateNSView(_ nsView: MarqueeSurface, context: Context) {}
+}
+
 private struct GalleryMarquee: ViewModifier {
     @ObservedObject var store: ClipStore
     let frames: [CGRect]
     let clips: [Clip]
     @State private var initial: Set<UUID>?
-    @GestureState private var area: CGRect?
+    @State private var surface = MarqueeSurface(frame: .zero)
+    @GestureState private var start: CGPoint?
+    @State private var area: CGRect?
 
     func body(content: Content) -> some View {
         content.contentShape(Rectangle())
+            .background(MarqueeBackground(surface: surface))
             .overlay(alignment: .topLeading) {
                 if let area {
                     Rectangle().fill(Color.accentColor.opacity(0.14))
@@ -339,12 +412,23 @@ private struct GalleryMarquee: ViewModifier {
                 }
             }
             .simultaneousGesture(DragGesture(minimumDistance: 5)
-                .updating($area) { drag, state, _ in
-                    guard store.selecting else { return }
-                    state = CGRect(origin: drag.startLocation,
-                                   size: CGSize(width: drag.translation.width, height: drag.translation.height)).standardized
+                .updating($start) { drag, state, _ in
+                    guard store.selecting, state == nil else { return }
+                    if let hit = frames.firstIndex(where: { $0.contains(drag.startLocation) }),
+                       clips.indices.contains(hit), store.selection.contains(clips[hit].id) { return }
+                    state = drag.startLocation
                 }
             )
+            .task(id: start) {
+                guard let start else { area = nil; return }
+                while !Task.isCancelled, store.selecting, let point = surface.followPointer() {
+                    let rect = CGRect(x: start.x, y: start.y, width: point.x - start.x,
+                                      height: point.y - start.y).standardized
+                    if rect != area { area = rect }
+                    try? await Task.sleep(for: .milliseconds(25))
+                }
+                if !Task.isCancelled { area = nil }
+            }
             .onChange(of: area) { _, rect in
                 guard let rect, store.selecting else { initial = nil; return }
                 if initial == nil {

@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 
 public enum CollectionDrag: Codable, Transferable {
     case pin(UUID)
+    case pins(Set<UUID>)
     case collection(String)
     case folders(Set<String>)
     public static var transferRepresentation: some TransferRepresentation {
@@ -85,6 +86,9 @@ public struct CollectionBar: View {
                 Task { await store.saveCollections(order) }
                 return true
             }
+            if folder != nil || inbox, case .pins(let ids) = value {
+                return store.dropSelection(ids, into: folder)
+            }
             guard folder != nil || inbox, case let .pin(id) = value,
                   let clip = store.clips.first(where: { $0.id == id }) else { return false }
             Task { await store.moveClip(clip, toFolder: folder) }
@@ -156,6 +160,62 @@ public struct CollectionBar: View {
     }
 }
 
+extension Clip {
+    mutating func removeMemberships(_ folders: Set<String>) {
+        let remaining = paths.filter { path in !folders.contains { path == $0 || path.hasPrefix($0 + "/") } }
+        folder = remaining.first
+        additionalFolders = remaining.count > 1 ? Array(remaining.dropFirst()) : nil
+    }
+
+    mutating func moveToCollection(_ target: String?) {
+        folder = target
+        additionalFolders = nil
+        if trashedAt != nil {
+            trashedAt = nil
+            isArchived = false
+        }
+    }
+}
+
+extension ClipStore {
+    func dropSelection(_ ids: Set<UUID>, into target: String?) -> Bool {
+        guard selecting, !ids.isEmpty, ids.isSubset(of: selection), ids.isSubset(of: Set(clips.map(\.id))) else { return false }
+        Task { _ = await batch(Array(ids)) { _, pin in pin.moveToCollection(target) } }
+        return true
+    }
+}
+
+public struct MembershipMenu: View {
+    @ObservedObject var store: ClipStore
+    let clip: Clip
+    public init(store: ClipStore, clip: Clip) { self.store = store; self.clip = clip }
+    public var body: some View {
+        Menu("Collections", systemImage: "folder.badge.plus") {
+            ForEach(store.folders, id: \.self) { name in
+                let included = clip.paths.contains(name)
+                Button(name, systemImage: included ? "checkmark" : "folder") {
+                    Task {
+                        await store.editClip(id: clip.id) { pin in
+                            if included {
+                                let remaining = pin.paths.filter { $0 != name }
+                                pin.folder = remaining.first
+                                pin.additionalFolders = remaining.count > 1 ? Array(remaining.dropFirst()) : nil
+                            } else if pin.folder == nil { pin.folder = name }
+                            else if !pin.paths.contains(name) { pin.additionalFolders = (pin.additionalFolders ?? []) + [name] }
+                        }
+                    }
+                }
+            }
+        }
+        if !store.folderSelection.isEmpty {
+            Button("Remove from Current Collections", systemImage: "folder.badge.minus") {
+                let paths = store.folderSelection
+                Task { await store.editClip(id: clip.id) { $0.removeMemberships(paths) } }
+            }
+        }
+    }
+}
+
 public extension View {
     func mobileCollectionActions(_ clip: Clip, store: ClipStore) -> some View {
         self.contextMenu {
@@ -180,6 +240,7 @@ public extension View {
             Button(clip.isFavorite ? "Remove Favorite" : "Favorite", systemImage: "heart") {
                 Task { await store.toggleFavorite(clip) }
             }
+            if !store.folders.isEmpty && clip.trashedAt == nil { MembershipMenu(store: store, clip: clip) }
             Menu("Move to Collection", systemImage: "folder") {
                 Button("Inbox") { Task { await store.moveClip(clip, toFolder: nil) } }
                 ForEach(store.folders, id: \.self) { name in
