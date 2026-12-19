@@ -5,7 +5,28 @@ public struct VisualInfo: Codable, Hashable, Sendable {
     public var text: String
     public var labels: [String]
     public var colors: [String]
+    public var coverage: [Double]?
     public var capturedAt: Date?
+
+    func colorScore(_ target: Int) -> Double {
+        var score = 0.0
+        for (index, hex) in colors.enumerated() {
+            guard let color = Int(hex, radix: 16) else { continue }
+            var squared = 0
+            for shift in [0, 8, 16] {
+                let delta = ((target >> shift) & 255) - ((color >> shift) & 255)
+                squared += delta * delta
+            }
+            guard squared < 6400 else { continue }
+            // Older palettes have only the dominant-first order.
+            var weight = 1 / Double(index + 1)
+            if let coverage, coverage.indices.contains(index), coverage[index] > 0 {
+                weight = min(1, coverage[index])
+            }
+            score += weight * (1 - Double(squared) / 6400)
+        }
+        return score
+    }
     public var width: Int
     public var height: Int
 }
@@ -78,6 +99,10 @@ struct LibraryQuery {
     init(_ raw: String) {
         var words = [String]()
         for token in raw.split(whereSeparator: \.isWhitespace) {
+            if token.count == 7, token.first == "#", token.dropFirst().allSatisfy(\.isHexDigit) {
+                terms.append(("color", String(token.dropFirst())))
+                continue
+            }
             let parts = token.lowercased().split(separator: ":", maxSplits: 1).map(String.init)
             if parts.count == 2, ["source","tag","taggroup","author","by","site","type","color","shape","has","is","before","after","location","stack","larger","smaller","longer","shorter","width","height"].contains(parts[0]) {
                 terms.append((parts[0],parts[1].removingPercentEncoding ?? parts[1]))
@@ -87,6 +112,7 @@ struct LibraryQuery {
     }
 
     func apply(_ source: [Clip], folder: String?, filter: ClipFilter, sort: SortMode, limit: Int) -> [Clip] {
+        var scores = [UUID: Double]()
         var items = source.filter { clip in
             guard (clip.trashedAt != nil) == (filter == .trash) else { return false }
             if filter == .inbox && !clip.paths.isEmpty { return false }
@@ -125,15 +151,9 @@ struct LibraryQuery {
                     return clip.media.contains { $0.kind.rawValue == value || $0.mimeType.lowercased().hasSuffix("/" + value) }
                 case "color":
                     guard let target = Int(value.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16), target <= 0xffffff, target >= 0 else { return false }
-                    return clip.visual?.colors.contains { color in
-                        guard let c = Int(color, radix: 16) else { return false }
-                        var distance = 0
-                        for shift in [0,8,16] {
-                            let delta = ((target >> shift) & 255) - ((c >> shift) & 255)
-                            distance += delta * delta
-                        }
-                        return distance < 6400
-                    } == true
+                    guard let score = clip.visual?.colorScore(target), score > 0 else { return false }
+                    scores[clip.id, default: 0] += score
+                    return true
                 case "shape":
                     guard let v = clip.visual else { return false }
                     return value == (v.width == v.height ? "square" : v.width > v.height ? "landscape" : "portrait")
@@ -173,6 +193,9 @@ struct LibraryQuery {
             items.sort { $0.displayTitle.localizedStandardCompare($1.displayTitle) == (sort == .nameAscending ? .orderedAscending : .orderedDescending) }
         case .random: items.shuffle()
         default: break
+        }
+        if !scores.isEmpty {
+            items.sort { scores[$0.id, default: 0] > scores[$1.id, default: 0] }
         }
         return limit < 0 ? items : Array(items.prefix(limit))
     }

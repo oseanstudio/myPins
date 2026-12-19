@@ -33,8 +33,11 @@ extension VisualInfo {
         var width = dimensions?[kCGImagePropertyPixelWidth as String] as? Int ?? image.width
         var height = dimensions?[kCGImagePropertyPixelHeight as String] as? Int ?? image.height
         if (dimensions?[kCGImagePropertyOrientation as String] as? Int ?? 1) >= 5 { swap(&width, &height) }
-        let colors = buckets.sorted { $0.value > $1.value }.prefix(6).map { String(format: "%06X", $0.key) }
-        return Self(text: words, labels: names, colors: colors, capturedAt: PinAttachment.photoDate(data), width: width, height: height)
+        let top = buckets.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }.prefix(6)
+        let colors = top.map { String(format: "%06X", $0.key) }
+        let total = max(1, buckets.values.reduce(0, +))
+        let coverage = top.map { Double($0.value) / Double(total) }
+        return Self(text: words, labels: names, colors: colors, coverage: coverage, capturedAt: PinAttachment.photoDate(data), width: width, height: height)
     }
 }
 

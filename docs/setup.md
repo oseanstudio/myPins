@@ -233,3 +233,7 @@ Check **Settings → BasicClips on iPhone** to see whether the Mac app registers
 Use Xcode and the Swift 6 toolchain. Run `swift test`, `./scripts/build-app.sh` for a local app, or `bash scripts/build-release.sh` for the universal DMG. Pushing a version tag such as `v0.2.0` makes GitHub Actions test and publish the installer. Version tags with a suffix publish a prerelease.
 
 myPins is inspired by [BasicClips](https://basicappleguy.com/basicappleblog/basicclips) and [Nogon](https://github.com/asciimoo/nogon).
+
+## Palette search
+
+Enter a six-digit color such as `#5484EA` in search. Combine it with text or a collection filter. In Info, use a swatch to find similar colors, copy hex, RGB or HSL, or open Save Color with that swatch selected. Sample Visible Pins picks a color from the current results. New image analyses measure the share of each dominant color. Older palettes use their existing dominant-first order.

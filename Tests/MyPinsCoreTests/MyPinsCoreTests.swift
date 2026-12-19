@@ -1088,6 +1088,20 @@ final class MyPinsCoreTests: XCTestCase {
     }
 
     @MainActor
+    func testPaletteCoverageRanksBeforeLimit() throws {
+        var accent = Clip(url: "https://example.org/accent")
+        var main = Clip(url: "https://example.org/main")
+        accent.visual = VisualInfo(text: "", labels: [], colors: ["FF0000"], coverage: [0.03], width: 20, height: 20)
+        main.visual = VisualInfo(text: "", labels: [], colors: ["F01010"], coverage: [0.72], width: 20, height: 20)
+        let query = LibraryQuery("#ff0000")
+        XCTAssertEqual(query.text, "")
+        XCTAssertEqual(query.apply([accent, main], folder: nil, filter: .all, sort: .newest, limit: 1).first?.id, main.id)
+        XCTAssertEqual(LibraryQuery("car #art").text, "car #art")
+        let legacy = try JSONDecoder().decode(VisualInfo.self, from: Data(#"{"text":"","labels":[],"colors":["FF0000"],"width":20,"height":20}"#.utf8))
+        XCTAssertNil(legacy.coverage)
+        XCTAssertEqual(legacy.colorScore(0xff0000), 1)
+    }
+
     func testCSSColors() {
         XCTAssertEqual(ColorChip("04ffb0")?.cssRGB, "rgb(4, 255, 176)")
         XCTAssertEqual(ColorChip("#ff0080")?.cssHSL, "hsl(330, 100%, 50%)")

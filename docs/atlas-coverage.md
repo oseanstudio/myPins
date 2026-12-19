@@ -1,4 +1,4 @@
-# Atlas workflow coverage in myPins 0.6.11
+# Atlas workflow coverage in myPins 0.6.12
 
 This is a release checklist for the [Atlas feature overview](https://atlasformac.com/) and [release notes](https://atlasformac.com/release-notes). See the [myPins guide](setup.md) for controls and setup.
 
@@ -8,7 +8,7 @@ This is a release checklist for the [Atlas feature overview](https://atlasformac
 | Collect | Nested collections, multiple memberships, tag folders, source groups, Inbox, stacks, saved filters, undo and redo | Tests cover duplicate branches, counts, conflicting edits and moving pins out of Trash. |
 | Capture | Mac menu drops, browser picker, in-page Quick Save, selection notes, screenshot cropping and batch imports | Browser tests use fixtures and simulated extension APIs. The picker accepts up to 180 URLs. Signed-in sites may provide only a link. |
 | View and edit | PDFs, movie playback, covers, Quick Look, slideshows, crop and rotate | Crop and rotation can update an attachment with an encrypted original or save a copy. Quick Look displays the first attachment. Live, encrypted and discontinuous HLS are excluded. |
-| Search | Text, OCR, labels, colors, site, source, duration, dimensions and similarity | Recognition depends on media availability and device support. |
+| Search | Text, OCR, labels, colors, site, source, duration, dimensions and similarity | New palettes rank hex matches by pixel coverage. Older ones use swatch order. Recognition depends on media availability and device support. |
 | Storage | Encrypted local and iCloud Drive vaults, connected folders, Eagle browsing, library transfers | LiveContainer may require a first folder grant. A successful package build cannot verify two-device sync. |
 | Drawing | Mac and touch canvas transforms, groups and synced ink | Merge and geometry tests run in CI. Pencil and live device round trips need physical hardware. |
 | Assistants | Export tools plus opt-in live MCP and CLI for pins, notes, image edits, collections, tag groups and import receipts | Live sessions require an unlocked Mac and expire after 15 minutes. Folder imports require a separate folder grant. |
