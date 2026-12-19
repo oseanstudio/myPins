@@ -20,7 +20,7 @@ struct MyPinsMobileApp: App {
                     guard scenePhase == .active else { return }
                     while !Task.isCancelled {
                         await library.refresh()
-                        do { try await Task.sleep(for: .seconds(10)) }
+                        do { try await Task.sleep(for: .seconds(library.cloudIdentifier == nil ? 10 : 3)) }
                         catch { return }
                     }
                 }

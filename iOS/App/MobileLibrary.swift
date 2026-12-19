@@ -15,6 +15,10 @@ final class MobileLibrary: ObservableObject {
     @Published private(set) var isLocal = false
     @Published private(set) var fingerprint: String?
     @Published private(set) var offlineStatus: String?
+    @Published private(set) var cloudIdentifier: String?
+    @Published private(set) var pairingStatus: String?
+    private var cloudSession: DevicePairing?
+    private var checkingCloud = false
     private var pairing: DevicePairing?
     private var maintaining = false
     private var restoring = false
@@ -56,6 +60,7 @@ final class MobileLibrary: ObservableObject {
         let existing = FileManager.default.fileExists(atPath: url.appendingPathComponent("vault-meta.json").path)
         let newStore = try ClipStore(vaultURL: url, keyStore: MobileVaultKeyStore(vaultURL: url, local: true),
                                      openExistingVault: existing, keepIndexInMemory: true, searchResultLimit: .max)
+        await endPairing()
         isLocal = true
         store = newStore
         error = nil
@@ -105,6 +110,7 @@ final class MobileLibrary: ObservableObject {
                 UserDefaults.standard.set(bookmark, forKey: bookmarkKey)
             }
             UserDefaults.standard.removeObject(forKey: pendingFolderKey)
+            await endPairing()
             isLocal = false
             store = newStore
             error = nil
@@ -158,6 +164,69 @@ final class MobileLibrary: ObservableObject {
         }
     }
 
+    private func stage(_ name: String) {
+        UserDefaults.standard.set(name, forKey: "myPinsSyncStage")
+    }
+
+    private func endPairing() async {
+        let session = cloudSession
+        cloudSession = nil
+        cloudIdentifier = nil
+        pairingStatus = nil
+        await session?.request.finish()
+    }
+
+    // Keep the private key alive even if SwiftUI recycles a Form section,
+    // the user opens Settings, or the phone briefly goes to sleep.
+    private func checkCloud(_ current: ClipStore) async {
+        guard !checkingCloud, let root = current.vaultStatus?.vaultURL else { return }
+        checkingCloud = true
+        defer { checkingCloud = false }
+        do {
+            if cloudSession?.request.active != true {
+                await endPairing()
+                stage("requesting")
+                let fresh = try await DevicePairing(in: root)
+                guard store === current, !isLocal, !current.isUnlocked else {
+                    await fresh.request.finish()
+                    return
+                }
+                cloudSession = fresh
+                cloudIdentifier = fresh.request.fingerprint
+            }
+            guard let session = cloudSession else { return }
+            #if LIVECONTAINER
+            let support = try FileManager.default.url(for: .applicationSupportDirectory,
+                in: .userDomainMask, appropriateFor: nil, create: true)
+            let proof = support.appendingPathComponent("myPinsCloudPair", isDirectory: true)
+            if !FileManager.default.fileExists(atPath: proof.appendingPathComponent(session.request.id + ".request").path) {
+                do { try session.publishRequest(in: proof) }
+                catch {
+                    stage("device-proof-failed")
+                    pairingStatus = "Automatic approval is unavailable. Use the matching device option below."
+                }
+            }
+            #endif
+            if pairingStatus == nil { stage("waiting-for-approval") }
+            guard let reply = try await session.approvedKey(), store === current,
+                  cloudSession?.request.id == session.request.id else { return }
+            stage("checking-approval")
+            let accepted = await current.unlockWithRecoveryKey(reply)
+            guard store === current else { return }
+            await endPairing()
+            if !accepted {
+                stage("unlock-failed")
+                pairingStatus = current.lastError ?? "Could not open the library. Retrying."
+            } else {
+                error = nil
+                stage("unlocked")
+            }
+        } catch {
+            stage("pairing-error")
+            pairingStatus = error.localizedDescription
+        }
+    }
+
     func refresh() async {
         guard !importing else { return }
         if store == nil {
@@ -175,6 +244,10 @@ final class MobileLibrary: ObservableObject {
             }
         }
         await store?.refreshStateFromVault()
+        if !isLocal, let store, !store.isUnlocked {
+            await checkCloud(store)
+            guard self.store === store, store.isUnlocked else { return }
+        }
         if !isLocal, let store, store.isUnlocked,
            !UserDefaults.standard.bool(forKey: importedKey),
            FileManager.default.fileExists(atPath: localURL.appendingPathComponent("vault-meta.json").path) {
@@ -189,6 +262,7 @@ final class MobileLibrary: ObservableObject {
                 await store.refreshStateFromVault()
                 error = nil
             } catch {
+                stage("import-pending")
                 self.error = "Device pins are waiting to sync. " + error.localizedDescription
             }
         }
@@ -200,6 +274,7 @@ final class MobileLibrary: ObservableObject {
             if !isLocal {
                 pairing = nil
                 fingerprint = nil
+                stage("connected")
                 store.cacheOfflineFiles()
                 offlineStatus = "iCloud sync is on. Media downloads as you browse."
             } else {

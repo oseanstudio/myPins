@@ -186,42 +186,6 @@ private struct MobileUnlockView: View {
     @ObservedObject var library: MobileLibrary
     @ObservedObject var store: ClipStore
     let chooseFolder: () -> Void
-    @State private var fingerprint: String?
-    @State private var pairingError: String?
-
-    private func pair() async {
-        guard !library.isLocal, let folder = store.vaultStatus?.vaultURL else { return }
-        while !Task.isCancelled && !store.isUnlocked {
-            do {
-                let session = try await DevicePairing(in: folder)
-                #if LIVECONTAINER
-                try? session.publishRequest(in: URL.applicationSupportDirectory.appendingPathComponent("myPinsCloudPair"))
-                #endif
-                fingerprint = session.request.fingerprint
-                pairingError = nil
-                do {
-                    while !Task.isCancelled && session.request.active && !store.isUnlocked {
-                        try await Task.sleep(for: .seconds(3))
-                        if let value = try await session.approvedKey() {
-                            guard !Task.isCancelled, library.store === store else { break }
-                            await library.unlock(with: value)
-                            break
-                        }
-                    }
-                } catch {
-                    await session.request.finish()
-                    throw error
-                }
-                await session.request.finish()
-            } catch {
-                if Task.isCancelled { return }
-                fingerprint = nil
-                pairingError = "Waiting for iCloud Drive. " + error.localizedDescription
-                try? await Task.sleep(for: .seconds(10))
-            }
-        }
-    }
-
     var body: some View {
         Form {
             if !library.isLocal {
@@ -231,15 +195,15 @@ private struct MobileUnlockView: View {
                         Text("Connecting to your Mac…")
                     }
                     Text("Keep myPins open on both devices. Your paired Mac can connect automatically.")
-                    if let fingerprint {
+                    if let fingerprint = library.cloudIdentifier {
                         DisclosureGroup("Approve from another Mac") {
                             Text("In the Mac menu bar, click myPins and approve the device matching this identifier.")
                             Text(fingerprint).monospaced().textSelection(.enabled)
                         }
                     }
-                    if let pairingError { Text(pairingError).foregroundStyle(.secondary) }
+                    if let status = library.pairingStatus { Text(status).font(.footnote).foregroundStyle(.secondary) }
                 }
-                .task(id: store.vaultStatus?.vaultURL) { await pair() }
+                Button("Check Connection") { Task { await library.refresh() } }
             } else {
                 Text("Your on-device library is locked. Unlock your iPhone and reopen myPins.")
             }
