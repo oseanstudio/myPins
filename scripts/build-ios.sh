@@ -25,6 +25,9 @@ guest="$products/myPinsLiveContainer.app"
 native="$products/myPins.app"
 [[ -d "$native/PlugIns/myPinsShare.appex" ]]
 [[ ! -d "$guest/PlugIns" ]]
+for app in "$guest" "$native"; do
+    test -n "$(find "$app" -path '*/StreamSupport/mux.min.js' -print -quit)"
+done
 lipo "$guest/myPinsLiveContainer" -verify_arch arm64
 [[ "$(plutil -extract CFBundleIdentifier raw "$guest/Info.plist")" == org.mypins.ios ]]
 [[ "$(plutil -extract CFBundleShortVersionString raw "$guest/Info.plist")" == "${MYPINS_IOS_VERSION:-0.6.7}" ]]

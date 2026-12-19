@@ -577,7 +577,7 @@ public final class ClipStore: ObservableObject {
                 )
                 let draft = try await extractor.extractPost(from: trimmed, options: options)
                 guard !Task.isCancelled else { return }
-                let media = await extractor.downloadPreviewMedia(candidates: draft.mediaCandidates, options: options)
+                let media = await extractor.downloadPreviewMedia(candidates: draft.mediaCandidates, options: options, includeStreams: false)
                 guard !Task.isCancelled else { return }
                 self.activePreview = LivePostPreview(draft: draft, media: media)
                 self.isPreviewLoading = false
@@ -797,6 +797,15 @@ public final class ClipStore: ObservableObject {
             ) {
                 archived.append(media)
             }
+        }
+        let pending = preview.draft.mediaCandidates.filter { candidate in
+            candidate.kind == .video && !archived.contains { $0.originalURL == candidate.url }
+        }
+        if !pending.isEmpty {
+            let options = ExtractionOptions(maxImagesPerPost: preferences.maxImagesPerPost,
+                                            enablePlatformAPIFallbacks: preferences.enablePlatformAPIFallbacks)
+            let videos = await extractor.downloadAndEncryptMedia(candidates: pending, into: vault, options: options)
+            archived.insert(contentsOf: videos, at: 0)
         }
         return archived
     }

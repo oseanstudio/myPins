@@ -36,6 +36,7 @@ mkdir -p "$APP_BUNDLE/Contents/Resources"
 
 cp "$BUILD_DIR/$APP_NAME" "$APP_BUNDLE/Contents/MacOS/$APP_NAME"
 chmod +x "$APP_BUNDLE/Contents/MacOS/$APP_NAME"
+cp -R "$ROOT_DIR/Sources/MyPinsCore/StreamSupport" "$APP_BUNDLE/Contents/Resources/StreamSupport"
 cp -R "$ROOT_DIR/Browser" "$APP_BUNDLE/Contents/Resources/Browser"
 cp "$ROOT_DIR/LICENSE" "$APP_BUNDLE/Contents/Resources/LICENSE"
 

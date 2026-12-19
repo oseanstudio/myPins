@@ -21,6 +21,7 @@ let package = Package(
     targets: [
         .target(
             name: "MyPinsCore",
+            resources: [.copy("StreamSupport")],
             linkerSettings: [
                 .linkedLibrary("sqlite3"),
                 .linkedFramework("Security"),

@@ -34,6 +34,23 @@ public final class URLSessionHTTPClient: HTTPClient, @unchecked Sendable {
         self.session = URLSession(configuration: config)
     }
 
+    func streamPart(_ url: URL, headers: [String:String], maximum: Int) async throws -> HTTPResponseData {
+        var request = URLRequest(url: url)
+        request.allHTTPHeaderFields = headers
+        request.httpShouldHandleCookies = false
+        let (file, response) = try await session.download(for: request, delegate: StreamRedirects())
+        defer { try? FileManager.default.removeItem(at: file) }
+        guard let http = response as? HTTPURLResponse, let final = http.url,
+              let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > 0, size <= maximum else {
+            throw StreamError.tooLarge
+        }
+        if let range = headers["Range"] {
+            let prefix = range.replacingOccurrences(of: "bytes=", with: "bytes ") + "/"
+            guard http.value(forHTTPHeaderField: "Content-Range")?.hasPrefix(prefix) == true else { throw StreamError.invalid }
+        }
+        return HTTPResponseData(data: try Data(contentsOf: file), statusCode: http.statusCode, mimeType: http.mimeType, finalURL: final)
+    }
+
     public func get(_ url: URL, headers: [String: String] = [:]) async throws -> HTTPResponseData {
         var request = URLRequest(url: url)
         for (k, v) in headers {
@@ -208,8 +225,9 @@ public final class PostExtractor: Sendable {
         do {
             let response = try await http.get(url, headers: [:])
             if (200..<400).contains(response.statusCode) {
-                if let mime = response.mimeType?.lowercased(), mime.hasPrefix("image/") || mime.hasPrefix("video/") {
-                    let kind: MediaKind = mime.hasPrefix("video/") ? .video : .image
+                let mime = response.mimeType?.lowercased() ?? ""
+                if mime.hasPrefix("image/") || mime.hasPrefix("video/") || StreamCapture.isPlaylist(response) {
+                    let kind: MediaKind = mime.hasPrefix("image/") ? .image : .video
                     return ExtractedPostDraft(
                         url: response.finalURL.absoluteString,
                         title: response.finalURL.lastPathComponent,
@@ -270,7 +288,8 @@ public final class PostExtractor: Sendable {
 
     public func downloadPreviewMedia(
         candidates: [ExtractedPostDraft.MediaCandidate],
-        options: ExtractionOptions = ExtractionOptions()
+        options: ExtractionOptions = ExtractionOptions(),
+        includeStreams: Bool = true
     ) async -> [PreviewMediaItem] {
         var items: [PreviewMediaItem] = []
         var seenURLs = Set<String>()
@@ -293,6 +312,13 @@ public final class PostExtractor: Sendable {
                       !response.data.isEmpty,
                       response.data.count <= options.maxMediaBytes else { continue }
 
+                if StreamCapture.isPlaylist(response) {
+                    guard includeStreams, candidate.kind == .video else { continue }
+                    let movie = try await StreamCapture(http: http, limit: options.maxMediaBytes).movie(response)
+                    items.append(PreviewMediaItem(originalURL: candidate.url, data: movie, mimeType: "video/mp4",
+                                                  kind: .video, altText: candidate.altText))
+                    continue
+                }
                 guard let detected = detectMediaType(
                     data: response.data,
                     reportedMime: response.mimeType,
@@ -400,6 +426,9 @@ public final class PostExtractor: Sendable {
                 }
             }
         }
+        if let playlist = embed["playlist"] as? String {
+            candidates.append(.init(url: playlist, kind: .video))
+        }
         if let thumb = embed["thumbnail"] as? String {
             candidates.append(.init(url: thumb, kind: .image, altText: embed["alt"] as? String))
         }
@@ -440,8 +469,7 @@ public final class PostExtractor: Sendable {
                         }
                         .max { ($0["bitrate"] as? Int ?? 0) < ($1["bitrate"] as? Int ?? 0) }
                     let defaultURL = video["url"] as? String
-                    let isPlaylist = defaultURL.flatMap { URL(string: $0)?.pathExtension.lowercased() } == "m3u8"
-                    if let videoURL = (bestMP4?["url"] as? String) ?? (isPlaylist ? nil : defaultURL) {
+                    if let videoURL = (bestMP4?["url"] as? String) ?? defaultURL {
                         candidates.append(.init(url: videoURL, kind: .video))
                     } else if let thumb = video["thumbnail_url"] as? String {
                         candidates.append(.init(url: thumb, kind: .image))

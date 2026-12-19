@@ -118,6 +118,16 @@ public enum HTMLMetadataParser {
             }
         }
 
+        let normalized = html.replacingOccurrences(of: #"\/"#, with: "/")
+        if let playlist = firstMatch(pattern: #"(?i)["'](https?://[^"' <>\s]{1,2048}\.m3u8(?:\?[^"'\s<>]{0,2048})?)["']"#, in: normalized),
+           let value = resolveURLString(playlist, baseURL: baseURL), !videoCandidates.contains(value) {
+            videoCandidates.append(value)
+        }
+        if let source = firstMatch(pattern: #"(?i)<iframe\b[^>]*\bsrc\s*=\s*["'](https://(?:[a-z0-9-]+\.)?(?:cloudflarestream\.com|videodelivery\.net)/[a-z0-9_-]+)/iframe"#, in: normalized) {
+            let playlist = source + "/manifest/video.m3u8"
+            if !videoCandidates.contains(playlist) { videoCandidates.append(playlist) }
+        }
+
         let readableBody = firstNonEmpty([
             ldJSON.articleBody,
             extractReadablePlainText(from: html)
@@ -379,7 +389,7 @@ public enum HTMLMetadataParser {
             return []
         }
         let nsHTML = html as NSString
-        let videoExtensions = Set(["mp4", "mov", "m4v", "webm"])
+        let videoExtensions = Set(["mp4", "mov", "m4v", "webm", "m3u8"])
         return videoRegex.matches(in: html, range: NSRange(location: 0, length: nsHTML.length)).compactMap { match in
             let tag = nsHTML.substring(with: match.range(at: 1)).lowercased()
             let attrs = nsHTML.substring(with: match.range(at: 2))
