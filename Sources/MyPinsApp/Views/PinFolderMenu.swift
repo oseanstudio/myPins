@@ -2,6 +2,7 @@
 
 import MyPinsCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 extension View {
     func pinFolderMenu(clip: Clip, store: ClipStore) -> some View {
@@ -79,17 +80,84 @@ private struct PinFolderMenu: ViewModifier {
     @ObservedObject var store: ClipStore
     @State private var newFolderName = ""
     @State private var showsNewFolder = false
+    @State private var editing = false
+
+    private func copy(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+
+    private func toggle(_ name: String) {
+        Task {
+            await store.editClip(id: clip.id) { pin in
+                if let index = pin.tags.firstIndex(of: name) { pin.tags.remove(at: index) }
+                else { pin.tags.append(name) }
+            }
+        }
+    }
 
     func body(content: Content) -> some View {
         content
             .contextMenu {
+                Button("Edit Pin…", systemImage: "pencil") { editing = true }
+                Button(clip.isFavorite ? "Remove Favorite" : "Favorite", systemImage: "heart") {
+                    Task { await store.toggleFavorite(clip) }
+                }
+                Menu("Tags", systemImage: "tag") {
+                    Button("Edit Tags…") { editing = true }
+                    Button("Copy Tags") { copy(clip.tags.joined(separator: ", ")) }.disabled(clip.tags.isEmpty)
+                    Button("Paste Tags") {
+                        guard let input = NSPasteboard.general.string(forType: .string), input.count <= 4096 else { return }
+                        let tags = input.components(separatedBy: CharacterSet(charactersIn: ",\n"))
+                            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+                        Task {
+                            await store.editClip(id: clip.id) { pin in
+                                for tag in tags where !pin.tags.contains(tag) { pin.tags.append(tag) }
+                            }
+                        }
+                    }
+                    Divider()
+                    ForEach(Set(store.clips.flatMap(\.tags) + (clip.visual?.labels ?? [])).sorted(), id: \.self) { name in
+                        Button(name, systemImage: clip.tags.contains(name) ? "checkmark" : "tag") { toggle(name) }
+                    }
+                }
                 Menu("Move to Folder", systemImage: "folder") {
                     FolderChoices(folders: store.folders, current: clip.folder, choose: move) {
                         newFolderName = ""
                         showsNewFolder = true
                     }
                 }
+                Divider()
+                if let url = BasicClipsShortcut.webURL(for: clip) {
+                    Link("Open Original", destination: url)
+                    ShareLink(item: url) { Text("Share Link") }
+                }
+                Menu("Copy", systemImage: "doc.on.doc") {
+                    Button("Item Link") { copy("mypins://item/" + clip.id.uuidString) }
+                    Button("Reference for Agent") { copy(clip.reference) }
+                    if let file = clip.media.first?.filename { Button("Filename") { copy(file) } }
+                    if let text = clip.visual?.text, !text.isEmpty { Button("Recognized Text") { copy(text) } }
+                }
+                if let media = clip.media.first {
+                    Button("Open Attachment With…") {
+                        Task {
+                            guard let url = await store.decryptedMediaTempURL(for: media) else { return }
+                            let panel = NSOpenPanel()
+                            panel.allowedContentTypes = [.application]
+                            panel.directoryURL = URL(fileURLWithPath: "/Applications")
+                            panel.prompt = "Open With"
+                            guard panel.runModal() == .OK, let app = panel.url, store.isUnlocked else { return }
+                            do { _ = try await NSWorkspace.shared.open([url], withApplicationAt: app, configuration: .init()) }
+                            catch { NSAlert(error: error).runModal() }
+                        }
+                    }
+                }
+                Divider()
+                Button(clip.trashedAt == nil ? "Move to Trash" : "Restore", systemImage: clip.trashedAt == nil ? "trash" : "arrow.uturn.backward") {
+                    Task { await store.editClip(id: clip.id) { $0.trashedAt = $0.trashedAt == nil ? Date() : nil } }
+                }
             }
+            .sheet(isPresented: $editing) { PinEditor(store: store, pins: [clip]) }
             .newFolderAlert(visible: $showsNewFolder, name: $newFolderName, choose: move)
     }
 

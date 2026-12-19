@@ -33,8 +33,8 @@ struct SettingsView: View {
                 Button("Export Current Results for MCP…") {
                     do { try ReferenceServer.export(store.clips) }
                     catch { NSAlert(error: error).runModal() }
-                }.disabled(!store.isUnlocked || store.clips.isEmpty)
-                Text("Export only the results you want an assistant to see. The JSON includes titles, links, tags and collections.")
+                }.disabled(!store.isUnlocked || !store.clips.contains { $0.trashedAt == nil })
+                Text("Export only the results you want an assistant to see. The JSON includes titles, links, item identifiers, tags and collections. Trash is excluded.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Advanced") {

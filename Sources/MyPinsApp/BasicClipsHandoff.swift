@@ -139,7 +139,7 @@ final class BasicClipsHandoff: ObservableObject {
             var imageShortcutFailed = false
             shouldRetry = archive.downloadsPending
 
-            for pin in archive.clips.reversed() {
+            for pin in archive.clips.reversed() where pin.trashedAt == nil {
                 for item in Item.items(in: pin) where seen.insert(item.id).inserted {
                     guard store.vaultStatus?.vaultURL == vaultURL else { return }
                     do {

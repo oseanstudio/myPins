@@ -95,7 +95,9 @@ final class BasicClipsDropTests: XCTestCase {
         XCTAssertTrue(BasicClipsDrop.canOpen(link, with: app))
         let receipt = try await BasicClipsDrop.send(link, to: app)
         XCTAssertEqual(receipt, .handedOff)
-        for _ in 0..<100 {
+        // LaunchServices may defer the first launch on a busy build host.
+        // Keep the exact URL assertion and exit as soon as the receiver writes.
+        for _ in 0..<300 {
             if files.fileExists(atPath: result.path) { break }
             try await Task.sleep(for: .milliseconds(100))
         }
