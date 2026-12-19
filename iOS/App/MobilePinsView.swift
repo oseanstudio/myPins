@@ -294,7 +294,7 @@ private struct MobilePinDetail: View {
                 }
                 if !clip.notes.isEmpty { Text(clip.notes).textSelection(.enabled) }
                 ForEach(clip.media) { media in
-                    MobileMediaView(media: media, store: store)
+                    MobileMediaView(media: media, pinID: clip.id, store: store)
                 }
             }
             .frame(maxWidth: 720, alignment: .leading)
@@ -312,9 +312,9 @@ private struct MobilePinDetail: View {
 
 private struct MobileMediaView: View {
     let media: ArchivedMedia
+    let pinID: UUID
     let store: ClipStore
     @State private var image: UIImage?
-    @State private var player: AVPlayer?
     @State private var file: URL?
     @State private var preview: URL?
     @State private var tries = 0
@@ -326,16 +326,15 @@ private struct MobileMediaView: View {
                 Image(uiImage: image).resizable().scaledToFit()
                     .accessibilityLabel(media.altText ?? media.filename ?? "Saved image")
                 ImageTools(store: store, media: media)
-            } else if let player {
-                VideoPlayer(player: player)
-                    .frame(height: media.kind == .audio ? 88 : 240)
-                HStack {
-                    if media.kind == .video { FrameControls(player) }
-                    if let url = player.currentItem?.asset as? AVURLAsset { ShareLink(item: url.url) }
-                }
             } else if let file {
+                if media.kind == .audio || media.kind == .video {
+                    PinPlayer(store: store, pinID: pinID, media: media, url: file)
+                } else if media.isPDF {
+                    DocumentReader(url: file)
+                } else {
+                    Button(media.filename ?? "Preview Attachment", systemImage: "doc") { preview = file }
+                }
                 ShareLink(item: file)
-                Button(media.filename ?? "Preview Attachment", systemImage: "doc") { preview = file }
             } else if unavailable {
                 Button("Retry Attachment", systemImage: "arrow.clockwise") {
                     unavailable = false
@@ -352,8 +351,7 @@ private struct MobileMediaView: View {
                let decoded = UIImage(data: data) {
                 image = decoded
             } else if let url = await store.decryptedMediaTempURL(for: media) {
-                if media.kind == .video || media.kind == .audio { player = AVPlayer(url: url) }
-                else { file = url }
+                file = url
             } else {
                 unavailable = true
             }

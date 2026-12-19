@@ -24,6 +24,7 @@ public struct ArchivedMedia: Codable, Identifiable, Hashable, Sendable {
     public var byteSize: Int
     public var sha256: String
     public var altText: String?
+    public var coverSeconds: Double?
     public var filename: String?
 
     public init(

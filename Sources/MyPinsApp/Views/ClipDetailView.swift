@@ -83,7 +83,7 @@ struct ClipDetailView: View {
                     if !clip.media.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
                             ForEach(clip.media) { item in
-                                ArchivedMediaDetailCard(store: store, media: item)
+                                ArchivedMediaDetailCard(store: store, pinID: clip.id, media: item)
                             }
                         }
                     }
@@ -210,21 +210,31 @@ struct ClipDetailView: View {
 
 private struct ArchivedMediaDetailCard: View {
     @ObservedObject var store: ClipStore
+    let pinID: UUID
     let media: ArchivedMedia
     @State private var image: NSImage?
     @State private var fileURL: URL?
+    @State private var retries = 0
+    @State private var failed = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            VaultMediaPreviewView(
-                store: store,
-                media: media,
-                displayMode: .fit,
-                showVideoControls: media.kind == .video
-            )
-            .frame(maxWidth: .infinity)
-            .frame(minHeight: media.kind == .video ? 220 : 140, maxHeight: 280)
-            .clipShape(RoundedRectangle(cornerRadius: 8))
+            if media.kind == .audio || media.kind == .video || media.isPDF {
+                if let fileURL {
+                    if media.isPDF {
+                        DocumentReader(url: fileURL)
+                    } else {
+                        PinPlayer(store: store, pinID: pinID, media: media, url: fileURL)
+                    }
+                } else if failed {
+                    Button("Retry Attachment") { retries += 1 }
+                } else { ProgressView() }
+            } else {
+                VaultMediaPreviewView(store: store, media: media, displayMode: .fit)
+                    .frame(maxWidth: .infinity)
+                    .frame(minHeight: 140, maxHeight: 280)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+            }
 
             if media.kind == .image { ImageTools(store: store, media: media) }
             HStack {
@@ -269,11 +279,13 @@ private struct ArchivedMediaDetailCard: View {
         .padding(8)
         .background(Color(nsColor: .controlBackgroundColor))
         .clipShape(RoundedRectangle(cornerRadius: 8))
-        .task(id: media.sha256) {
+        .task(id: media.sha256 + String(retries)) {
+            failed = false
             if media.kind == .image {
                 image = await store.loadDecryptedImage(for: media)
             } else {
                 fileURL = await store.decryptedMediaTempURL(for: media)
+                failed = fileURL == nil
             }
         }
     }

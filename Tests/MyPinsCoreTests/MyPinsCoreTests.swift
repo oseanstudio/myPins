@@ -792,6 +792,25 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(ShareOriginals.originals([trashed, pin, pin]), [media])
     }
 
+    func testMediaReaderAndVideoCoverMetadata() throws {
+        var file = ArchivedMedia(originalURL: "https://example.org/file", encryptedFilename: "file.media.enc",
+                                 mimeType: "application/pdf; version=1.7", kind: .document, byteSize: 1, sha256: "a")
+        XCTAssertTrue(file.isPDF)
+        file.mimeType = "application/octet-stream"
+        file.filename = "Samples.PDF"
+        XCTAssertTrue(file.isPDF)
+        file.filename = "sample.mp4"
+        file.kind = .video
+        XCTAssertFalse(file.isPDF)
+        XCTAssertEqual(file.thumbnailID, "a")
+        file.coverSeconds = 1.25
+        let decoded = try JSONDecoder().decode(ArchivedMedia.self, from: JSONEncoder().encode(file))
+        XCTAssertEqual(decoded.previewTime, 1.25)
+        XCTAssertNotEqual(decoded.thumbnailID, "a")
+        file.coverSeconds = .infinity
+        XCTAssertEqual(file.previewTime, 0)
+    }
+
     func testVisualRankingUsesLabelsAndPaletteAndKeepsTiesStable() {
         var red = Clip(url: "red"), blue = Clip(url: "blue"), close = Clip(url: "close")
         red.visual = VisualInfo(text: "", labels: ["fabric"], colors: ["FF0000"], width: 10, height: 10)

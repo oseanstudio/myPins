@@ -20,7 +20,7 @@ public struct PinThumbnail: View {
     }
 
     private var cover: ArchivedMedia? {
-        clip.media.first(where: { $0.kind == .image }) ?? clip.media.first(where: { $0.kind == .video || $0.kind == .document })
+        clip.media.first(where: { $0.kind == .video && $0.coverSeconds != nil }) ?? clip.media.first(where: { $0.kind == .image }) ?? clip.media.first(where: { $0.kind == .video || $0.kind == .document })
     }
 
     public var body: some View {
@@ -38,10 +38,10 @@ public struct PinThumbnail: View {
             }
         }
         .clipped()
-        .task(id: cover?.sha256) {
+        .task(id: cover?.thumbnailID) {
             image = nil
             guard let media = cover else { return }
-            if let cached = store.thumbnailCache.object(forKey: media.sha256 as NSString) {
+            if let cached = store.thumbnailCache.object(forKey: media.thumbnailID as NSString) {
                 image = cached
                 report(CGFloat(cached.width) / CGFloat(cached.height))
                 return
@@ -55,13 +55,22 @@ public struct PinThumbnail: View {
                             let generator = AVAssetImageGenerator(asset: AVURLAsset(url: file))
                             generator.maximumSize = CGSize(width: 720, height: 720)
                             generator.appliesPreferredTrackTransform = true
-                            preview = try? await generator.image(at: .zero).image
+                            let time = CMTime(seconds: media.previewTime, preferredTimescale: 600)
+                            generator.requestedTimeToleranceBefore = .zero
+                            generator.requestedTimeToleranceAfter = .zero
+                            if let frame = try? await generator.image(at: time) {
+                                preview = frame.image
+                            } else {
+                                generator.requestedTimeToleranceBefore = .positiveInfinity
+                                generator.requestedTimeToleranceAfter = .positiveInfinity
+                                preview = try? await generator.image(at: .zero).image
+                            }
                         } else {
                             let request = QLThumbnailGenerator.Request(fileAt: file, size: CGSize(width: 720, height: 720), scale: 1, representationTypes: .thumbnail)
                             preview = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).cgImage
                         }
                         guard let preview, !Task.isCancelled, store.isUnlocked else { return }
-                        store.thumbnailCache.setObject(preview, forKey: media.sha256 as NSString, cost: preview.bytesPerRow * preview.height)
+                        store.thumbnailCache.setObject(preview, forKey: media.thumbnailID as NSString, cost: preview.bytesPerRow * preview.height)
                         image = preview
                         report(CGFloat(preview.width) / CGFloat(preview.height))
                         return
@@ -76,7 +85,7 @@ public struct PinThumbnail: View {
                         ] as CFDictionary)
                     }.value
                     guard !Task.isCancelled, let preview else { return }
-                    store.thumbnailCache.setObject(preview, forKey: media.sha256 as NSString, cost: preview.bytesPerRow * preview.height)
+                    store.thumbnailCache.setObject(preview, forKey: media.thumbnailID as NSString, cost: preview.bytesPerRow * preview.height)
                     image = preview
                     report(CGFloat(preview.width) / CGFloat(preview.height))
                     return
