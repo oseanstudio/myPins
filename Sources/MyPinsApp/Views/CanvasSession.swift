@@ -236,18 +236,23 @@ final class CanvasSession {
 
 struct CanvasInput: NSViewRepresentable {
     let session: CanvasSession
+    let preview: (UUID) -> Void
     let open: (UUID) -> Void
 
     func makeNSView(context: Context) -> InputView {
-        InputView(session: session, open: open)
+        let view = InputView(session: session, open: open)
+        view.preview = preview
+        return view
     }
 
     func updateNSView(_ view: InputView, context: Context) {
         view.open = open
+        view.preview = preview
     }
 
     final class InputView: NSView {
         let session: CanvasSession
+        var preview: ((UUID) -> Void)?
         var open: (UUID) -> Void
         private var panStart: CGPoint?
         private var draggingPins = false
@@ -371,6 +376,10 @@ struct CanvasInput: NSViewRepresentable {
             if event.keyCode == 36 || event.keyCode == 76 { session.finish(cancel: false); return }
             if session.operation != nil {
                 if key == "x" || key == "y" { session.constrain(key, at: cursor) }
+                return
+            }
+            if event.keyCode == 49, !event.isARepeat {
+                if let id = session.selection.first ?? session.hit(cursor) { preview?(id) }
                 return
             }
             if event.keyCode == 115 { session.frameAll(); return }

@@ -29,6 +29,7 @@ struct EndlessGallery<Card: View>: View {
     let size: Double
     let gap: Double
     let card: (Clip, PinThumbnail) -> Card
+    @Binding var hovered: UUID?
     @State private var pan = CGSize.zero
     @GestureState private var drag = CGSize.zero
     @State private var scale = 1.0
@@ -45,6 +46,9 @@ struct EndlessGallery<Card: View>: View {
                     let clip = clips[tile.index]
                     card(clip, PinThumbnail(store: store, clip: clip))
                         .frame(width: side, height: side).id(clip.id)
+                        .onHover { inside in
+                            if inside { hovered = clip.id } else if hovered == clip.id { hovered = nil }
+                        }
                         .position(tile.center)
                 }
             }

@@ -9,6 +9,7 @@ struct PinCanvasView: View {
     @ObservedObject var store: ClipStore
     let open: (Clip) -> Void
     @State private var canvas = CanvasSession()
+    @State private var preview: UUID?
     @State private var showControls = false
 
     var body: some View {
@@ -28,7 +29,7 @@ struct PinCanvasView: View {
                         }
                     }
                     CanvasInk(board: canvas.board, strokes: store.ink)
-                    CanvasInput(session: canvas) { id in
+                    CanvasInput(session: canvas, preview: { preview = $0 }) { id in
                         if let clip = store.clips.first(where: { $0.id == id }) { open(clip) }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -39,6 +40,7 @@ struct PinCanvasView: View {
                     }
                 }
                 .clipped()
+                .pinPreview($preview, store: store)
                 .onChange(of: space.size, initial: true) { _, size in canvas.size = size }
                 .onChange(of: store.clips.map(\.id), initial: true) { _, ids in
                     canvas.load(ids, store: store)

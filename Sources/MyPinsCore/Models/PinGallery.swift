@@ -6,6 +6,58 @@ import AppKit
 import ImageIO
 import AVFoundation
 import QuickLookThumbnailing
+import QuickLook
+
+private struct PinPreview: ViewModifier {
+    @ObservedObject var store: ClipStore
+    @Binding var requested: UUID?
+    @State private var file: URL?
+    @State private var text: Clip?
+
+    func body(content: Content) -> some View {
+        content
+            .quickLookPreview($file)
+            .sheet(item: $text) { clip in
+                NavigationStack {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text(clip.displayTitle).font(.title2.bold())
+                            if !clip.postText.isEmpty { Text(clip.postText) }
+                            if !clip.notes.isEmpty && clip.notes != clip.postText { Text(clip.notes) }
+                            if clip.url != Clip.clipboardTextURL { Text(clip.url).foregroundStyle(.secondary) }
+                        }.textSelection(.enabled).padding().frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .toolbar {
+                        Button("Done") { text = nil }.keyboardShortcut(.cancelAction)
+                    }
+                }
+                #if os(macOS)
+                .frame(minWidth: 420, idealWidth: 560, minHeight: 300, idealHeight: 520)
+                #endif
+            }
+            .task(id: requested) {
+                guard let id = requested else { return }
+                defer { if requested == id && !Task.isCancelled { requested = nil } }
+                guard let pin = store.clips.first(where: { $0.id == id }), store.isUnlocked else { return }
+                if let first = pin.media.first {
+                    let result = await store.decryptedMediaTempURL(for: first)
+                    guard !Task.isCancelled, store.isUnlocked, requested == id else { return }
+                    if let result { file = result }
+                    else { store.lastError = "This attachment is unavailable for Quick Look." }
+                } else { text = pin }
+            }
+            .onChange(of: store.isUnlocked) { _, unlocked in
+                if !unlocked { requested = nil; text = nil; file = nil }
+            }
+            .onDisappear { requested = nil }
+    }
+}
+
+public extension View {
+    func pinPreview(_ requested: Binding<UUID?>, store: ClipStore) -> some View {
+        modifier(PinPreview(store: store, requested: requested))
+    }
+}
 
 public struct PinThumbnail: View {
     let store: ClipStore
@@ -135,6 +187,8 @@ public struct PinGallery<Card: View>: View {
     @State private var inspector = false
     @State private var editor = false
     @State private var editField: PinEditor.Field?
+    @State private var preview: UUID?
+    @State private var hovered: UUID?
     @State private var cursor: UUID?
     @State private var anchor: UUID?
     @State private var scrollSpace = UUID()
@@ -152,9 +206,18 @@ public struct PinGallery<Card: View>: View {
     public var body: some View {
         Group {
             if mode == .infinity && !store.selecting {
-                EndlessGallery(store: store, size: size, gap: gap, card: card)
+                EndlessGallery(store: store, size: size, gap: gap, card: card, hovered: $hovered)
             } else { standard }
         }
+        .pinPreview($preview, store: store)
+        .background {
+            if let target = store.selecting ? (cursor.flatMap { store.selection.contains($0) ? $0 : nil } ?? store.selection.first) : hovered {
+                Button("Quick Look") { preview = target }
+                    .keyboardShortcut(.space, modifiers: [])
+                    .frame(width: 0, height: 0).clipped().allowsHitTesting(false).accessibilityHidden(true)
+            }
+        }
+        .onChange(of: store.galleryScope) { _, _ in hovered = nil }
         .onChange(of: store.selecting) { _, selecting in
             if selecting { galleryFocused = true }
             else { anchor = nil; cursor = nil }
@@ -309,6 +372,9 @@ public struct PinGallery<Card: View>: View {
                 if ratios[clip.id] != ratio { ratios[clip.id] = ratio }
             })
             .frame(width: max(1, frame.width), height: max(1, frame.height))
+            .onHover { inside in
+                if inside { hovered = clip.id } else if hovered == clip.id { hovered = nil }
+            }
             .draggable(CollectionDrag.pin(clip.id))
             .allowsHitTesting(!store.selecting)
             .overlay {
