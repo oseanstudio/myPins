@@ -536,6 +536,10 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(GalleryViewMode.list.available(for: 1), .list)
         let tiles = EndlessTile.visible(in: CGSize(width: 241, height: 241), offset: .zero, pitch: 120, count: 2)
         XCTAssertEqual(tiles.map(\.index), [0,1,0, 1,0,1, 0,1,0])
+        let size = CGSize(width: 240, height: 240)
+        XCTAssertEqual(EndlessTile.visible(in: size, offset: .zero, pitch: 120, count: 2).count, 4)
+        let shifted = EndlessTile.visible(in: size, offset: CGSize(width: 1, height: -1), pitch: 120, count: 2)
+        XCTAssertEqual(shifted.count, 9)
     }
 
     func testInfinityBoundsAndWrap() {

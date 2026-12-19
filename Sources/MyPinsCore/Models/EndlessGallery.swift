@@ -14,12 +14,16 @@ struct EndlessTile: Identifiable {
     let center: CGPoint
 
     static func visible(in viewport: CGSize, offset: CGSize, pitch: CGFloat, count: Int) -> [Self] {
-        guard count > 0, pitch >= 40, viewport.width.isFinite, viewport.height.isFinite else { return [] }
+        guard count > 0, pitch >= 40, pitch.isFinite,
+              viewport.width > 0, viewport.height > 0, viewport.width.isFinite, viewport.height.isFinite,
+              offset.width.isFinite, offset.height.isFinite else { return [] }
         let stride = count == 2 ? 1 : max(1, Int(ceil(sqrt(Double(count)))))
         let x0 = Int(floor(-offset.width / pitch)), y0 = Int(floor(-offset.height / pitch))
+        let x1 = Int(ceil((viewport.width - offset.width) / pitch))
+        let y1 = Int(ceil((viewport.height - offset.height) / pitch))
         var result: [Self] = []
-        for y in y0...y0 + Int(ceil(viewport.height / pitch)) {
-            for x in x0...x0 + Int(ceil(viewport.width / pitch)) {
+        for y in y0..<y1 {
+            for x in x0..<x1 {
                 let index = ((x + y * stride) % count + count) % count
                 result.append(Self(id: Position(x: x, y: y), index: index,
                     center: CGPoint(x: (CGFloat(x) + 0.5) * pitch + offset.width,
