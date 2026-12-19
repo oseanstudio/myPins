@@ -12,4 +12,3 @@ api.runtime.onInstalled.addListener(() => {
 api.contextMenus.onClicked.addListener(info => {
   if (info.menuItemId === "mypins") send(info.srcUrl || info.linkUrl || info.pageUrl);
 });
-api.action.onClicked.addListener(tab => send(tab.url));

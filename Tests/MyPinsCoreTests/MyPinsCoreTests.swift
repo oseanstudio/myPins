@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import CryptoKit
+import CoreImage
 import Foundation
 import SQLite3
 import XCTest
@@ -705,6 +706,21 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertTrue(store.folders.isEmpty)
         XCTAssertNil(store.selectedFolder)
         XCTAssertEqual(Set(store.clips.map(\.id)), [pin.id, other.id])
+    }
+
+    func testRotateAndCropCreateIndependentCopy() async throws {
+        let input = CIImage(color: .red).cropped(to: CGRect(x: 0, y: 0, width: 80, height: 40))
+        let data = try XCTUnwrap(CIContext().pngRepresentation(of: input, format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB()))
+        var framing = ImageFraming()
+        framing.turns = -1
+        let rotated = try await framing.render(data, preview: false)
+        XCTAssertEqual(rotated.width, 40)
+        XCTAssertEqual(rotated.height, 80)
+        framing.ratio = 1
+        framing.zoom = 2
+        let result = try await framing.png(data)
+        XCTAssertEqual(CIImage(data: result)?.extent.size, CGSize(width: 20, height: 20))
+        XCTAssertEqual(CIImage(data: data)?.extent.size, CGSize(width: 80, height: 40))
     }
 
     @MainActor

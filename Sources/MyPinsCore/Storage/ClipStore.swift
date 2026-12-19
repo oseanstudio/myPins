@@ -467,6 +467,13 @@ public final class ClipStore: ObservableObject {
         return (vault, snapshot.clips, snapshot.downloadsPending)
     }
 
+    public func linkedPin(_ id: UUID) async -> Clip? {
+        guard isUnlocked, let vault else { return nil }
+        let match = try? await searchIndex.search(query: "", filter: .all, limit: -1).first { $0.id == id }
+        guard isUnlocked, self.vault === vault else { return nil }
+        return match
+    }
+
     public func loadPreview(for rawURL: String) {
         clearPreview()
         let trimmed = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)

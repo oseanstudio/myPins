@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 
 @MainActor
 final class MobileLibrary: ObservableObject {
+    @Published var linkedID: UUID?
     @Published private(set) var store: ClipStore?
     @Published private(set) var pendingCount = 0
     @Published private(set) var error: String?
@@ -152,6 +153,7 @@ final class MobileLibrary: ObservableObject {
     }
 
     func receive(_ url: URL) async {
+        if url.scheme == "mypins", url.host == "item" { linkedID = UUID(uuidString: url.lastPathComponent); return }
         do {
             if url.isFileURL {
                 try IncomingPin.queue(file: url, in: IncomingPin.appInbox())

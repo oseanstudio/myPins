@@ -1,16 +1,18 @@
 {
   "manifest_version": 3,
   "name": "Save to myPins",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Send a page, link, image or video to myPins on this Mac.",
   "permissions": [
     "contextMenus",
-    "activeTab"
+    "activeTab",
+    "scripting"
   ],
   "background": {
     "service_worker": "capture.js"
   },
   "action": {
+    "default_popup": "picker.html",
     "default_title": "Save to myPins"
   }
 }

@@ -14,6 +14,7 @@ struct MobilePinsView: View {
     @AppStorage("mobileCanvas") private var canvas = false
     @AppStorage("galleryCaptions") private var captions = true
     @AppStorage("galleryRadius") private var radius = 10.0
+    @State private var linked: Clip?
     @State private var references = false
     @State private var showsComposer = false
 
@@ -85,6 +86,14 @@ struct MobilePinsView: View {
             }
         }
         .refreshable { await library.refresh() }
+        .task(id: library.linkedID) {
+            guard let id = library.linkedID else { return }
+            let pin = await store.linkedPin(id)
+            guard library.linkedID == id, !Task.isCancelled else { return }
+            linked = pin
+            library.linkedID = nil
+        }
+        .navigationDestination(item: $linked) { pin in MobilePinDetail(clip: pin, store: store) }
         .navigationDestination(for: UUID.self) { id in
             if let clip = store.clips.first(where: { $0.id == id }) {
                 MobilePinDetail(clip: clip, store: store)
@@ -316,10 +325,16 @@ private struct MobileMediaView: View {
             if let image {
                 Image(uiImage: image).resizable().scaledToFit()
                     .accessibilityLabel(media.altText ?? media.filename ?? "Saved image")
+                ImageTools(store: store, media: media)
             } else if let player {
                 VideoPlayer(player: player)
                     .frame(height: media.kind == .audio ? 88 : 240)
+                HStack {
+                    if media.kind == .video { FrameControls(player) }
+                    if let url = player.currentItem?.asset as? AVURLAsset { ShareLink(item: url.url) }
+                }
             } else if let file {
+                ShareLink(item: file)
                 Button(media.filename ?? "Preview Attachment", systemImage: "doc") { preview = file }
             } else if unavailable {
                 Button("Retry Attachment", systemImage: "arrow.clockwise") {

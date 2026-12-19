@@ -148,10 +148,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
+        if let url = urls.first, url.scheme == "mypins", url.host == "item", let id = UUID(uuidString: url.lastPathComponent) {
+            guard let store else { pendingBrowserURL = url; return }
+            pendingBrowserURL = nil
+            openMainWindow()
+            Task {
+                if !store.isUnlocked { await store.refreshStateFromVault() }
+                if let pin = await store.linkedPin(id) { libraryNavigation.selectedClip = pin }
+            }
+            return
+        }
         guard let url = urls.first, url.scheme == "mypins", url.host == "capture",
               let raw = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "url" })?.value,
               raw.utf8.count < 16384, let link = URL(string: raw), ["http", "https"].contains(link.scheme?.lowercased()),
               let host = link.host, !host.isEmpty, link.user == nil, link.password == nil else { return }
+        let values = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.filter { $0.name == "url" }.compactMap(\.value) ?? []
+        guard (1...20).contains(values.count), url.absoluteString.utf8.count < 32000 else { return }
+        let links = values.compactMap { URL(string: $0) }
+        guard links.count == values.count, links.allSatisfy({
+            ["http","https"].contains($0.scheme?.lowercased()) && $0.host?.isEmpty == false && $0.user == nil && $0.password == nil
+        }) else { return }
         guard let store else { pendingBrowserURL = url; return }
         pendingBrowserURL = nil
         Task {
@@ -159,8 +175,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             guard store.isUnlocked, !store.isBusy else { showCapture(); return }
             let folder = store.vaultStatus?.vaultURL
             let alert = NSAlert()
-            alert.messageText = "Save from " + host + "?"
-            alert.informativeText = link.absoluteString
+            alert.messageText = links.count == 1 ? "Save from " + host + "?" : "Save \(links.count) links?"
+            alert.informativeText = links.count == 1 ? link.absoluteString : Set(links.compactMap(\.host)).sorted().joined(separator: ", ")
             let choices = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 270, height: 28))
             let folders = store.folders
             choices.addItems(withTitles: ["Inbox"] + folders)
@@ -170,8 +186,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             NSApp.activate()
             guard alert.runModal() == .alertFirstButtonReturn, store.isUnlocked, store.vaultStatus?.vaultURL == folder else { return }
             let index = choices.indexOfSelectedItem
-            let saved = await store.savePost(rawURL: link.absoluteString, folder: index > 0 ? folders[index - 1] : nil, archiveInBackground: true)
-            if saved == nil { showCapture() }
+            for item in links {
+                guard store.isUnlocked, store.vaultStatus?.vaultURL == folder else { break }
+                let saved = await store.savePost(rawURL: item.absoluteString, folder: index > 0 ? folders[index - 1] : nil, archiveInBackground: links.count == 1)
+                if saved == nil { showCapture(); break }
+            }
         }
     }
 

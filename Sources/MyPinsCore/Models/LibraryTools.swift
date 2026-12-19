@@ -3,6 +3,7 @@ import SwiftUI
 
 struct LibraryTools: View {
     @ObservedObject var store: ClipStore
+    @State private var commands = false
     @State private var naming = false
     @State private var name = ""
     @State private var scanning = false
@@ -16,6 +17,7 @@ struct LibraryTools: View {
 
     var body: some View {
         Menu {
+            Button("Quick Actions", systemImage: "command") { commands = true }
             Button("Select Pins", systemImage: "checkmark.circle") { store.selecting = true }
             Menu("Sort", systemImage: "arrow.up.arrow.down") {
                 ForEach(SortMode.browseModes) { mode in
@@ -85,6 +87,12 @@ struct LibraryTools: View {
         } label: {
             if scanning { Text("\(progress)") } else { Image(systemName: "ellipsis.circle") }
         }.buttonStyle(.borderless).fixedSize().accessibilityLabel("Library Tools")
+        .background {
+            Button("Quick Actions") { commands = true }
+                .keyboardShortcut("k", modifiers: .command)
+                .frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
+        }
+        .sheet(isPresented: $commands) { LibraryCommands(store: store) }
         .alert("New Smart Collection", isPresented: $naming) {
             TextField("Name", text: $name)
             Button("Cancel", role: .cancel) {}
@@ -238,5 +246,95 @@ public struct PinEditor: View {
             saving = false
             if ok { dismiss() } else { error = store.lastError ?? "The library changed. Please try again." }
         }
+    }
+}
+
+private struct LibraryCommands: View {
+    @ObservedObject var store: ClipStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+    @FocusState private var focused: Bool
+    @AppStorage("galleryCaptions") private var captions = true
+    @AppStorage("showCollectionBar") private var collections = true
+    @State private var highlighted = 0
+
+    struct Action: Identifiable {
+        let title: String
+        let symbol: String
+        let run: @MainActor () -> Void
+        var id: String { symbol + "/" + title }
+        init(_ title: String, _ symbol: String, _ run: @escaping @MainActor () -> Void) {
+            self.title = title; self.symbol = symbol; self.run = run
+        }
+    }
+
+    func browse(_ filter: ClipFilter, folder: String? = nil, search: String = "") {
+        store.selectedFilter = filter
+        store.selectedFolder = folder
+        store.searchQuery = search
+        Task { try? await store.reloadSearchResults() }
+    }
+    var actions: [Action] {
+        var result = [
+            Action("Select Pins", "checkmark.circle") { store.selecting = true },
+            Action("Select All Results", "checkmark.square") {
+                store.selecting = true; store.selection = Set(store.clips.map(\.id))
+            },
+            Action("Find Duplicates", "square.on.square") { browse(.all, search: "is:duplicate") },
+            Action("Toggle Captions", "text.below.photo") { captions.toggle() },
+            Action("Toggle Collections", "sidebar.left") { collections.toggle() }
+        ]
+        for filter in ClipFilter.allCases {
+            result.append(Action("Show " + filter.rawValue, "line.3.horizontal.decrease.circle") { browse(filter) })
+        }
+        for mode in SortMode.browseModes {
+            result.append(Action("Sort by " + mode.title, mode.systemImage) { store.setSortMode(mode) })
+        }
+        for name in store.searches.keys.sorted() {
+            result.append(Action(name, "sparkles") { browse(.all, search: store.searches[name] ?? "") })
+        }
+        for folder in store.folders {
+            result.append(Action(folder, "folder") { browse(.all, folder: folder) })
+        }
+        if !query.isEmpty {
+            result = result.filter { $0.title.localizedCaseInsensitiveContains(query) }
+            result.append(Action("Search for “" + query + "”", "magnifyingglass") { browse(.all, search: query) })
+        }
+        return result
+    }
+    var body: some View {
+        let items = actions
+        VStack {
+            HStack {
+                Image(systemName: "magnifyingglass")
+                TextField("Find an action or collection", text: $query).focused($focused)
+                    .textFieldStyle(.plain)
+                    .onSubmit { if items.indices.contains(highlighted) { items[highlighted].run(); dismiss() } }
+                Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
+            }.padding()
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(spacing: 2) {
+                        ForEach(items.indices, id: \.self) { index in
+                            let item = items[index]
+                            Button { item.run(); dismiss() } label: {
+                                Label(item.title, systemImage: item.symbol)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(10).contentShape(Rectangle())
+                                    .background(highlighted == index ? Color.accentColor.opacity(0.16) : .clear, in: .rect(cornerRadius: 8))
+                            }.buttonStyle(.plain)
+                        }
+                    }
+                }.onChange(of: highlighted) { _, value in proxy.scrollTo(value) }
+            }
+        }
+        .onAppear { focused = true }
+        .onChange(of: query) { _, _ in highlighted = 0 }
+        .onKeyPress(.downArrow) { highlighted = min(items.count - 1, highlighted + 1); return .handled }
+        .onKeyPress(.upArrow) { highlighted = max(0, highlighted - 1); return .handled }
+        .padding(8)
+        #if os(macOS)
+        .frame(width: 480, height: 450)
+        #endif
     }
 }

@@ -199,6 +199,7 @@ private struct VideoPlayerContainer: NSViewRepresentable {
         if showControls {
             let view = AVPlayerView()
             view.controlsStyle = .inline
+            view.showsFrameSteppingButtons = true
             let player = AVPlayer(url: url)
             player.isMuted = false
             view.player = player

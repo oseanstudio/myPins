@@ -53,6 +53,14 @@ public struct PinInfo: View {
     let original: Clip
     @State private var editing = false
     @State private var working = false
+    private func copy(_ text: String) {
+        #if os(macOS)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        #else
+        UIPasteboard.general.string = text
+        #endif
+    }
     public init(_ clip: Clip, store: ClipStore) { original = clip; self.store = store }
 
     public var body: some View {
@@ -70,6 +78,12 @@ public struct PinInfo: View {
                     }
                 }
             }.buttonStyle(.bordered).controlSize(.small)
+            Menu("Copy", systemImage: "doc.on.doc") {
+                Button("Item Link") { copy("mypins://item/" + clip.id.uuidString) }
+                Button("Reference for Agent") { copy(clip.reference) }
+                if let first = clip.media.first?.filename { Button("Filename") { copy(first) } }
+                if let visual = clip.visual, !visual.text.isEmpty { Button("Recognized Text") { copy(visual.text) } }
+            }.fixedSize()
             if let context = clip.context, !context.isEmpty { Text(context).textSelection(.enabled) }
             ForEach(clip.sourceLinks ?? [], id: \.self) { value in
                 if let url = URL(string: value), ["http","https"].contains(url.scheme?.lowercased() ?? "") {
@@ -82,6 +96,7 @@ public struct PinInfo: View {
                         if let n = Int(hex, radix: 16) {
                             let fill = Color(red: Double(n >> 16 & 255)/255, green: Double(n >> 8 & 255)/255, blue: Double(n & 255)/255)
                             Menu {
+                                Button("Copy #" + hex) { copy("#" + hex) }
                                 ShareLink(item: "#" + hex) { Text("Share #" + hex) }
                                 Button("Find Similar Colors") {
                                     store.searchQuery = "color:" + hex

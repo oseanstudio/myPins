@@ -226,6 +226,7 @@ private struct ArchivedMediaDetailCard: View {
             .frame(minHeight: media.kind == .video ? 220 : 140, maxHeight: 280)
             .clipShape(RoundedRectangle(cornerRadius: 8))
 
+            if media.kind == .image { ImageTools(store: store, media: media) }
             HStack {
                 Text(media.filename ?? media.mimeType)
                     .font(.caption2)
