@@ -125,6 +125,8 @@ public struct PinGallery<Card: View>: View {
     @AppStorage("galleryCaptions") private var captions = true
     @FocusState private var galleryFocused: Bool
     @State private var inspector = false
+    @State private var editor = false
+    @State private var editField: PinEditor.Field?
     @State private var cursor: UUID?
     @State private var anchor: UUID?
     @State private var ratios: [UUID: CGFloat] = [:]
@@ -147,6 +149,9 @@ public struct PinGallery<Card: View>: View {
             if selecting { galleryFocused = true }
             else { anchor = nil; cursor = nil }
         }
+        .sheet(isPresented: $editor) {
+            PinEditor(store: store, pins: store.clips.filter { store.selection.contains($0.id) }, focus: editField)
+        }
         .sheet(isPresented: $inspector) { SelectionInfo(store: store) }
         .background(surface == 1 ? Color.white : surface == 2 ? Color(white: 0.09) : Color.clear)
         .transformEnvironment(\.colorScheme) { scheme in
@@ -165,6 +170,7 @@ public struct PinGallery<Card: View>: View {
             let keys = groups.keys.sorted()
             ScrollViewReader { proxy in
             ScrollView {
+                VStack(spacing: 0) {
                 if columns {
                     HStack(alignment: .top, spacing: gap) {
                         ForEach(keys, id: \.self) { key in
@@ -185,10 +191,29 @@ public struct PinGallery<Card: View>: View {
                     }
                     .padding(10)
                 }
+                }
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                #if os(macOS)
+                .modifier(GalleryMarquee(store: store, frames: frames, clips: clips))
+                #endif
             }
             .focusable()
             .focused($galleryFocused)
-            .onKeyPress("i") { inspector = true; return .handled }
+            .onKeyPress(keys: ["i","a","t","m","u","c"]) { press in
+                guard press.modifiers.isEmpty else { return .ignored }
+                if press.key == "i" { inspector = true; return .handled }
+                guard store.selecting, !store.selection.isEmpty, store.selectedFilter != .trash else { return .ignored }
+                if press.key == "c" { inspector = true; return .handled }
+                switch press.key {
+                case "a": editField = .author
+                case "t": editField = .tags
+                case "m" where store.selection.count == 1: editField = .notes
+                case "u" where store.selection.count == 1: editField = .url
+                default: return .ignored
+                }
+                editor = true
+                return .handled
+            }
             .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow]) { press in
                 guard !clips.isEmpty, press.modifiers.intersection([.command, .option, .control]).isEmpty else {
                     return .ignored
@@ -261,6 +286,47 @@ public struct PinGallery<Card: View>: View {
         }
     }
 }
+
+#if os(macOS)
+private struct GalleryMarquee: ViewModifier {
+    @ObservedObject var store: ClipStore
+    let frames: [CGRect]
+    let clips: [Clip]
+    @State private var initial: Set<UUID>?
+    @GestureState private var area: CGRect?
+
+    func body(content: Content) -> some View {
+        content.contentShape(Rectangle())
+            .overlay(alignment: .topLeading) {
+                if let area {
+                    Rectangle().fill(Color.accentColor.opacity(0.14))
+                        .overlay(Rectangle().stroke(Color.accentColor))
+                        .frame(width: area.width, height: area.height)
+                        .offset(x: area.minX, y: area.minY)
+                        .allowsHitTesting(false)
+                }
+            }
+            .simultaneousGesture(DragGesture(minimumDistance: 5)
+                .updating($area) { drag, state, _ in
+                    guard store.selecting else { return }
+                    state = CGRect(origin: drag.startLocation,
+                                   size: CGSize(width: drag.translation.width, height: drag.translation.height)).standardized
+                }
+            )
+            .onChange(of: area) { _, rect in
+                guard let rect, store.selecting else { initial = nil; return }
+                if initial == nil {
+                    initial = NSEvent.modifierFlags.intersection([.shift,.command]).isEmpty ? [] : store.selection
+                }
+                var matched = initial ?? []
+                for i in frames.indices where clips.indices.contains(i) && rect.intersects(frames[i]) {
+                    matched.insert(clips[i].id)
+                }
+                if store.selection != matched { store.selection = matched }
+            }
+    }
+}
+#endif
 
 public struct GalleryControls: View {
     @AppStorage("galleryCaptions") private var captions = true

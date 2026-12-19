@@ -94,6 +94,14 @@ struct SelectionInfo: View {
                     LabeledContent("Combined size", value: ByteCountFormatter.string(fromByteCount: Int64(summary.bytes), countStyle: .file))
                     LabeledContent("Shared tags", value: summary.tags.isEmpty ? "None" : summary.tags.joined(separator: ", "))
                     LabeledContent("Collections", value: summary.collections.isEmpty ? "None" : summary.collections.joined(separator: ", "))
+                    if !pins.isEmpty && (single != nil || !store.selection.isEmpty) {
+                        Menu("Copy", systemImage: "doc.on.doc") {
+                            let names = pins.flatMap(\.media).compactMap(\.filename)
+                            if !names.isEmpty { Button("Filenames") { copy(names) } }
+                            Button("Item Links") { copy(pins.map { "mypins://item/" + $0.id.uuidString }) }
+                            Button("References for Agent") { copy(pins.map(\.reference)) }
+                        }
+                    }
                     if canEdit {
                         Button("Edit Details", systemImage: "pencil") { editing = true }
                         Menu("Move to Collection", systemImage: "folder") {
@@ -132,6 +140,16 @@ struct SelectionInfo: View {
         }
         #if os(macOS)
         .frame(minWidth: 420, minHeight: 510)
+        #endif
+    }
+
+    private func copy(_ lines: [String]) {
+        let text = lines.joined(separator: "\n")
+        #if os(macOS)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        #else
+        UIPasteboard.general.string = text
         #endif
     }
 

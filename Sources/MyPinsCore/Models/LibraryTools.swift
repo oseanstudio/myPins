@@ -296,6 +296,14 @@ struct ShareOriginals: View {
 }
 
 public struct PinEditor: View {
+    public enum Field: Hashable { case tags, author, url, notes, urlLinks }
+    private let initialField: Field?
+    @FocusState private var focus: Field?
+    @State private var source = ""
+    private var webPin: Bool {
+        guard pins.count == 1, let value = pins.first?.url, let url = URL(string: value) else { return false }
+        return ["http","https"].contains(url.scheme?.lowercased() ?? "")
+    }
     @ObservedObject var store: ClipStore
     let pins: [Clip]
     @Environment(\.dismiss) private var dismiss
@@ -307,10 +315,12 @@ public struct PinEditor: View {
     @State private var notes = ""
     @State private var saving = false
     @State private var error = ""
-    public init(store: ClipStore, pins: [Clip]) {
+    public init(store: ClipStore, pins: [Clip], focus: Field? = nil) {
+        self.initialField = focus
         self.store = store
         self.pins = pins
         if pins.count == 1, let pin = pins.first {
+            _source = State(initialValue: pin.url)
             _title = State(initialValue: pin.title)
             _tags = State(initialValue: pin.tags.joined(separator: ", "))
             _author = State(initialValue: pin.uploaderDisplayName ?? "")
@@ -324,18 +334,21 @@ public struct PinEditor: View {
             Form {
                 Section {
                     TextField(pins.count == 1 ? "Title" : "Name prefix", text: $title)
-                    TextField("Author", text: $author)
-                    TextField("Tags, separated by commas", text: $tags)
+                    TextField("Author", text: $author).focused($focus, equals: .author)
+                    TextField("Tags, separated by commas", text: $tags).focused($focus, equals: .tags)
                     TextField("Context", text: $context, axis: .vertical)
                     if pins.count == 1 {
-                        TextField("Notes", text: $notes, axis: .vertical)
+                        if webPin { TextField("Original URL", text: $source).focused($focus, equals: .url) }
+                        TextField("Notes", text: $notes, axis: .vertical).focused($focus, equals: .notes)
                         TextField("Source links, one per line", text: $links, axis: .vertical)
+                            .focused($focus, equals: webPin ? .urlLinks : .url)
                     }
                 } footer: {
                     if pins.count > 1 { Text("Names are numbered in gallery order. Tags are added to existing tags. Leave fields blank to keep current values.") }
                 }
                 if !error.isEmpty { Text(error).foregroundStyle(.red) }
             }.formStyle(.grouped)
+            .onAppear { focus = initialField }
             .navigationTitle(pins.count == 1 ? "Edit Pin" : "Edit \(pins.count) Pins")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -348,8 +361,9 @@ public struct PinEditor: View {
     }
     func save() {
         let urls = links.split(whereSeparator: \.isWhitespace).map(String.init)
-        guard urls.allSatisfy({ value in
-            guard let url = URL(string: value), url.host != nil else { return false }
+        let original = webPin ? source.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+        guard (urls + [original].compactMap { $0 }).allSatisfy({ value in
+            guard let url = URL(string: value), url.host?.isEmpty == false, url.user == nil, url.password == nil else { return false }
             return ["http","https"].contains(url.scheme?.lowercased() ?? "")
         }) else { error = "Use full web addresses starting with https:// or http://."; return }
         let newTags = tags.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
@@ -360,6 +374,7 @@ public struct PinEditor: View {
             let ok = await store.batch(ids) { index, pin in
                 if single {
                     pin.title = name
+                    if let original { pin.url = original }
                     pin.tags = []
                     pin.sourceLinks = urls
                     pin.notes = note
