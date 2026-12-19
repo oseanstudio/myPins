@@ -4,6 +4,22 @@ import SwiftUI
 import AppKit
 #endif
 
+enum SidebarRow: Hashable {
+    case filter(ClipFilter), source(PinSource), folder(String)
+
+    static func step(from current: Self, down: Bool, sources: [PinSource], paths: [String],
+                     extending: Bool = false) -> Self {
+        var rows = ClipFilter.allCases.map(Self.filter)
+        rows += sources.map(Self.source)
+        rows += paths.map(Self.folder)
+        guard let index = rows.firstIndex(of: current) else { return .filter(.all) }
+        let next = index + (down ? 1 : -1)
+        guard rows.indices.contains(next) else { return current }
+        if extending, case .folder = current, case .folder = rows[next] { return rows[next] }
+        return extending ? current : rows[next]
+    }
+}
+
 public struct LibrarySidebar: View {
     @ObservedObject var store: ClipStore
     let compact: Bool
@@ -189,14 +205,29 @@ public struct LibrarySidebar: View {
         .help(path)
     }
 
+    private var selectedRow: SidebarRow {
+        if let path = store.selectedFolder { return .folder(path) }
+        if let source = PinSource.allCases.first(where: { $0.query == store.searchQuery }) { return .source(source) }
+        return .filter(store.selectedFilter)
+    }
+
     private func key(_ event: KeyPress) -> KeyPress.Result {
         let rows = visible
-        guard !rows.isEmpty else { return .ignored }
         let current = store.selectedFolder
         let index = current.flatMap { rows.firstIndex(of: $0) } ?? -1
         if event.key == .upArrow || event.key == .downArrow {
-            let next = min(rows.count - 1, max(0, index + (event.key == .upArrow ? -1 : 1)))
-            choose(rows[next], extend: event.modifiers.contains(.shift))
+            let sources = showSources ? PinSource.allCases.filter { store.sidebarCounts.sources[$0] != nil } : []
+            let extend = event.modifiers.contains(.shift)
+            let next = SidebarRow.step(from: selectedRow, down: event.key == .downArrow, sources: sources,
+                                       paths: rows, extending: extend)
+            guard next != selectedRow else { return .handled }
+            switch next {
+            case let .filter(filter): select([], focus: nil, filter: filter)
+            case let .source(source):
+                select([], focus: nil)
+                store.searchQuery = source.query
+            case let .folder(path): choose(path, extend: extend)
+            }
         } else if let current, index >= 0 {
             let child = index + 1 < rows.count && rows[index + 1].hasPrefix(current + "/")
             if event.key == .rightArrow {
@@ -229,7 +260,7 @@ public struct LibrarySidebar: View {
                             .padding(.leading, 8).frame(minHeight: compact ? 44 : 32)
                             .background(store.searchQuery == source.query ? Color.accentColor.opacity(0.19) : .clear, in: RoundedRectangle(cornerRadius: 7))
                             .contentShape(Rectangle())
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(.plain).id(SidebarRow.source(source))
                     }
                 }
             }.padding(.vertical, 4)
@@ -267,6 +298,7 @@ public struct LibrarySidebar: View {
                                     .background(store.selectedFolder == nil && store.selectedFilter == filter && !store.searchQuery.hasPrefix("source:") ? Color.accentColor.opacity(0.19) : .clear, in: RoundedRectangle(cornerRadius: 7))
                                     .contentShape(Rectangle())
                             }.buttonStyle(.plain)
+                            .id(SidebarRow.filter(filter))
                             .dropDestination(for: CollectionDrag.self) { values, _ in dropOnFilter(values, filter: filter) }
                         }
                         Divider().padding(.vertical, 4)
@@ -292,7 +324,10 @@ public struct LibrarySidebar: View {
                 }
                 .focusable().focused($focused)
                 .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow], action: key)
-                .onChange(of: store.selectedFolder) { _, path in if let path { reader.scrollTo(path) } }
+                .onChange(of: selectedRow) { _, next in
+                    if case let .folder(path) = next { reader.scrollTo(path) }
+                    else { reader.scrollTo(next) }
+                }
             }
         }
         .padding(10)

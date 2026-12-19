@@ -591,6 +591,17 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(pins.first?.paths, ["Old/Ink"])
     }
 
+    func testKeyboardWalksVisibleSidebarSections() {
+        let paths = ["Art", "Art/Ink", "Work"]
+        XCTAssertEqual(SidebarRow.step(from: .filter(.all), down: false, sources: [], paths: paths), .filter(.all))
+        XCTAssertEqual(SidebarRow.step(from: .filter(.trash), down: true, sources: [.x], paths: paths), .source(.x))
+        XCTAssertEqual(SidebarRow.step(from: .source(.x), down: true, sources: [.x], paths: paths), .folder("Art"))
+        XCTAssertEqual(SidebarRow.step(from: .folder("Art"), down: false, sources: [], paths: paths), .filter(.trash))
+        XCTAssertEqual(SidebarRow.step(from: .folder("Art"), down: false, sources: [], paths: paths, extending: true), .folder("Art"))
+        XCTAssertEqual(SidebarRow.step(from: .folder("Art"), down: true, sources: [], paths: paths, extending: true), .folder("Art/Ink"))
+        XCTAssertEqual(SidebarRow.step(from: .filter(.all), down: true, sources: [], paths: []), .filter(.inbox))
+    }
+
     func testSidebarKindsAgreeWithSearch() async throws {
         let index = try SearchIndex(databaseURL: makeTempDir().appendingPathComponent("index.sqlite"))
         var color = Clip(url: Clip.clipboardFileURL, folder: "Art")
