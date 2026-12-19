@@ -102,6 +102,22 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(loadedMedia, pngHeader)
     }
 
+    func testCloudFolderResolutionAndCreation() throws {
+        let root = try makeTempDir()
+        let drive = root.appendingPathComponent("iCloud Drive", isDirectory: true)
+        try FileManager.default.createDirectory(at: drive, withIntermediateDirectories: false)
+        let child = try CloudLibraryFolder.resolve(in: drive)
+        XCTAssertEqual(child.lastPathComponent, "myPins")
+        XCTAssertEqual(try CloudLibraryFolder.resolve(in: child), child)
+        XCTAssertEqual(try CloudLibraryFolder.resolve(in: drive), child)
+        XCTAssertFalse(CloudLibraryFolder.hasManifest(child))
+        try Data().write(to: child.appendingPathComponent(".vault-meta.json.icloud"))
+        XCTAssertTrue(CloudLibraryFolder.hasManifest(child))
+        XCTAssertThrowsError(try CloudLibraryFolder.resolve(in: root))
+        try FileManager.default.createSymbolicLink(at: root.appendingPathComponent("myPins"), withDestinationURL: drive)
+        XCTAssertThrowsError(try CloudLibraryFolder.resolve(in: root))
+    }
+
     func testDeviceLibraryImportsOnceAcrossKeysWithoutOverwritingCloudData() async throws {
         let root = try makeTempDir()
         let deviceURL = root.appendingPathComponent("Device")

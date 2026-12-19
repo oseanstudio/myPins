@@ -66,6 +66,9 @@ private struct MobileRootView: View {
             }
             .navigationTitle("myPins")
             .toolbar {
+                #if LIVECONTAINER
+                ToolbarItem(placement: .topBarLeading) { MobileUpdateButton() }
+                #endif
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Library Storage", systemImage: library.isLocal ? "icloud.badge.plus" : "icloud") {
                         if library.isLocal { choosingFolder = true }

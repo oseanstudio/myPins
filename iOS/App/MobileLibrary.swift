@@ -20,6 +20,7 @@ final class MobileLibrary: ObservableObject {
     private var importing = false
     private let importedKey = "myPinsInitialDeviceImport"
     private let bookmarkKey = "myPinsVaultFolder"
+    private let pendingFolderKey = "myPinsPendingFolder"
 
     func restore() async {
         guard store == nil, !restoring, !isConnecting else { return }
@@ -54,6 +55,7 @@ final class MobileLibrary: ObservableObject {
         do {
             try await openLocal()
             UserDefaults.standard.removeObject(forKey: bookmarkKey)
+            UserDefaults.standard.removeObject(forKey: pendingFolderKey)
         } catch { self.error = error.localizedDescription }
     }
 
@@ -71,15 +73,23 @@ final class MobileLibrary: ObservableObject {
                 error = "Select the myPins folder itself, not a file inside it. " + VaultFolderChoice.instructions
                 return
             }
+            let folder = try CloudLibraryFolder.resolve(in: url)
+            guard CloudLibraryFolder.hasManifest(folder) else {
+                let pending = try url.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil)
+                UserDefaults.standard.set(pending, forKey: pendingFolderKey)
+                error = "Waiting for the Mac library in myPins. Open myPins on your Mac. This device will retry automatically."
+                return
+            }
             let newStore = try ClipStore(
-                vaultURL: url, keyStore: MobileVaultKeyStore(vaultURL: url),
-                openExistingVault: true, useSecurityScopedVault: true,
+                vaultURL: folder, keyStore: MobileVaultKeyStore(vaultURL: folder),
+                openExistingVault: true, useSecurityScopedVault: true, grantedFolder: url,
                 keepIndexInMemory: true, searchResultLimit: .max
             )
             if remember {
                 let bookmark = try url.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil)
                 UserDefaults.standard.set(bookmark, forKey: bookmarkKey)
             }
+            UserDefaults.standard.removeObject(forKey: pendingFolderKey)
             isLocal = false
             store = newStore
             error = nil
@@ -138,6 +148,16 @@ final class MobileLibrary: ObservableObject {
         if store == nil {
             await restore()
             return
+        }
+        if !isConnecting, let pending = UserDefaults.standard.data(forKey: pendingFolderKey) {
+            do {
+                var stale = false
+                let folder = try URL(resolvingBookmarkData: pending, options: [.withoutUI], bookmarkDataIsStale: &stale)
+                await connect(to: folder)
+                if UserDefaults.standard.data(forKey: pendingFolderKey) == nil { return }
+            } catch {
+                self.error = error.localizedDescription
+            }
         }
         await store?.refreshStateFromVault()
         if !isLocal, let store, store.isUnlocked,

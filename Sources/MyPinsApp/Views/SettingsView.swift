@@ -40,6 +40,7 @@ struct SettingsView: View {
             Text("Keep this encrypted library in iCloud Drive and open it on your iPhone.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
+            PhoneUpdateButton()
             ForEach(requests) { request in
                 Button("Approve Device " + request.fingerprint, systemImage: "checkmark.icloud") {
                     approve(request)
@@ -85,8 +86,9 @@ struct SettingsView: View {
                 let context = LAContext()
                 guard try await context.evaluatePolicy(.deviceOwnerAuthentication,
                       localizedReason: "Allow device " + request.fingerprint + " to access all your pins."),
-                      store.isUnlocked, store.vaultStatus?.vaultURL == folder,
-                      let code = await store.exportRecoveryKey(), store.vaultStatus?.vaultURL == folder else { return }
+                      store.isUnlocked, store.vaultStatus?.vaultURL == folder else { return }
+                let code = try await store.prepareIPhoneSync()
+                guard store.vaultStatus?.vaultURL == folder else { return }
                 try await request.approve(code)
                 requests.removeAll { $0.id == request.id }
                 iPhoneFeedback = "Approved. Keep myPins open on your device while iCloud syncs."

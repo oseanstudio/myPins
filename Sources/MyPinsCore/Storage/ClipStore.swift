@@ -87,6 +87,7 @@ public final class ClipStore: ObservableObject {
     private let protectNewVaultKeysWithTouchID: Bool
     private let openExistingVault: Bool
     private let useSecurityScopedVault: Bool
+    private let grantedFolder: URL?
     private let searchResultLimit: Int
     private let appSupportDirectory: URL
     #if os(macOS)
@@ -111,6 +112,8 @@ public final class ClipStore: ObservableObject {
         protectNewVaultKeysWithTouchID: Bool = false,
         openExistingVault: Bool = false,
         useSecurityScopedVault: Bool = false,
+        grantedFolder: URL? = nil,
+        preferCloudOnFirstLaunch: Bool = false,
         keepIndexInMemory: Bool = false,
         searchResultLimit: Int = 200
     ) throws {
@@ -131,6 +134,7 @@ public final class ClipStore: ObservableObject {
         self.protectNewVaultKeysWithTouchID = protectNewVaultKeysWithTouchID
         self.openExistingVault = openExistingVault
         self.useSecurityScopedVault = useSecurityScopedVault
+        self.grantedFolder = grantedFolder
         self.searchResultLimit = searchResultLimit
         self.appSupportDirectory = appDir
         self.extractor = PostExtractor(http: httpClient)
@@ -150,7 +154,9 @@ public final class ClipStore: ObservableObject {
             try openVault(at: vaultURL, locationKind: useSecurityScopedVault ? .iCloudDrive : nil)
         } else if let path = preferences.customVaultPath {
             try openVault(at: URL(fileURLWithPath: path, isDirectory: true))
-        } else if preferences.useICloudDrive {
+        } else if preferences.useICloudDrive || (preferCloudOnFirstLaunch
+                    && !FileManager.default.fileExists(atPath: preferencesURL.path)
+                    && !FileManager.default.fileExists(atPath: appDir.appendingPathComponent("Vault").path)) {
             do {
                 try openVault(at: nil, locationKind: .iCloudDrive)
             } catch EncryptedVaultError.iCloudDriveUnavailable {
@@ -187,7 +193,7 @@ public final class ClipStore: ObservableObject {
             keyStore: keyStore ?? LocalVaultKeyStore(directory: keyDirectory, vaultURL: url),
             protectNewKeyWithTouchID: protectNewVaultKeysWithTouchID,
             openExisting: openExistingVault,
-            useSecurityScope: useSecurityScopedVault
+            useSecurityScope: useSecurityScopedVault, grantedFolder: grantedFolder
         )
         self.vault = newVault
         board = PinBoard()

@@ -8,7 +8,7 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "0.4.3"
+    MARKETING_VERSION: "0.4.4"
     CURRENT_PROJECT_VERSION: "1"
     TARGETED_DEVICE_FAMILY: "1,2"
     GENERATE_INFOPLIST_FILE: NO
@@ -40,6 +40,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: org.mypins.ios
         MYPINS_APP_GROUP: ""
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) LIVECONTAINER"
   myPins:
     templates: [MobileApp]
     dependencies:

@@ -68,7 +68,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         do {
-            let store = try ClipStore(automaticallyRecoverLegacyKeys: true, protectNewVaultKeysWithTouchID: true, searchResultLimit: .max)
+            let store = try ClipStore(automaticallyRecoverLegacyKeys: true, protectNewVaultKeysWithTouchID: true, preferCloudOnFirstLaunch: true, searchResultLimit: .max)
             self.store = store
             cloudRefresh = Task { [weak store] in
                 while !Task.isCancelled {

@@ -43,10 +43,15 @@ public struct AppUpdateRelease: Sendable {
 
     public let version: AppVersion
     private let size: Int
-    private let digest: String
+    public let digest: String
+    private let mobile: Bool
+    public static let mobileAsset = "myPins-iOS-LiveContainer.ipa"
 
-    private var downloadURL: URL {
-        URL(string: "https://github.com/\(Self.repository)/releases/download/v\(version)/\(Self.assetName)")!
+    public var downloadURL: URL {
+        if mobile {
+            return URL(string: "https://github.com/\(Self.repository)/releases/download/ios-v\(version)/\(Self.mobileAsset)")!
+        }
+        return URL(string: "https://github.com/\(Self.repository)/releases/download/v\(version)/\(Self.assetName)")!
     }
 
     private struct Release: Decodable {
@@ -71,7 +76,35 @@ public struct AppUpdateRelease: Sendable {
             throw AppUpdateError.invalidRelease
         }
         guard version > current else { return nil }
-        let assets = release.assets.filter { $0.name == assetName && $0.state == "uploaded" }
+        return try validated(release, version: version, mobile: false)
+    }
+
+    public static func parseMobile(_ data: Data) throws -> Self {
+        let releases = try JSONDecoder().decode([Release].self, from: data)
+        let candidates = releases.compactMap { release -> (AppVersion, Release)? in
+            guard !release.draft, release.tag_name.hasPrefix("ios-v"),
+                  let version = AppVersion(String(release.tag_name.dropFirst(5))) else { return nil }
+            return (version, release)
+        }
+        guard let (version, release) = candidates.max(by: { $0.0 < $1.0 }) else {
+            throw AppUpdateError.invalidRelease
+        }
+        return try validated(release, version: version, mobile: true)
+    }
+
+    public static func latestMobile() async throws -> Self {
+        let url = URL(string: "https://api.github.com/repos/\(repository)/releases?per_page=100")!
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        request.setValue("myPins", forHTTPHeaderField: "User-Agent")
+        let (data, response) = try await session.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 200 else { throw AppUpdateError.http(status) }
+        return try parseMobile(data)
+    }
+
+    private static func validated(_ release: Release, version: AppVersion, mobile: Bool) throws -> Self {
+        let assets = release.assets.filter { $0.name == (mobile ? mobileAsset : assetName) && $0.state == "uploaded" }
         guard assets.count == 1, let asset = assets.first,
               (1...maximumSize).contains(asset.size),
               let digest = asset.digest, digest.hasPrefix("sha256:") else {
@@ -81,7 +114,7 @@ public struct AppUpdateRelease: Sendable {
         guard checksum.count == 64, checksum.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else {
             throw AppUpdateError.invalidRelease
         }
-        return Self(version: version, size: asset.size, digest: String(checksum))
+        return Self(version: version, size: asset.size, digest: String(checksum), mobile: mobile)
     }
 
     public static func latest(newerThan current: AppVersion) async throws -> Self? {

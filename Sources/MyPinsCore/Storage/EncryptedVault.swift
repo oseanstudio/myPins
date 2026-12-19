@@ -115,7 +115,8 @@ public actor EncryptedVault {
         keyStore: KeyStoreProtocol,
         protectNewKeyWithTouchID: Bool = false,
         openExisting: Bool = false,
-        useSecurityScope: Bool = false
+        useSecurityScope: Bool = false,
+        grantedFolder: URL? = nil
     ) throws {
         let resolved: (URL, VaultLocationKind) = if let vaultURL {
             (vaultURL, locationKind ?? .customFolder)
@@ -127,7 +128,7 @@ public actor EncryptedVault {
         let metaURL = resolved.0.appendingPathComponent("vault-meta.json")
         let fm = FileManager.default
         let access = VaultFileAccess(coordinated: resolved.1 == .iCloudDrive)
-        let scope = try useSecurityScope ? VaultFolderScope(resolved.0) : nil
+        let scope = try useSecurityScope ? VaultFolderScope(grantedFolder ?? resolved.0) : nil
 
         let enc = JSONEncoder()
         enc.dateEncodingStrategy = .iso8601
@@ -168,11 +169,15 @@ public actor EncryptedVault {
             let hasEncryptedFiles = clipFiles.contains { Self.isEncryptedFile($0, suffix: ".clip.enc") }
                 || mediaFiles.contains { Self.isEncryptedFile($0, suffix: ".media.enc") }
             let hasCloudManifest = fm.fileExists(atPath: resolved.0.appendingPathComponent(".vault-meta.json.icloud").path)
-            if !hasEncryptedFiles && !hasCloudManifest
+            if !hasEncryptedFiles && !hasCloudManifest && manifest?.keyCheckBase64 == nil
                 && (!fm.fileExists(atPath: metaURL.path) || manifest?.hasPassphraseSync == false) {
                 let freshKey = VaultCrypto.generateMasterKey()
                 if manifest == nil {
-                    try enc.encode(VaultManifest()).write(to: metaURL, options: .atomic)
+                    var fresh = VaultManifest()
+                    if resolved.1 == .iCloudDrive {
+                        fresh.keyCheckBase64 = try VaultCrypto.seal(Self.keyCheck, using: freshKey).base64EncodedString()
+                    }
+                    try enc.encode(fresh).write(to: metaURL, options: .withoutOverwriting)
                 }
                 if protectNewKeyWithTouchID, let localKeyStore,
                    let protectedKey = try? TouchIDVaultKey.wrap(freshKey, automatic: true),

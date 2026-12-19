@@ -62,6 +62,21 @@ final class AppUpdateReleaseTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: destination), contents)
     }
 
+    func testMobileFeedUsesNewestPublishedIPAOnly() throws {
+        func feed(_ items: Data...) throws -> Data {
+            try JSONSerialization.data(withJSONObject: items.map { try JSONSerialization.jsonObject(with: $0) })
+        }
+        let name = AppUpdateRelease.mobileAsset
+        let good = try metadata(tag: "ios-v0.10.0", prerelease: true, name: name)
+        let release = try AppUpdateRelease.parseMobile(feed(
+            metadata(tag: "v2.0.0"), good, metadata(tag: "ios-v0.9.9", name: name),
+            metadata(tag: "ios-v0.11.0", draft: true, name: name)))
+        XCTAssertEqual(release.version.description, "0.10.0")
+        XCTAssertEqual(release.downloadURL.absoluteString, "https://github.com/oseanstudio/myPins/releases/download/ios-v0.10.0/myPins-iOS-LiveContainer.ipa")
+        XCTAssertThrowsError(try AppUpdateRelease.parseMobile(feed(metadata(tag: "ios-v1.0.0"))))
+        XCTAssertThrowsError(try AppUpdateRelease.parseMobile(feed(good, metadata(tag: "ios-v1.0.0", name: name, digest: "bad"))))
+    }
+
     private func metadata(
         tag: String = "v0.2.0", draft: Bool = false, prerelease: Bool = false,
         name: String = AppUpdateRelease.assetName, state: String = "uploaded", digest: String? = nil
