@@ -527,6 +527,40 @@ final class MyPinsCoreTests: XCTestCase {
         }
     }
 
+    func testBranchMovesAndRemovalPreservePins() async throws {
+        let dir = try makeTempDir()
+        let vault = try EncryptedVault(vaultURL: dir, keyStore: MemoryKeyStore())
+        let paths = try await vault.saveCollectionOrder(["Art/Ink", "Art/Paint", "Design", "Print", "Old/Ink"])
+        XCTAssertThrowsError(try CollectionChange.move("Art/Ink").plan(["Art"], paths: paths))
+        XCTAssertThrowsError(try CollectionChange.move("Old").plan(["Art/Ink"], paths: paths))
+        XCTAssertThrowsError(try CollectionChange.rename("design").plan(["Art"], paths: paths))
+        let reorder = try CollectionChange.before("Art").plan(["Print", "Design"], paths: paths)
+        XCTAssertEqual(Array(reorder.order.prefix(3)), ["Design", "Print", "Art"])
+        var item = Clip(url: "https://example.org/pin", folder: "Art/Ink")
+        item.additionalFolders = ["Print", "Old/Ink"]
+        try await vault.saveClip(item)
+        let plan = try await vault.changeCollections(.move("Design"), selected: ["Art", "Art/Ink", "Print"])
+        XCTAssertTrue(plan.order.contains("Design/Art/Paint"))
+        XCTAssertFalse(plan.order.contains("Design/Ink"))
+        _ = try await vault.changeCollections(.rename("Studio"), selected: ["Design"])
+        let moved = try await vault.loadAllClips()
+        XCTAssertEqual(moved.first?.paths, ["Studio/Art/Ink", "Studio/Print", "Old/Ink"])
+        let index = try SearchIndex(databaseURL: dir.appendingPathComponent("index.sqlite"))
+        let extra = Clip(url: "https://example.org/other", folder: "Photos")
+        try await index.replaceAll(with: moved + [extra, Clip(url: "https://example.org/third", folder: "Studio2")])
+        let union = try await index.search(query: "", folders: ["Studio", "Old", "Photos"])
+        XCTAssertEqual(Set(union.map(\.id)), [item.id, extra.id])
+        XCTAssertEqual(union.count, 2)
+        _ = try await vault.changeCollections(.archive, selected: ["Studio/Print"])
+        _ = try await vault.changeCollections(.remove, selected: ["Studio"])
+        let saved = try await vault.collectionOrder()
+        XCTAssertEqual(saved, ["Old", "Old/Ink"])
+        let pins = try await vault.loadAllClips()
+        XCTAssertEqual(pins.first?.id, item.id)
+        XCTAssertEqual(pins.first?.isArchived, true)
+        XCTAssertEqual(pins.first?.paths, ["Old/Ink"])
+    }
+
     func testNestedCollectionsInboxAndEncryptedOrder() async throws {
         let dir = try makeTempDir()
         let vault = try EncryptedVault(vaultURL: dir, keyStore: MemoryKeyStore())

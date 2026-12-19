@@ -102,7 +102,11 @@ public final class ClipStore: ObservableObject {
 
     @Published public var searchQuery: String = ""
     @Published public var selectedFilter: ClipFilter = .all
-    @Published public var selectedFolder: String?
+    @Published public var showsSidebar = false
+    @Published var folderSelection = Set<String>()
+    @Published public var selectedFolder: String? {
+        didSet { folderSelection = Set([selectedFolder].compactMap { $0 }) }
+    }
     @Published private(set) var appearance = UserDefaults.standard
     @Published public var preferences: AppPreferences
     public var sortMode: SortMode {
@@ -491,7 +495,8 @@ public final class ClipStore: ObservableObject {
             filter: selectedFilter,
             limit: searchResultLimit,
             sort: sortMode,
-            folder: selectedFolder
+            folder: folderSelection.count > 1 ? nil : selectedFolder,
+            folders: folderSelection.count > 1 ? folderSelection : []
         )
         if revision == searchRevision {
             let scope = StackGroup.scope(results, path: stackPath)
@@ -519,6 +524,7 @@ public final class ClipStore: ObservableObject {
         guard self.vault === vault, revision == vaultRevision else { return }
         if let saved { searches = saved }
         folders = names
+        folderSelection.formIntersection(names)
         if let selectedFolder, !names.contains(selectedFolder) {
             self.selectedFolder = nil
         }
@@ -951,6 +957,22 @@ public final class ClipStore: ObservableObject {
 
     public func toggleFavorite(_ clip: Clip) async {
         await editClip(id: clip.id) { $0.isFavorite.toggle() }
+    }
+
+    func changeCollections(_ action: CollectionChange, selected: Set<String>) async {
+        guard isUnlocked, let vault else { return }
+        do {
+            let plan = try await vault.changeCollections(action, selected: selected)
+            guard self.vault === vault, isUnlocked else { return }
+            let mapped = Set(folderSelection.map { plan.changed[$0] ?? $0 }.filter { !$0.isEmpty })
+            selectedFolder = plan.order.first(where: mapped.contains)
+            folderSelection = mapped
+            await refreshStateFromVault(rebuild: true)
+        } catch {
+            guard self.vault === vault else { return }
+            await refreshStateFromVault(rebuild: true)
+            lastError = error.localizedDescription
+        }
     }
 
     func saveCollections(_ names: [String]) async {

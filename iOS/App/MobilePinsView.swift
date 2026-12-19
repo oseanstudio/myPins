@@ -14,6 +14,7 @@ struct MobilePinsView: View {
     @AppStorage("mobileCanvas") private var canvas = false
     @AppStorage("galleryCaptions") private var captions = true
     @AppStorage("galleryRadius") private var radius = 10.0
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var linked: Clip?
     @State private var references = false
     @State private var showsComposer = false
@@ -34,43 +35,51 @@ struct MobilePinsView: View {
                 MobileCanvas(store: store)
             } else {
                 CollectionBar(store: store)
-                GalleryControls(mode: $mode, size: $thumbnailSize)
-                if mode == .list && !store.selecting {
-                    list
-                } else {
-                    PinGallery(store: store, mode: mode, size: thumbnailSize) { clip, thumbnail in
-                        NavigationLink(value: clip.id) {
-                            VStack(spacing: 0) {
-                                thumbnail
-                                if captions { HStack {
-                                    Text(clip.displayTitle).font(.subheadline).lineLimit(1)
-                                    Spacer(minLength: 0)
-                                    if clip.isFavorite { Image(systemName: "heart.fill").foregroundStyle(.pink) }
+                HStack(spacing: 0) {
+                    if sizeClass == .regular && store.showsSidebar {
+                        LibrarySidebar(store: store).frame(width: 238)
+                        Divider()
+                    }
+                    VStack(spacing: 0) {
+                        GalleryControls(mode: $mode, size: $thumbnailSize)
+                        if mode == .list && !store.selecting {
+                            list
+                        } else {
+                            PinGallery(store: store, mode: mode, size: thumbnailSize) { clip, thumbnail in
+                                NavigationLink(value: clip.id) {
+                                    VStack(spacing: 0) {
+                                        thumbnail
+                                        if captions { HStack {
+                                            Text(clip.displayTitle).font(.subheadline).lineLimit(1)
+                                            Spacer(minLength: 0)
+                                            if clip.isFavorite { Image(systemName: "heart.fill").foregroundStyle(.pink) }
+                                        }
+                                        .padding(.horizontal, 8).frame(height: 36) }
+                                    }
+                                    .background(.quaternary.opacity(0.4))
+                                    .clipShape(.rect(cornerRadius: radius))
                                 }
-                                .padding(.horizontal, 8).frame(height: 36) }
+                                .buttonStyle(.plain)
+                                .mobileCollectionActions(clip, store: store)
                             }
-                            .background(.quaternary.opacity(0.4))
-                            .clipShape(.rect(cornerRadius: radius))
                         }
-                        .buttonStyle(.plain)
-                        .mobileCollectionActions(clip, store: store)
                     }
-                }
-            }
-        }
-        .overlay {
-            if !canvas && store.clips.isEmpty {
-                if store.searchQuery.isEmpty, store.selectedFolder == nil, store.selectedFilter == .all {
-                    ContentUnavailableView {
-                        Label("No Pins Yet", systemImage: "pin")
-                    } description: {
-                        Text(library.isLocal ? "Your pins are saved on this device." : "Your pins sync with iCloud.")
-                    } actions: {
-                        Button("Add a Pin", systemImage: "plus") { showsComposer = true }
-                            .buttonStyle(.borderedProminent)
+                    .overlay {
+                        if !canvas && store.clips.isEmpty {
+                            if store.searchQuery.isEmpty, store.selectedFolder == nil, store.selectedFilter == .all {
+                                ContentUnavailableView {
+                                    Label("No Pins Yet", systemImage: "pin")
+                                } description: {
+                                    Text(library.isLocal ? "Your pins are saved on this device." : "Your pins sync with iCloud.")
+                                } actions: {
+                                    Button("Add a Pin", systemImage: "plus") { showsComposer = true }
+                                        .buttonStyle(.borderedProminent)
+                                }
+                            } else {
+                                ContentUnavailableView("No Matching Pins", systemImage: "magnifyingglass")
+                            }
+                        }
                     }
-                } else {
-                    ContentUnavailableView("No Matching Pins", systemImage: "magnifyingglass")
                 }
             }
         }

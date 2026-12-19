@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 public enum CollectionDrag: Codable, Transferable {
     case pin(UUID)
     case collection(String)
+    case folders(Set<String>)
     public static var transferRepresentation: some TransferRepresentation {
         CodableRepresentation(contentType: UTType(exportedAs: "org.mypins.collection-item"))
     }
@@ -51,7 +52,9 @@ public struct CollectionBar: View {
     @State private var creating = false
     @State private var name = ""
     @State private var parent: String?
-    @AppStorage("showCollectionBar") private var expanded = true
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    #endif
     public init(store: ClipStore) { self.store = store }
 
     private func select(_ folder: String?, inbox: Bool = false) {
@@ -93,14 +96,14 @@ public struct CollectionBar: View {
             if store.selecting {
                 BatchBar(store: store)
             } else {
-            Button("Collections", systemImage: expanded ? "sidebar.left" : "folder") { expanded.toggle() }
+            Button("Collections", systemImage: store.showsSidebar ? "sidebar.left" : "sidebar.leading") { store.showsSidebar.toggle() }
                 .labelStyle(.iconOnly).buttonStyle(.borderless)
             if store.similarPin != nil {
                 Button("Clear Similarity Sort", systemImage: "xmark.circle.fill") { store.rankSimilar(to: nil) }
                     .labelStyle(.iconOnly).help("Clear Similarity Sort")
             }
             StackPicker(store: store)
-            if expanded {
+            if !store.showsSidebar {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         chip("All", folder: nil)
@@ -126,6 +129,17 @@ public struct CollectionBar: View {
             Button("Info", systemImage: "info.circle") { inspecting = true }
                 .labelStyle(.iconOnly).buttonStyle(.borderless).help("Info")
         }
+        #if os(iOS)
+        .sheet(isPresented: Binding(get: { sizeClass == .compact && store.showsSidebar }, set: { store.showsSidebar = $0 })) {
+            NavigationStack {
+                LibrarySidebar(store: store, compact: true)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) { Button("Close") { store.showsSidebar = false } }
+                    }
+            }
+        }
+        #endif
         .sheet(isPresented: $inspecting) { SelectionInfo(store: store) }
         .padding(.horizontal, 14).padding(.vertical, 4)
         .alert(parent.map { "New collection in " + $0 } ?? "New Collection", isPresented: $creating) {

@@ -586,6 +586,32 @@ public actor EncryptedVault {
         return merged
     }
 
+    func changeCollections(_ change: CollectionChange, selected: Set<String>) throws -> CollectionChange.Plan {
+        guard let masterKey else { throw EncryptedVaultError.vaultLocked }
+        let snapshot = try scanClips()
+        guard !snapshot.downloadsPending else { throw CollectionChange.Failure.pending }
+        let order = try collectionOrder()
+        let plan = try change.plan(selected, paths: order + snapshot.clips.flatMap(\.paths))
+        var originals = [Clip]()
+        do {
+            for original in snapshot.clips {
+                var clip = original
+                guard plan.update(&clip), plan.archive || clip.paths != original.paths else { continue }
+                clip.updatedAt = Date()
+                try saveClip(clip)
+                originals.append(original)
+            }
+            if !plan.archive {
+                guard try collectionOrder() == order else { throw CollectionChange.Failure.pending }
+                try files.write(VaultCrypto.seal(encoder.encode(plan.order), using: masterKey), to: collectionURL)
+            }
+        } catch {
+            for original in originals { try? saveClip(original) }
+            throw error
+        }
+        return plan
+    }
+
     private var boardURL: URL { vaultURL.appendingPathComponent("canvas.enc") }
 
     func loadBoard() throws -> PinBoard? {

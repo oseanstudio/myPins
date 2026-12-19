@@ -474,7 +474,7 @@ public actor SearchIndex {
     }
 
     public func search(
-        query: String, filter: ClipFilter = .all, limit: Int = 200, sort: SortMode = .smart, folder: String? = nil
+        query: String, filter: ClipFilter = .all, limit: Int = 200, sort: SortMode = .smart, folder: String? = nil, folders: Set<String> = []
     ) throws -> [Clip] {
         guard let db else { return [] }
         let similar = query.lowercased().hasPrefix("similar:") ? String(query.dropFirst(8)).trimmingCharacters(in: .whitespaces) : ""
@@ -556,7 +556,7 @@ public actor SearchIndex {
         if let ftsQuery {
             Self.bindText(stmt, index: 1, value: ftsQuery)
         }
-        let fullScan = !similar.isEmpty || !request.terms.isEmpty || [.nameAscending, .nameDescending, .largest, .created, .duration, .random].contains(sort)
+        let fullScan = !folders.isEmpty || !similar.isEmpty || !request.terms.isEmpty || [.nameAscending, .nameDescending, .largest, .created, .duration, .random].contains(sort)
         sqlite3_bind_int64(stmt, 2, fullScan ? -1 : Int64(limit))
         if let folder { Self.bindText(stmt, index: 3, value: folder) }
 
@@ -565,7 +565,8 @@ public actor SearchIndex {
         var results: [Clip] = []
         var result = sqlite3_step(stmt)
         while result == SQLITE_ROW {
-            if let clip = Self.decodeClip(stmt, column: 0, decoder: decoder) {
+            if let clip = Self.decodeClip(stmt, column: 0, decoder: decoder),
+               folders.isEmpty || clip.paths.contains(where: { path in folders.contains { path == $0 || path.hasPrefix($0 + "/") } }) {
                 results.append(clip)
             }
             result = sqlite3_step(stmt)

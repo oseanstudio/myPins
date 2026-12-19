@@ -1,0 +1,224 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
+
+public struct LibrarySidebar: View {
+    @ObservedObject var store: ClipStore
+    let compact: Bool
+    @State private var collapsed = Set<String>()
+    @State private var selecting = false
+    @State private var anchor: String?
+    @State private var editing = false
+    @State private var renaming = false
+    @State private var parent = ""
+    @State private var name = ""
+    @State private var removing = false
+    @State private var pending = Set<String>()
+    @FocusState private var focused: Bool
+
+    public init(store: ClipStore, compact: Bool = false) {
+        self.store = store
+        self.compact = compact
+    }
+
+    private var visible: [String] {
+        store.folders.filter { path in !collapsed.contains { path.hasPrefix($0 + "/") } }
+    }
+
+    private func select(_ paths: Set<String>, focus: String?, filter: ClipFilter = .all) {
+        if !store.stackPath.isEmpty { store.showStack([]) }
+        store.selectedFilter = filter
+        store.selectedFolder = focus
+        store.folderSelection = paths
+        focused = true
+        Task { try? await store.reloadSearchResults() }
+    }
+
+    private func choose(_ path: String, extend: Bool = false, toggle: Bool = false) {
+        var paths: Set<String> = [path]
+        let rows = visible
+        if extend, let anchor, let a = rows.firstIndex(of: anchor), let b = rows.firstIndex(of: path) {
+            paths = Set(rows[min(a,b)...max(a,b)])
+        } else {
+            anchor = path
+            if toggle {
+                paths = store.folderSelection
+                if !paths.insert(path).inserted { paths.remove(path) }
+            }
+        }
+        select(paths, focus: paths.contains(path) ? path : rows.first(where: paths.contains) ?? paths.first)
+        if compact && !selecting { store.showsSidebar = false }
+    }
+
+    private func tap(_ path: String) {
+        #if os(macOS)
+        choose(path, extend: NSEvent.modifierFlags.contains(.shift), toggle: selecting || NSEvent.modifierFlags.contains(.command))
+        #else
+        choose(path, toggle: selecting)
+        #endif
+    }
+
+    private func edit(_ path: String, rename: Bool = false) {
+        parent = path
+        renaming = rename
+        name = rename ? String(path.split(separator: "/").last ?? "") : ""
+        editing = true
+    }
+
+    private func change(_ action: CollectionChange, _ paths: Set<String>) {
+        Task { await store.changeCollections(action, selected: paths) }
+    }
+
+    private func accept(_ values: [CollectionDrag], at path: String, before: Bool = false) -> Bool {
+        guard let first = values.first else { return false }
+        let paths: Set<String>
+        switch first {
+        case .collection(let source): paths = [source]
+        case .folders(let sources): paths = sources
+        case .pin(let id):
+            guard !before, !path.isEmpty, let pin = store.clips.first(where: { $0.id == id }) else { return false }
+            Task { await store.moveClip(pin, toFolder: path) }
+            return true
+        }
+        let action: CollectionChange = before ? .before(path) : .move(path)
+        guard (try? action.plan(paths, paths: store.folders)) != nil else { return false }
+        collapsed.remove(path)
+        change(action, paths)
+        return true
+    }
+
+    @ViewBuilder private func actions(_ paths: Set<String>) -> some View {
+        if paths.count == 1, let path = paths.first {
+            Button("New Subcollection", systemImage: "folder.badge.plus") { edit(path) }
+            Button("Rename", systemImage: "pencil") { edit(path, rename: true) }
+        }
+        Menu("Move to", systemImage: "folder") {
+            Button("Top Level") { change(.move(""), paths) }
+            ForEach(store.folders, id: \.self) { destination in
+                if !paths.contains(where: { destination == $0 || destination.hasPrefix($0 + "/") }) {
+                    Button(destination) { change(.move(destination), paths) }
+                }
+            }
+        }
+        Button("Archive Pins", systemImage: "archivebox") { change(.archive, paths) }
+        Button("Remove Collections", systemImage: "trash", role: .destructive) {
+            pending = paths
+            removing = true
+        }
+    }
+
+    private func row(_ path: String, branch: Bool) -> some View {
+        let selected = store.folderSelection.contains(path)
+        let sources: Set<String> = selected ? store.folderSelection : [path]
+        let components = path.split(separator: "/")
+        let title = String(components.last ?? "")
+        return HStack(spacing: 4) {
+            if branch {
+                Button {
+                    if !collapsed.insert(path).inserted { collapsed.remove(path) }
+                } label: {
+                    Image(systemName: collapsed.contains(path) ? "chevron.right" : "chevron.down")
+                        .font(.caption.bold()).frame(width: 18, height: 28).contentShape(Rectangle())
+                }.accessibilityLabel(collapsed.contains(path) ? "Expand" : "Collapse")
+            } else { Color.clear.frame(width: 18, height: 1) }
+            Button { tap(path) } label: {
+                Label(title, systemImage: selecting ? (selected ? "checkmark.circle.fill" : "circle") : "folder")
+                    .lineLimit(1).frame(maxWidth: .infinity, minHeight: compact ? 44 : 32, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+        }
+        .buttonStyle(.plain)
+        .padding(.leading, CGFloat(min(6, max(0, components.count - 1))) * 13)
+        .background(selected ? Color.accentColor.opacity(0.19) : .clear, in: RoundedRectangle(cornerRadius: 7))
+        .contentShape(Rectangle())
+        .contextMenu { actions(sources) }
+        .draggable(CollectionDrag.folders(sources))
+        .dropDestination(for: CollectionDrag.self) { values, _ in accept(values, at: path) }
+        .overlay(alignment: .top) {
+            Color.clear.frame(height: 5).contentShape(Rectangle())
+                .dropDestination(for: CollectionDrag.self) { values, _ in accept(values, at: path, before: true) }
+        }
+        .help(path)
+    }
+
+    private func key(_ event: KeyPress) -> KeyPress.Result {
+        let rows = visible
+        guard !rows.isEmpty else { return .ignored }
+        let current = store.selectedFolder
+        let index = current.flatMap { rows.firstIndex(of: $0) } ?? -1
+        if event.key == .upArrow || event.key == .downArrow {
+            let next = min(rows.count - 1, max(0, index + (event.key == .upArrow ? -1 : 1)))
+            choose(rows[next], extend: event.modifiers.contains(.shift))
+        } else if let current, index >= 0 {
+            let child = index + 1 < rows.count && rows[index + 1].hasPrefix(current + "/")
+            if event.key == .rightArrow {
+                if collapsed.remove(current) == nil && child { choose(rows[index+1]) }
+            } else if child { collapsed.insert(current) }
+            else if let slash = current.lastIndex(of: "/") { choose(String(current[..<slash])) }
+        }
+        return .handled
+    }
+
+    public var body: some View {
+        VStack(spacing: 6) {
+            HStack {
+                Text("Collections").font(.headline)
+                Spacer()
+                Button(selecting ? "Done" : "Select") { selecting.toggle() }
+                if !store.folderSelection.isEmpty {
+                    Menu { actions(store.folderSelection) } label: { Image(systemName: "ellipsis.circle") }
+                        .fixedSize()
+                } else {
+                    Button("New Collection", systemImage: "folder.badge.plus") { edit("") }.labelStyle(.iconOnly)
+                }
+            }.buttonStyle(.borderless)
+            ScrollViewReader { reader in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 2) {
+                        ForEach([ClipFilter.all, .inbox, .favorites, .archived, .trash]) { filter in
+                            Button {
+                                select([], focus: nil, filter: filter)
+                                if compact { store.showsSidebar = false }
+                            } label: {
+                                let icons: [ClipFilter:String] = [.all:"square.grid.2x2", .inbox:"tray", .favorites:"heart", .archived:"archivebox", .trash:"trash"]
+                                Label(filter.rawValue, systemImage: icons[filter] ?? "folder")
+                                    .padding(.leading, 8).frame(maxWidth: .infinity, minHeight: compact ? 44 : 32, alignment: .leading)
+                                    .background(store.selectedFolder == nil && store.selectedFilter == filter ? Color.accentColor.opacity(0.19) : .clear, in: RoundedRectangle(cornerRadius: 7))
+                                    .contentShape(Rectangle())
+                            }.buttonStyle(.plain)
+                        }
+                        Divider().padding(.vertical, 4)
+                        let parents = Set(store.folders.compactMap { item in item.lastIndex(of: "/").map { String(item[..<$0]) } })
+                        ForEach(visible, id: \.self) { path in row(path, branch: parents.contains(path)).id(path) }
+                        Button("New Collection", systemImage: "folder.badge.plus") { edit("") }
+                            .buttonStyle(.borderless).padding(.vertical, 10).frame(maxWidth: .infinity)
+                            .dropDestination(for: CollectionDrag.self) { values, _ in accept(values, at: "") }
+                    }
+                }
+                .focusable().focused($focused)
+                .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow], action: key)
+                .onChange(of: store.selectedFolder) { _, path in if let path { reader.scrollTo(path) } }
+            }
+        }
+        .padding(10)
+        .background(.thinMaterial)
+        .alert(renaming ? "Rename Collection" : "New Collection", isPresented: $editing) {
+            TextField("Name", text: $name)
+            Button("Cancel", role: .cancel) {}
+            Button(renaming ? "Rename" : "Create") {
+                let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                if renaming { change(.rename(title), [parent]) }
+                else {
+                    let path = parent.isEmpty ? title : parent + "/" + title
+                    collapsed.remove(parent)
+                    Task { await store.saveCollections(store.folders + [path]) }
+                }
+            }.disabled(name.contains("/") || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+        .confirmationDialog("Remove collections and their subcollections? Pins will stay in your library.", isPresented: $removing, titleVisibility: .visible) {
+            Button("Remove Collections", role: .destructive) { change(.remove, pending) }
+        }
+    }
+}

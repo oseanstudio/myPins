@@ -186,7 +186,13 @@ struct PinsRootView: View {
                 PinCanvasView(store: store) { navigation.selectedClip = $0 }
                     .id(store.vaultStatus?.vaultURL)
             } else {
-                clipsFeedSection
+                HStack(spacing: 0) {
+                    if !isCompact && store.showsSidebar {
+                        LibrarySidebar(store: store).frame(width: 238)
+                        Divider()
+                    }
+                    clipsFeedSection
+                }
             }
         }
     }
