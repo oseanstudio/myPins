@@ -18,10 +18,9 @@ struct MyPinsMobileApp: App {
                 }
                 .task(id: scenePhase) {
                     guard scenePhase == .active else { return }
-                    await library.restore()
                     while !Task.isCancelled {
                         await library.refresh()
-                        do { try await Task.sleep(for: .seconds(15)) }
+                        do { try await Task.sleep(for: .seconds(10)) }
                         catch { return }
                     }
                 }
@@ -45,7 +44,8 @@ private struct MobileRootView: View {
                     ContentUnavailableView {
                         Label("Library Unavailable", systemImage: "exclamationmark.triangle")
                     } actions: {
-                        Button("Retry Local Library") { Task { await library.useLocal() } }
+                        Button("Retry") { Task { await library.restore() } }
+                        Button("Use On-Device Library") { Task { await library.useLocal() } }
                         Button("Choose iCloud Folder") { choosingFolder = true }
                     }
                 } else {
@@ -55,7 +55,10 @@ private struct MobileRootView: View {
             .navigationTitle("myPins")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("Library Storage", systemImage: library.isLocal ? "internaldrive" : "icloud") { showingSync = true }
+                    Button("Library Storage", systemImage: library.isLocal ? "icloud.badge.plus" : "icloud") {
+                        if library.isLocal { choosingFolder = true }
+                        else { showingSync = true }
+                    }
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -98,9 +101,6 @@ private struct MobileRootView: View {
                                 if let date = vault.lastSyncedAt {
                                     LabeledContent("Last refreshed") { Text(date.formatted(date: .abbreviated, time: .shortened)) }
                                 }
-                            }
-                            if library.isLocal {
-                                Text("Your pins are saved on this device. To use an existing Mac library directly, select iCloud Drive → myPins and use the setup code from myPins on your Mac.")
                             }
                             Button("Choose iCloud Folder", systemImage: "folder") {
                                 showingSync = false

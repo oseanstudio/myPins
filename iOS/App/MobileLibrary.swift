@@ -13,7 +13,7 @@ final class MobileLibrary: ObservableObject {
     @Published private(set) var isConnecting = false
     private var isDraining = false
     @Published private(set) var isLocal = false
-    private var attemptedRestore = false
+    private var restoring = false
     private var localURL: URL {
         EncryptedVault.defaultVaultLocation().0
     }
@@ -22,8 +22,9 @@ final class MobileLibrary: ObservableObject {
     private let bookmarkKey = "myPinsVaultFolder"
 
     func restore() async {
-        guard !attemptedRestore else { return }
-        attemptedRestore = true
+        guard store == nil, !restoring, !isConnecting else { return }
+        restoring = true
+        defer { restoring = false }
         do {
             guard let bookmark = UserDefaults.standard.data(forKey: bookmarkKey) else {
                 try await openLocal()
@@ -49,7 +50,7 @@ final class MobileLibrary: ObservableObject {
     }
 
     func useLocal() async {
-        guard !isConnecting, !isDraining else { return }
+        guard !isConnecting, !isDraining, !importing else { return }
         do {
             try await openLocal()
             UserDefaults.standard.removeObject(forKey: bookmarkKey)
@@ -125,6 +126,10 @@ final class MobileLibrary: ObservableObject {
 
     func refresh() async {
         guard !importing else { return }
+        if store == nil {
+            await restore()
+            return
+        }
         await store?.refreshStateFromVault()
         if !isLocal, let store, store.isUnlocked,
            !UserDefaults.standard.bool(forKey: importedKey),

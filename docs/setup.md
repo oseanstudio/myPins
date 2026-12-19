@@ -42,7 +42,7 @@ If this vault is already unlocked on another Mac, copy its recovery key there an
 
 ## myPins on iPhone and iPad
 
-On first launch myPins restores a saved folder automatically. With no saved folder it creates an encrypted on-device library and accepts pins, drawings and shared items immediately. A LiveContainer guest needs Files permission to open the Mac’s iCloud Drive folder. To connect directly, tap the storage icon and follow the steps below. After unlocking the first shared vault, myPins copies device-only records into it and keeps the local original.
+On first launch myPins restores a saved folder automatically. With no saved folder it creates an encrypted on-device library and accepts pins, drawings and shared items immediately. A LiveContainer guest needs Files permission to open the Mac’s iCloud Drive folder. To connect directly, tap the cloud icon and follow the steps below. After unlocking the first shared vault, myPins copies device-only records into it and keeps the local original.
 
 1. Update myPins on the Mac. Open **Settings → myPins on iPhone → Copy iPhone Setup Code**. If the library is local, myPins copies the encrypted pins and attachments to **iCloud Drive → myPins** and opens that copy for future saves. An existing iCloud vault is preserved.
 2. Download the [myPins iOS preview](https://github.com/oseanstudio/myPins/releases/tag/ios-v0.1.0) and import its IPA into LiveContainer. myPins requires iOS or iPadOS 17 or newer.

@@ -55,7 +55,15 @@ struct MobilePinsView: View {
         .overlay {
             if !canvas && store.clips.isEmpty {
                 if store.searchQuery.isEmpty, store.selectedFolder == nil, store.selectedFilter == .all {
-                    ContentUnavailableView("No Pins Yet", systemImage: "pin", description: Text("Save a link, note, or file to get started."))
+                    ContentUnavailableView {
+                        Label("No Pins Yet", systemImage: "pin")
+                    } description: {
+                        Text(library.isLocal ? "Save a pin here or open your Mac library from iCloud Drive." : "Save a link, note, or file to get started.")
+                    } actions: {
+                        if library.isLocal {
+                            Button("Open myPins in iCloud Drive", action: chooseFolder)
+                        }
+                    }
                 } else {
                     ContentUnavailableView("No Matching Pins", systemImage: "magnifyingglass")
                 }
@@ -177,7 +185,17 @@ private struct MobileUnlockView: View {
                 SecureField(usePassphrase ? "Sync Passphrase" : "iPhone Setup Code", text: $code)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                PasteButton(payloadType: String.self) { strings in code = strings.first ?? "" }
+                PasteButton(payloadType: String.self) { strings in
+                    guard !unlocking, let pasted = strings.first else { return }
+                    code = pasted
+                    let value = pasted.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !usePassphrase, Data(base64Encoded: value)?.count == 32 else { return }
+                    unlocking = true
+                    Task {
+                        defer { unlocking = false }
+                        await library.unlock(with: value)
+                    }
+                }
                 Button("Unlock Library", systemImage: "lock.open") {
                     let value = code
                     unlocking = true
@@ -191,7 +209,7 @@ private struct MobileUnlockView: View {
             } header: {
                 Text("Unlock Your Library")
             } footer: {
-                Text("On your Mac, use Settings → myPins on iPhone → Copy iPhone Setup Code. You only need to unlock this folder once on this iPhone.")
+                Text("On your Mac, choose Settings → myPins on iPhone → Copy iPhone Setup Code. Tap Paste here to connect once. This device will remember the folder and reopen it automatically.")
             }
 
             if store.vaultStatus?.hasPassphraseBackup == true {
