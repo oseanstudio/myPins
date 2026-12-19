@@ -288,7 +288,9 @@ public final class ClipStore: ObservableObject {
         }
     }
 
-    public func refreshStateFromVault() async {
+    public func refreshStateFromVault() async { await refreshStateFromVault(rebuild: false) }
+
+    func refreshStateFromVault(rebuild: Bool) async {
         guard let vault, !isBusy else { return }
         let revision = vaultRevision
         #if os(macOS)
@@ -304,7 +306,7 @@ public final class ClipStore: ObservableObject {
             do {
                 let allClips = try await vault.loadAllClips()
                 guard self.vault === vault, revision == vaultRevision else { return }
-                try await searchIndex.replaceAll(with: allClips)
+                try await searchIndex.replaceAll(with: allClips, rebuild: rebuild)
                 guard self.vault === vault, revision == vaultRevision else { return }
                 self.isUnlocked = true
                 try await reloadLibrary(for: vault)

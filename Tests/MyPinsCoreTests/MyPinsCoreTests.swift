@@ -1010,6 +1010,7 @@ final class MyPinsCoreTests: XCTestCase {
         items.append(Clip(url: "https://example.org/red", title: "Red Car"))
         try await current.replaceAll(with: items)
         try await fresh.replaceAll(with: items)
+        try await fresh.replaceAll(with: items, rebuild: true)
         for query in ["", "Example", "Revised", "Car"] {
             let a = try await current.search(query: query, limit: -1, sort: .nameAscending)
             let b = try await fresh.search(query: query, limit: -1, sort: .nameAscending)

@@ -421,10 +421,10 @@ public actor SearchIndex {
             }
     }
 
-    public func replaceAll(with clips: [Clip]) throws {
+    public func replaceAll(with clips: [Clip], rebuild: Bool = false) throws {
         guard let db else { return }
         let next = Dictionary(clips.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
-        let previous = indexed
+        let previous = rebuild ? nil : indexed
         if let previous, previous == next { return }
         try Self.transaction(db: db) { db in
             if let previous {

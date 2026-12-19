@@ -3,6 +3,7 @@ import SwiftUI
 
 struct LibraryTools: View {
     @ObservedObject var store: ClipStore
+    @State private var rebuilding = false
     @State private var filtering = false
     @State private var reviewNotes = false
     @State private var newNote = false
@@ -79,6 +80,13 @@ struct LibraryTools: View {
                     Button(tag) { search("tag:" + tag.replacingOccurrences(of: " ", with: "%20")) }
                 }
             }
+            Button(rebuilding ? "Rebuilding…" : "Rebuild Search Index", systemImage: "arrow.triangle.2.circlepath") {
+                rebuilding = true
+                Task {
+                    await store.refreshStateFromVault(rebuild: true)
+                    rebuilding = false
+                }
+            }.disabled(rebuilding || store.isBusy)
             if scanning {
                 Button("Stop Analysis (\(progress) processed)") { task?.cancel() }
             } else {

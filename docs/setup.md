@@ -8,6 +8,26 @@ Use **New Collection** beside the folder strip. Right-click or long-press a coll
 
 Open **Connected Folders** from the Mac library toolbar or the iPhone filter menu. Select a folder or an Eagle library containing images and metadata.json. Browse the originals, preview them, or use **+** to save an encrypted copy. For Eagle, the selected myPins collection takes priority over the first Eagle folder. Source bookmarks are device-specific. Disconnecting leaves the originals alone.
 
+In **References**, drop a folder to connect it. Choose **Search by Meaning** in the folder menu to rank names, tags and paths using the on-device English language model. Exact matches come first. If the model is unavailable, search falls back to text. **Copy Files Here** adds files to the root of an ordinary connected folder. Existing filenames are skipped and Eagle libraries stay read-only.
+
+## Inspect and edit
+
+Use **Info** beside the collection bar for the current view or a selection. Select one image to read camera and exposure details when available. This can download the selected original. Selecting several pins shows total size, shared tags, common collections and suggestions from analyzed images. **Copy** can copy filenames, item links or references for an assistant.
+
+When the gallery has keyboard focus, use arrows to move and Shift with arrows to extend or shrink the selection. On Mac, enter **Select Pins** and drag a rectangle over cards. Hold Shift or Command while dragging to add to the selection.
+
+| Key | Action |
+| --- | --- |
+| I | Inspect the selection or current view |
+| C | Open Info to move selected pins to a collection |
+| A or T | Edit the author or tags for selected pins |
+| U or M | Edit the source URL or notes of a single selected pin |
+| ⌘N | Create an encrypted note on Mac |
+
+Open a PDF to search and navigate its pages. In a video, step through frames and choose **Cover → Use Current Frame** to set the gallery thumbnail. Choose **Reset Cover** to undo it. Audio and video support speeds from 0.25× to 2×.
+
+Open a link without media and choose **Capture Website**, or use Info to capture missing previews together. Confirming visits those sites in a private session with JavaScript disabled. Closing the panel stops the batch. The resulting images are encrypted attachments and may be included when you share originals.
+
 ## Stacks, similarity and sharing
 
 Choose **Select Pins**, select the cards, then open the selection count and choose **Stack → New Stack**. On Mac, Shift-click extends a selection. Open **Stacks** beside the collections to browse a group. Selecting a group inside another group preserves the nested structure. **Select All in View** acts on pins matching the current filters, so clear filters before moving a whole group. Removing a level keeps the pins and any groups below that level.
@@ -26,6 +46,10 @@ On a Mac or hardware keyboard, **⌘K** opens Quick Actions in the library. Sear
 
 ## Finding pins
 
+If results appear stale, **… → Rebuild Search Index** reconstructs the local text and metadata index from the unlocked library. Use **Index Images on Device** for missing image analysis.
+
+Use **… → Filter → Build Filter** to combine search terms and rules. A name saves the filter as a smart collection. Dimension filters use indexed images. Duration filters use media with known playback times. Background duration checks skip cloud-only files and files over 64 MB. Each library remembers its browsing preferences on this device.
+
 Use **… → Smart Collections → Save Current Search** to keep an encrypted query. Smart collections run across all active pins. Combine words and filters in the search field.
 
 | Query | Matches |
@@ -35,13 +59,30 @@ Use **… → Smart Collections → Save Current Search** to keep an encrypted q
 | `tag:red%20car shape:landscape` | Wide images with a two-word tag |
 | `has:notes after:2026-01-01` | Annotated pins saved since that UTC date |
 | `color:#e08030` | Images with a similar palette color |
+| `width:1600 height:900` | Images at least 1600 × 900 px |
+| `longer:30 smaller:20` | More than 30 seconds long and under 20 MB |
 | `is:duplicate` | Pins sharing an identical attachment in the current results |
 
 Image indexing uses Apple Vision locally. Automatic analysis skips cloud-only files and images of 32 MB or more. **Analyze** on a pin runs it manually. The resulting text, labels and colors are saved with the encrypted pin. **Search by Meaning** uses the English sentence model on the device to rank the text and labels. It falls back to a text match if the model is unavailable.
 
 ## Browser and assistants on Mac
 
-**Settings → Integrations → Show Browser Extension** reveals the Chrome extension folder. In Chrome's extensions manager, use **Load unpacked** in developer mode and select that folder. Right-click a link, image, video or page, or use the toolbar button. In the toolbar picker bundled after 0.6.5, filter images, large images or direct video URLs and select up to 20 items. Changing the filter clears the selection. Version 0.6.5 supports picking images and right-clicking videos. Some sites prevent image previews. **Copy Screenshot** copies the visible tab to the clipboard for pasting into myPins. Choose a destination and confirm the save in myPins. Sites with private or temporary video streams may only save a link. Safari uses the same extension source. Run **bash scripts/build-safari.sh** from a checkout with DEVELOPMENT_TEAM set to your Apple signing team. The unsigned build is for compilation checks only.
+**Settings → Integrations → Show Browser Extension** reveals the Chrome extension folder. In Chrome's extensions manager, use **Load unpacked** in developer mode and select that folder. Right-click a link, image, video or page, or use the toolbar button. Filter images, large images or direct video URLs and select up to 20 items. Changing the filter clears the selection. Some sites prevent image previews. **Drag to Save** opens a drop target for this tab. Press Escape to hide it. **Copy Selection + Source** copies highlighted text and its page URL for a new note.
+
+**Screenshot** captures the visible tab. **Full Page** scrolls vertically through up to 24 screens, subject to a limit of 32 megapixels and 32,000 pixels in height. Keep the popup open until it finishes. Sticky headers may repeat. Drag on the preview to crop it, then choose **Copy Image** and save from myPins.
+
+GitHub's Mac release includes Chrome and Firefox extension ZIPs. Firefox is an unsigned development package. Extract it, open **about:debugging → This Firefox → Load Temporary Add-on** and choose manifest.json. Choose a destination and confirm the save in myPins. Sites with private or temporary video streams may only save a link. Safari uses the same extension source. Run **bash scripts/build-safari.sh** from a checkout with DEVELOPMENT_TEAM set to your Apple signing team. The unsigned build is for compilation checks only.
+
+To edit notes through a trusted assistant, choose **Settings → Integrations → Export Notes for Editing**. This makes an unencrypted file. Start the same executable described below with **--mcp-notes** and the file path. It offers **list_notes**, **read_note**, **create_note** and **update_note**. The assistant can edit that file only through these tools. Open **… → Review Note Changes**, select the file and review drafts before saving. If a note has since changed, export again. Delete the plaintext file when finished.
+
+In Terminal, run these commands with paths you control. The first two scan a folder without importing it. The last reads your exported references.
+
+```sh
+app=/Applications/myPins.app/Contents/MacOS/myPins
+"$app" --files "$HOME/Pictures" landscape
+"$app" --related "$HOME/Pictures" "coastal architecture"
+"$app" --search "$HOME/Documents/myPins-references.json" blue
+```
 
 Use **Export Current Results for MCP** to save a plain JSON snapshot. Filter first. Only share this file with a trusted assistant. Configure a local stdio MCP server with the executable **/Applications/myPins.app/Contents/MacOS/myPins** and two arguments, **--mcp** and the absolute path to the exported JSON file. The read-only **search_pins** tool returns up to 50 matches. Pass **query**, **tag**, **collection** or **offset** to narrow or page through results. **list_tags** and **list_collections** show the available choices. The export skips Trash. Enable the checkbox in the export dialog to include context and additional source links. Export again to refresh it.
 

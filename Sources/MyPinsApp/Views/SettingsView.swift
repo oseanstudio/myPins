@@ -9,6 +9,10 @@ struct SettingsView: View {
     @ObservedObject var store: ClipStore
     @EnvironmentObject private var basicClips: BasicClipsHandoff
 
+    @State private var query = ""
+    private func matches(_ keywords: String) -> Bool {
+        query.split(whereSeparator: { $0.isWhitespace }).allSatisfy { keywords.localizedCaseInsensitiveContains(String($0)) }
+    }
     @State private var syncPassphrase = ""
     @State private var confirmPassphrase = ""
     @State private var passphraseFeedback: String?
@@ -20,30 +24,35 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
-            AppServicesSettingsView()
-            iPhoneSyncSection
-            basicClipsSection
-            vaultSection
-            Section("Integrations") {
-                Button("Show Browser Extension…") {
-                    if let url = Bundle.main.resourceURL?.appendingPathComponent("Browser") {
-                        NSWorkspace.shared.activateFileViewerSelecting([url])
+            TextField("Search settings", text: $query).textFieldStyle(.roundedBorder)
+            if matches("services start launch at login version updates check download install github") { AppServicesSettingsView() }
+            if matches("myPins on iphone ipad sync send device approval update prepare icloud library") { iPhoneSyncSection }
+            if matches("basicclips on iphone direct web links sync details help") { basicClipsSection }
+            if matches("vault unlock touch id remember privacy icloud local folder location finder passphrase recovery key sync") { vaultSection }
+            if matches("integrations chrome browser extension export assistant mcp notes editing json") {
+                Section("Integrations") {
+                    Button("Show Browser Extension…") {
+                        if let url = Bundle.main.resourceURL?.appendingPathComponent("Browser") {
+                            NSWorkspace.shared.activateFileViewerSelecting([url])
+                        }
                     }
+                    Button("Export Current Results for MCP…") {
+                        do { try ReferenceServer.export(store.clips) }
+                        catch { NSAlert(error: error).runModal() }
+                    }.disabled(!store.isUnlocked || !store.clips.contains { $0.trashedAt == nil })
+                    Button("Export Notes for Editing…") {
+                        do { try ReferenceServer.exportNotes(store.clips) }
+                        catch { NSAlert(error: error).runModal() }
+                    }.disabled(!store.isUnlocked)
+                    Text("Export only the results you want an assistant to see. The JSON includes titles, links, item identifiers, tags and collections. Trash is excluded.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
-                Button("Export Current Results for MCP…") {
-                    do { try ReferenceServer.export(store.clips) }
-                    catch { NSAlert(error: error).runModal() }
-                }.disabled(!store.isUnlocked || !store.clips.contains { $0.trashedAt == nil })
-                Button("Export Notes for Editing…") {
-                    do { try ReferenceServer.exportNotes(store.clips) }
-                    catch { NSAlert(error: error).runModal() }
-                }.disabled(!store.isUnlocked)
-                Text("Export only the results you want an assistant to see. The JSON includes titles, links, item identifiers, tags and collections. Trash is excluded.")
-                    .font(.caption).foregroundStyle(.secondary)
             }
-            Section("Advanced") {
-                DisclosureGroup("Library and Capture") {
-                    libraryOptions
+            if matches("advanced library capture sort order public post APIs") {
+                Section("Advanced") {
+                    DisclosureGroup("Library and Capture") {
+                        libraryOptions
+                    }
                 }
             }
         }
