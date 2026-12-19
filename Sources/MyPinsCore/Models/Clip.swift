@@ -193,6 +193,6 @@ public enum ClipFilter: String, Sendable, CaseIterable, Identifiable {
     case archived = "Archived"
     case trash = "Trash"
 
-    public var localizedTitle: String { NSLocalizedString(rawValue, comment: "Library filter") }
+    public var localizedTitle: String { AppLanguage.text(rawValue) }
     public var id: String { rawValue }
 }

@@ -568,7 +568,7 @@ public struct GalleryControls: View {
             Menu {
                 Picker("Layout", selection: $mode) {
                     ForEach(GalleryViewMode.allCases, id: \.self) { item in
-                        Label(item.localizedName, systemImage: item.systemImage).tag(item)
+                        Label(LocalizedStringKey(item.localizedName), systemImage: item.systemImage).tag(item)
                     }
                 }
                 Divider()
@@ -578,7 +578,7 @@ public struct GalleryControls: View {
                 Toggle("Show Captions", isOn: $captions)
                 if captions {
                     Picker("Caption Detail", selection: $detail) {
-                        ForEach(CaptionDetail.allCases, id: \.self) { option in Text(option.rawValue).tag(option) }
+                        ForEach(CaptionDetail.allCases, id: \.self) { option in Text(LocalizedStringKey(option.rawValue)).tag(option) }
                     }.pickerStyle(.menu)
                 }
                 Picker("Spacing", selection: $gap) {
@@ -593,7 +593,7 @@ public struct GalleryControls: View {
                     Text("Dark").tag(2)
                 }.pickerStyle(.menu)
             } label: {
-                Label(mode.localizedName, systemImage: mode.systemImage).fixedSize()
+                Label(LocalizedStringKey(mode.localizedName), systemImage: mode.systemImage).fixedSize()
             }
             .fixedSize()
             Spacer()

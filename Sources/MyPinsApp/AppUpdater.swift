@@ -15,7 +15,8 @@ final class AppUpdater: ObservableObject {
     @Published private(set) var isCurrent = false
     @Published private(set) var installing = false
 
-    var buttonTitle: String {
+    var buttonTitle: String { AppLanguage.text(buttonKey) }
+    private var buttonKey: String {
         if installing { return "Updating…" }
         if isBusy { return "Checking…" }
         if failure != nil { return available == nil ? "Retry Check" : "Retry Update" }

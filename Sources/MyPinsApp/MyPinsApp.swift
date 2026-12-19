@@ -180,6 +180,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             .environmentObject(updater)
             .environmentObject(loginItem)
             .environmentObject(basicClips)
+            .interfaceLanguage()
             .frame(width: Self.popoverSize.width, height: Self.popoverSize.height)
             let hostingController = NSHostingController(rootView: rootView)
 
@@ -370,10 +371,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit myPins", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q").target = NSApp
+        for item in menu.items where !item.isSeparatorItem { item.representedObject = item.title }
         return menu
     }
 
     func menuWillOpen(_ menu: NSMenu) {
+        for item in menu.items {
+            if let key = item.representedObject as? String { item.title = AppLanguage.text(key) }
+        }
         popover?.performClose(nil)
     }
 
@@ -447,6 +452,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 .environmentObject(updater)
                 .environmentObject(loginItem)
                 .environmentObject(basicClips)
+                .interfaceLanguage()
             )
             window.collectionBehavior.insert(.fullScreenPrimary)
             window.contentMinSize = NSSize(width: 700, height: 520)

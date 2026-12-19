@@ -26,15 +26,15 @@ public enum SortMode: String, Codable, Sendable, CaseIterable, Identifiable {
 
     public static let browseModes: [Self] = [.smart, .newest, .oldest, .nameAscending, .nameDescending, .mostMedia, .largest, .created, .duration, .random]
     public var id: String { rawValue }
-    public var title: String { self == .smart ? "Recommended" : rawValue }
+    public var title: String { AppLanguage.text(self == .smart ? "Recommended" : rawValue) }
 
     public var explanation: String {
         switch self {
         case .oldest, .nameDescending, .nameAscending, .largest, .created, .duration, .random: title
-        case .smart: "Boosts favorites, recently saved pins, and pins with media."
-        case .newest: "Shows recently saved pins first."
-        case .mostMedia: "Shows pins with the most attachments first."
-        case .relevance: "Shows the closest matches to your search first."
+        case .smart: AppLanguage.text("Boosts favorites, recently saved pins, and pins with media.")
+        case .newest: AppLanguage.text("Shows recently saved pins first.")
+        case .mostMedia: AppLanguage.text("Shows pins with the most attachments first.")
+        case .relevance: AppLanguage.text("Shows the closest matches to your search first.")
         }
     }
 

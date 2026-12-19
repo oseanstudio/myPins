@@ -25,6 +25,7 @@ struct SettingsView: View {
     var body: some View {
         Form {
             TextField("Search settings", text: $query).textFieldStyle(.roundedBorder)
+            if matches("language system " + AppLanguage.text("Language")) { LanguagePicker() }
             if matches("services start launch at login version updates check download install github") { AppServicesSettingsView() }
             if matches("myPins on iphone ipad sync send device approval update prepare icloud library") { iPhoneSyncSection }
             if matches("basicclips on iphone direct web links sync details help") { basicClipsSection }

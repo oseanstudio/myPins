@@ -591,6 +591,24 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(pins.first?.paths, ["Old/Ink"])
     }
 
+    func testInterfaceLanguageIsIndependentOfLibraryPreferences() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        XCTAssertEqual(AppLanguage.choice(in: defaults), .system)
+        for language in AppLanguage.allCases where language != .system {
+            defaults.set(language.rawValue, forKey: AppLanguage.key)
+            XCTAssertEqual(AppLanguage.choice(in: defaults), language)
+            XCTAssertEqual(language.locale.identifier, language.rawValue)
+            XCTAssertFalse(language.name.isEmpty)
+        }
+        defaults.set("unsupported", forKey: AppLanguage.key)
+        XCTAssertEqual(AppLanguage.choice(in: defaults), .system)
+        XCTAssertEqual(ClipFilter.favorites.id, "Favorites")
+        XCTAssertEqual(SortMode.smart.id, "Smart")
+        XCTAssertEqual(GalleryViewMode.masonry.rawValue, "masonry")
+    }
+
     func testKeyboardWalksVisibleSidebarSections() {
         let paths = ["Art", "Art/Ink", "Work"]
         XCTAssertEqual(SidebarRow.step(from: .filter(.all), down: false, sources: [], paths: paths), .filter(.all))

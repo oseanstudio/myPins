@@ -12,6 +12,7 @@ struct MyPinsMobileApp: App {
     var body: some Scene {
         WindowGroup {
             MobileRootView(library: library)
+                .interfaceLanguage()
                 .onOpenURL { url in Task { await library.receive(url) } }
                 .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
                     if let url = activity.webpageURL { Task { await library.receive(url) } }

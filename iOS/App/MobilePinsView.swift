@@ -113,7 +113,7 @@ struct MobilePinsView: View {
         }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button(canvas ? "Library" : "Canvas", systemImage: canvas ? "square.grid.2x2" : "rectangle.on.rectangle.angled") {
+                Button(LocalizedStringKey(canvas ? "Library" : "Canvas"), systemImage: canvas ? "square.grid.2x2" : "rectangle.on.rectangle.angled") {
                     canvas.toggle()
                 }
             }
@@ -174,6 +174,7 @@ struct MobilePinsView: View {
 
     private var filters: some View {
         Menu("Filter Pins", systemImage: "line.3.horizontal.decrease.circle") {
+            LanguagePicker()
             Button("Connected Folders", systemImage: "folder.badge.gearshape") { references = true }
             Picker("Show", selection: $store.selectedFilter) {
                 ForEach(ClipFilter.allCases) { filter in Text(filter.localizedTitle).tag(filter) }
