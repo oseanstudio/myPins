@@ -882,6 +882,10 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertTrue(store.clips.isEmpty)
         let result = try await call("create_note", ["title":"Sample","body":"Initial body"])
         let id = try XCTUnwrap(result["id"] as? String)
+        do { _ = try await call("open_pin", ["id":id]); XCTFail() } catch {}
+        store.assistant.reveal = { pin in pin.id.uuidString == id }
+        let opened = try await call("open_pin", ["id":id])
+        XCTAssertEqual(opened["opened"] as? String, id)
         let edited = try await call("replace_note_text", ["id":id,"find":"Initial","replacement":"Updated"])
         let change = try XCTUnwrap(edited["edit"] as? String)
         XCTAssertEqual(store.clips.first?.postText, "Updated body")

@@ -20,7 +20,7 @@ enum MyPinsEntryPoint {
         if args.first == "--live" {
             guard args.count == 2, let tool = args.last else { exit(64) }
             do {
-                let input = FileHandle.standardInput.readDataToEndOfFile()
+                let input = tool == "get_release_notes" ? Data() : FileHandle.standardInput.readDataToEndOfFile()
                 let result = try ReferenceServer.live(tool, input)
                 FileHandle.standardOutput.write(result + Data([10]))
             } catch {
@@ -142,6 +142,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         do {
             let store = try ClipStore(automaticallyRecoverLegacyKeys: true, protectNewVaultKeysWithTouchID: true, preferCloudOnFirstLaunch: true, searchResultLimit: .max)
             self.store = store
+            store.assistant.reveal = { [weak self] pin in
+                guard let self, self.mainWindow?.attachedSheet == nil else { return false }
+                self.openMainWindow()
+                guard self.mainWindow?.isVisible == true else { return false }
+                self.libraryNavigation.selectedClip = pin
+                return self.libraryNavigation.selectedClip?.id == pin.id
+            }
             cloudRefresh = Task { [weak store] in
                 while !Task.isCancelled {
                     try? await Task.sleep(for: .seconds(30))
@@ -335,6 +342,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        store?.assistant.stop()
         deviceRefresh?.cancel()
         cloudRefresh?.cancel()
         store?.cleanupTempMediaFiles()

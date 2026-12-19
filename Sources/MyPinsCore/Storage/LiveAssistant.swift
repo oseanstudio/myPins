@@ -127,8 +127,10 @@ enum LocalBridge {
     }
 
     private var secret: UUID?
+    private var socketID: UUID?
     private var listener: DispatchSourceRead?
     private var expiry: Task<Void,Never>?
+    public var reveal: ((Clip) -> Bool)?
     private weak var store: ClipStore?
     private var processing = false
     var edits = Set<UUID>()
@@ -136,6 +138,8 @@ enum LocalBridge {
     public func stop() {
         directory = nil
         importFolder = nil
+        if let socketID { unlink(LocalBridge.socketPath(socketID)) }
+        socketID = nil
         listener?.cancel()
         listener = nil
         expiry?.cancel()
@@ -154,7 +158,8 @@ enum LocalBridge {
         let fd = try LocalBridge.socket(id, server: true)
         let queue = DispatchQueue(label: "org.mypins.live")
         let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
-        source.setCancelHandler { @Sendable in close(fd); unlink(LocalBridge.socketPath(id)) }
+        socketID = id
+        source.setCancelHandler { @Sendable in close(fd) }
         source.setEventHandler { @Sendable [weak self] in
             let connection = accept(fd, nil, nil)
             guard connection >= 0 else { return }

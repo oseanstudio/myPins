@@ -1551,6 +1551,10 @@ extension ClipStore {
         let pins = await searchIndex.activePins(ids)
         try check()
         guard pins.count == ids.count, let first = pins.first else { throw invalid }
+        if tool == "open_pin" {
+            guard assistant.reveal?(first) == true else { throw LiveIssue.message("The Mac library could not open this pin.") }
+            return try json(["opened": first.id.uuidString])
+        }
         if tool == "read_pin" || tool == "read_note" {
             guard tool != "read_note" || first.url == Clip.clipboardTextURL else { throw invalid }
             return try json(LiveArguments.fields(first, full: true))

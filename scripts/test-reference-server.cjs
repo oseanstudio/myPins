@@ -56,6 +56,7 @@ try {
   const [schema,denied]=live.stdout.trim().split('\n').map(line=>JSON.parse(line));
   assert(schema.result.tools.some(t=>t.name==='update_pins' && !t.annotations.readOnlyHint));
   assert(denied.result.isError);
+  assert(command('--live','get_release_notes').releases.endsWith('/myPins/releases'));
   assert(rpc('--mcp','update_pins',{ids:[]}).error);
   console.log('Note tools, live session boundaries and read-only export isolation passed');
 } finally {
