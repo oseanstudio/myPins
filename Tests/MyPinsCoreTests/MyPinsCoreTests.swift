@@ -792,6 +792,24 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(ShareOriginals.originals([trashed, pin, pin]), [media])
     }
 
+    func testSmartRulesAndMetadataSort() throws {
+        var media = ArchivedMedia(originalURL: "https://example.com/v", encryptedFilename: "x", mimeType: "video/mp4",
+                                  kind: .video, byteSize: 2_000_000, sha256: "v")
+        media.durationSeconds = 42.25
+        media.createdAt = Date(timeIntervalSince1970: 10)
+        var pin = Clip(url: media.originalURL, uploaderDisplayName: "Example author", media: [media], folder: "Art Boards")
+        pin.stackPath = ["Paint"]
+        let other = Clip(url: "https://example.org")
+        let location = try XCTUnwrap(SearchRule(field: "location", value: "Art Boards").expression)
+        let query = LibraryQuery(location + " by:author longer:40 shorter:43 larger:1 smaller:3 stack:paint")
+        XCTAssertEqual(query.apply([other, pin], folder: nil, filter: .all, sort: .smart, limit: 10).map(\.id), [pin.id])
+        XCTAssertEqual(LibraryQuery("").apply([other, pin], folder: nil, filter: .all, sort: .duration, limit: 1).first?.id, pin.id)
+        XCTAssertEqual(LibraryQuery("").apply([pin, other], folder: nil, filter: .all, sort: .created, limit: 1).first?.id, other.id)
+        XCTAssertNil(SearchRule(field: "width", value: "-3").expression)
+        XCTAssertNil(SearchRule(field: "longer", value: "NaN").expression)
+        XCTAssertNil(SearchRule(field: "color", value: "red").expression)
+    }
+
     func testNoteWorkspaceOnlyExchangesEligibleDrafts() throws {
         let file = try makeTempDir().appendingPathComponent("notes.json")
         let note = Clip(url: Clip.clipboardTextURL, postText: "First")

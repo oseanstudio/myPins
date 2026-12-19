@@ -336,14 +336,37 @@ public final class ClipStore: ObservableObject {
 
     private var indexingImages = false
     private var skippedImages = Set<String>()
+    private var checkedDurations = Set<UUID>()
+
+    private func indexDurations(_ pins: [Clip], in source: EncryptedVault) async {
+        for pin in pins where pin.trashedAt == nil {
+            for item in pin.media where (item.kind == .video || item.kind == .audio) && item.durationSeconds == nil {
+                guard self.vault === source, isUnlocked, !isBusy, !Task.isCancelled else { return }
+                guard !checkedDurations.contains(item.id), item.byteSize <= 64_000_000,
+                      let data = try? await source.residentMedia(item), self.vault === source, isUnlocked,
+                      let url = tempMediaURL(for: data, mimeType: item.mimeType, cacheKey: item.sha256, filename: item.filename)
+                    else { continue }
+                checkedDurations.insert(item.id)
+                guard let duration = await PinAttachment.duration(at: url), self.vault === source, isUnlocked else { continue }
+                await editClip(id: pin.id) { latest in
+                    if let i = latest.media.firstIndex(where: { $0.id == item.id }) {
+                        latest.media[i].durationSeconds = duration
+                    }
+                }
+            }
+        }
+    }
 
     private func indexResidentImages(_ pins: [Clip], in source: EncryptedVault) {
         guard !indexingImages, useSecurityScopedVault || automaticallyRecoverLegacyKeys else { return }
         let pending = pins.filter { $0.trashedAt == nil && $0.visual == nil && $0.media.contains(where: { $0.kind == .image }) }
-        guard !pending.isEmpty else { return }
+        guard !pending.isEmpty || pins.contains(where: { pin in
+            pin.media.contains { ($0.kind == .video || $0.kind == .audio) && $0.durationSeconds == nil && !checkedDurations.contains($0.id) }
+        }) else { return }
         indexingImages = true
         Task(priority: .utility) {
             defer { indexingImages = false }
+            await indexDurations(pins, in: source)
             for pin in pending {
                 guard self.vault === source, isUnlocked, !isBusy, !Task.isCancelled else { return }
                 guard let item = pin.media.first(where: { $0.kind == .image }),
@@ -671,7 +694,7 @@ public final class ClipStore: ObservableObject {
             }
 
             if let attachment {
-                let pasted = try await vault.storeMedia(
+                var pasted = try await vault.storeMedia(
                     data: attachment.data,
                     originalURL: attachment.kind == .image ? Clip.pastedImageSource : Clip.attachmentFileSource,
                     mimeType: attachment.mimeType,
@@ -679,6 +702,12 @@ public final class ClipStore: ObservableObject {
                     altText: attachment.kind == .image ? "Attached image" : nil,
                     originalFilename: attachment.filename
                 )
+                pasted.createdAt = attachment.createdAt
+                if attachment.kind == .video || attachment.kind == .audio,
+                   let url = tempMediaURL(for: attachment.data, mimeType: attachment.mimeType,
+                                          cacheKey: pasted.sha256, filename: attachment.filename) {
+                    pasted.durationSeconds = await PinAttachment.duration(at: url)
+                }
                 archivedMedia.insert(pasted, at: 0)
             }
 

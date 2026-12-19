@@ -5,11 +5,14 @@ public struct VisualInfo: Codable, Hashable, Sendable {
     public var text: String
     public var labels: [String]
     public var colors: [String]
+    public var capturedAt: Date?
     public var width: Int
     public var height: Int
 }
 
 extension Clip {
+    var creationDate: Date { visual?.capturedAt ?? media.first?.createdAt ?? publishedAt ?? savedAt }
+    var playbackDuration: Double? { media.compactMap(\.durationSeconds).filter { $0.isFinite && $0 >= 0 }.max() }
     var bytes: Int { media.reduce(0) { $0 + $1.byteSize } }
     var paths: [String] { [folder].compactMap { $0 } + (additionalFolders ?? []) }
     public var reference: String {
@@ -25,7 +28,7 @@ struct LibraryQuery {
         var words = [String]()
         for token in raw.split(whereSeparator: \.isWhitespace) {
             let parts = token.lowercased().split(separator: ":", maxSplits: 1).map(String.init)
-            if parts.count == 2, ["tag","author","site","type","color","shape","has","is","before","after"].contains(parts[0]) {
+            if parts.count == 2, ["tag","author","by","site","type","color","shape","has","is","before","after","location","stack","larger","smaller","longer","shorter","width","height"].contains(parts[0]) {
                 terms.append((parts[0],parts[1].removingPercentEncoding ?? parts[1]))
             } else { words.append(String(token)) }
         }
@@ -40,7 +43,22 @@ struct LibraryQuery {
             return terms.allSatisfy { key, value in
                 switch key {
                 case "tag": return clip.tags.contains { $0.lowercased() == value }
-                case "author": return [clip.uploaderHandle,clip.uploaderDisplayName].contains { $0?.localizedCaseInsensitiveContains(value) == true }
+                case "location":
+                    return clip.paths.contains { $0.localizedCaseInsensitiveContains(value) }
+                case "stack":
+                    return clip.stackPath?.contains { $0.localizedCaseInsensitiveContains(value) } == true
+                case "larger", "smaller", "longer", "shorter", "width", "height":
+                    guard let threshold = Double(value), threshold.isFinite, threshold >= 0 else { return false }
+                    switch key {
+                    case "larger": return Double(clip.bytes) > threshold * 1_000_000
+                    case "smaller": return !clip.media.isEmpty && Double(clip.bytes) < threshold * 1_000_000
+                    case "width": return clip.visual.map { Double($0.width) >= threshold } ?? false
+                    case "height": return clip.visual.map { Double($0.height) >= threshold } ?? false
+                    default:
+                        guard let duration = clip.playbackDuration else { return false }
+                        return key == "longer" ? duration > threshold : duration < threshold
+                    }
+                case "author", "by": return [clip.uploaderHandle,clip.uploaderDisplayName].contains { $0?.localizedCaseInsensitiveContains(value) == true }
                 case "site":
                     guard let host = URL(string: clip.url)?.host?.lowercased() else { return false }
                     return host == value || host.hasSuffix("." + value)
@@ -93,6 +111,8 @@ struct LibraryQuery {
             items.removeAll { $0.media.allSatisfy { !repeated.contains($0.sha256) } }
         }
         switch sort {
+        case .created: items.sort { $0.creationDate > $1.creationDate }
+        case .duration: items.sort { ($0.playbackDuration ?? -1) > ($1.playbackDuration ?? -1) }
         case .largest: items.sort { $0.bytes > $1.bytes }
         case .nameAscending, .nameDescending:
             items.sort { $0.displayTitle.localizedStandardCompare($1.displayTitle) == (sort == .nameAscending ? .orderedAscending : .orderedDescending) }

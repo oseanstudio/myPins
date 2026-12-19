@@ -29,8 +29,12 @@ extension VisualInfo {
                 buckets[(r << 16) + (g << 8) + b + 0x101010, default: 0] += 1
             }
         }
+        let dimensions = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any]
+        var width = dimensions?[kCGImagePropertyPixelWidth as String] as? Int ?? image.width
+        var height = dimensions?[kCGImagePropertyPixelHeight as String] as? Int ?? image.height
+        if (dimensions?[kCGImagePropertyOrientation as String] as? Int ?? 1) >= 5 { swap(&width, &height) }
         let colors = buckets.sorted { $0.value > $1.value }.prefix(6).map { String(format: "%06X", $0.key) }
-        return Self(text: words, labels: names, colors: colors, width: image.width, height: image.height)
+        return Self(text: words, labels: names, colors: colors, capturedAt: PinAttachment.photoDate(data), width: width, height: height)
     }
 }
 

@@ -16,19 +16,21 @@ public enum SortMode: String, Codable, Sendable, CaseIterable, Identifiable {
     case nameAscending = "Name A–Z"
     case nameDescending = "Name Z–A"
     case oldest = "Oldest"
+    case created = "Date Created"
+    case duration = "Longest First"
     case largest = "Largest"
     case random = "Shuffle"
     case mostMedia = "Most Media"
     /// Weighted lexical relevance when a search is active.
     case relevance = "Relevance"
 
-    public static let browseModes: [Self] = [.smart, .newest, .oldest, .nameAscending, .nameDescending, .mostMedia, .largest, .random]
+    public static let browseModes: [Self] = [.smart, .newest, .oldest, .nameAscending, .nameDescending, .mostMedia, .largest, .created, .duration, .random]
     public var id: String { rawValue }
     public var title: String { self == .smart ? "Recommended" : rawValue }
 
     public var explanation: String {
         switch self {
-        case .oldest, .nameDescending, .nameAscending, .largest, .random: title
+        case .oldest, .nameDescending, .nameAscending, .largest, .created, .duration, .random: title
         case .smart: "Boosts favorites, recently saved pins, and pins with media."
         case .newest: "Shows recently saved pins first."
         case .mostMedia: "Shows pins with the most attachments first."
@@ -40,6 +42,8 @@ public enum SortMode: String, Codable, Sendable, CaseIterable, Identifiable {
         switch self {
         case .random: return "shuffle"
         case .oldest: return "clock.arrow.circlepath"
+        case .created: return "calendar"
+        case .duration: return "timer"
         case .largest: return "externaldrive"
         case .nameAscending, .nameDescending: return "textformat.abc"
         case .smart:    return "sparkles"
@@ -510,7 +514,7 @@ public actor SearchIndex {
             case .smart, .relevance:
                 orderBy = smartOrder
             case .oldest: orderBy = "c.saved_at ASC, c.id ASC"
-            case .largest, .nameAscending, .nameDescending, .random: orderBy = newestOrder
+            case .largest, .created, .duration, .nameAscending, .nameDescending, .random: orderBy = newestOrder
             case .newest:
                 orderBy = newestOrder
             case .mostMedia:
@@ -547,7 +551,7 @@ public actor SearchIndex {
         if let ftsQuery {
             Self.bindText(stmt, index: 1, value: ftsQuery)
         }
-        let fullScan = !similar.isEmpty || !request.terms.isEmpty || [.nameAscending, .nameDescending, .largest, .random].contains(sort)
+        let fullScan = !similar.isEmpty || !request.terms.isEmpty || [.nameAscending, .nameDescending, .largest, .created, .duration, .random].contains(sort)
         sqlite3_bind_int64(stmt, 2, fullScan ? -1 : Int64(limit))
         if let folder { Self.bindText(stmt, index: 3, value: folder) }
 

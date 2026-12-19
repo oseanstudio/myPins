@@ -3,6 +3,7 @@ import SwiftUI
 
 struct LibraryTools: View {
     @ObservedObject var store: ClipStore
+    @State private var filtering = false
     @State private var reviewNotes = false
     @State private var newNote = false
     @State private var showColors = false
@@ -42,6 +43,7 @@ struct LibraryTools: View {
                 }
             }
             Menu("Filter", systemImage: "line.3.horizontal.decrease.circle") {
+                Button("Build Filter…", systemImage: "slider.horizontal.3") { filtering = true }
                 Button("Clear Search") { search("") }
                 ForEach(["image","video","audio","document","pdf","gif","link","note"], id: \.self) { type in
                     Button(type.capitalized) { search("type:" + type) }
@@ -107,6 +109,7 @@ struct LibraryTools: View {
                 .keyboardShortcut("k", modifiers: .command)
                 .frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
         }
+        .sheet(isPresented: $filtering) { SmartFilters(store: store) }
         .sheet(isPresented: $reviewNotes) { NoteReview(store: store) }
         .sheet(isPresented: $newNote) { NoteEditor(store: store) }
         .sheet(isPresented: $showColors) { ColorComposer(store: store) }
