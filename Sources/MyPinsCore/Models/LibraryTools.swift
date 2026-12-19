@@ -29,6 +29,12 @@ struct LibraryTools: View {
 
     var body: some View {
         Menu {
+            if let title = store.undoTitle {
+                Button("Undo " + title, systemImage: "arrow.uturn.backward") { Task { await store.replayHistory(redo: false) } }
+            }
+            if let title = store.redoTitle {
+                Button("Redo " + title, systemImage: "arrow.uturn.forward") { Task { await store.replayHistory(redo: true) } }
+            }
             Button("New Note", systemImage: "square.and.pencil") { newNote = true }
                 .keyboardShortcut("n", modifiers: .command)
             Button("Save Color", systemImage: "eyedropper") { showColors = true }

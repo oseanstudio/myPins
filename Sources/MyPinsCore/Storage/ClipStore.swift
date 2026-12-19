@@ -65,6 +65,31 @@ public final class ClipStore: ObservableObject {
         } catch { lastError = error.localizedDescription }
     }
 
+    @Published private(set) var history = LibraryHistory()
+    private var editingBatch = false
+
+    public var undoTitle: String? { history.undo.last?.title }
+    public var redoTitle: String? { history.redo.last?.title }
+
+    public func replayHistory(redo: Bool) async {
+        guard isUnlocked, let vault, !isBusy, !editingBatch,
+              let edit = redo ? history.redo.last : history.undo.last else { return }
+        isBusy = true
+        vaultRevision += 1
+        defer { isBusy = false }
+        do {
+            let pins = try await vault.replay(edit, redo: redo)
+            guard self.vault === vault, isUnlocked else { return }
+            history.finish(redoing: redo)
+            for pin in pins {
+                guard self.vault === vault else { return }
+                try await searchIndex.upsert(pin)
+            }
+            try await reloadLibrary(for: vault)
+            lastError = nil
+        } catch { lastError = error.localizedDescription }
+    }
+
     @Published public var selection: Set<UUID> = []
     @Published public var selecting = false {
         didSet { if !selecting { selection.removeAll() } }
@@ -267,6 +292,7 @@ public final class ClipStore: ObservableObject {
         folders = []
         searches = [:]
         selectedFolder = nil
+        history = LibraryHistory()
         tagFolders = TagFolders()
         galleryMemory.clear()
         vaultStatus = nil
@@ -335,6 +361,7 @@ public final class ClipStore: ObservableObject {
             try? await searchIndex.replaceAll(with: [])
             guard self.vault === vault, revision == vaultRevision, !self.isUnlocked else { return }
             self.selecting = false
+            history = LibraryHistory()
             tagFolders = TagFolders()
             galleryMemory.clear()
             self.clips = []
@@ -624,9 +651,11 @@ public final class ClipStore: ObservableObject {
         defer { isBusy = false }
         let clip: Clip
         if let id = draft.id {
-            guard let changed = try await vault.editClip(id: id, { pin in try draft.apply(to: &pin) })
+            guard let changed = try await vault.recordedEdit(id: id, { pin in try draft.apply(to: &pin) })
                 else { throw NoteIssue.conflict }
-            clip = changed
+            guard self.vault === vault, isUnlocked else { throw NoteIssue.unavailable }
+            history.record(LibraryEdit(title: "Edit Note", pins: [changed]))
+            clip = changed.after
         } else {
             var note = Clip(id: newID, url: Clip.clipboardTextURL, title: draft.title, postText: draft.body,
                             rawExtractedText: draft.body, platform: "note", folder: canonicalFolder(selectedFolder))
@@ -635,6 +664,8 @@ public final class ClipStore: ObservableObject {
                 note.folder = canonicalFolder(destination)
             } else if !stackPath.isEmpty { note.stackPath = stackPath }
             try await vault.insertNote(note)
+            guard self.vault === vault, isUnlocked else { throw NoteIssue.unavailable }
+            history.record(LibraryEdit(title: "Add Note", pins: [.added(note)]))
             clip = note
         }
         guard self.vault === vault, isUnlocked else { throw NoteIssue.unavailable }
@@ -787,6 +818,7 @@ public final class ClipStore: ObservableObject {
             }
             try await vault.saveClip(clip)
             if self.vault === vault {
+                history.record(LibraryEdit(title: "Add Pin", pins: [.added(clip)]))
                 clearPreview()
                 #if os(macOS)
                 await refreshBoard(vault, ids: [clip.id])
@@ -942,12 +974,13 @@ public final class ClipStore: ObservableObject {
         guard let vault else { return }
         vaultRevision += 1
         do {
-            guard let updated = try await vault.editClip(id: id, { clip in
+            guard let change = try await vault.recordedEdit(id: id, { clip in
                 edit(&clip)
                 clip.uploaderHandle = Clip.normalizeHandle(clip.uploaderHandle)
             }), self.vault === vault else { return }
             self.lastError = nil
-            await indexSavedClip(updated, in: vault)
+            history.record(LibraryEdit(title: change.label, pins: [change]))
+            await indexSavedClip(change.after, in: vault)
         } catch {
             if self.vault === vault { self.lastError = error.localizedDescription }
         }
@@ -956,13 +989,23 @@ public final class ClipStore: ObservableObject {
     func batch(_ ids: [UUID], edit: @Sendable (Int, inout Clip) -> Void) async -> Bool {
         guard let vault, isUnlocked else { return false }
         vaultRevision += 1
+        guard !editingBatch else { return false }
+        editingBatch = true
+        var edits = [PinEdit]()
+        defer {
+            editingBatch = false
+            if self.vault === vault, isUnlocked, let first = edits.first {
+                history.record(LibraryEdit(title: first.label, pins: edits))
+            }
+        }
         var failures = 0
         for (index, id) in ids.enumerated() {
             guard self.vault === vault, isUnlocked, !Task.isCancelled else { return false }
             do {
-                guard let updated = try await vault.editClip(id: id, { edit(index, &$0) }),
+                guard let updated = try await vault.recordedEdit(id: id, { edit(index, &$0) }),
                       self.vault === vault, isUnlocked else { failures += 1; continue }
-                try await searchIndex.upsert(updated)
+                edits.append(updated)
+                try await searchIndex.upsert(updated.after)
                 selection.remove(id)
             } catch { failures += 1 }
         }
@@ -986,8 +1029,10 @@ public final class ClipStore: ObservableObject {
 
     func editTagFolders(_ change: TagFolders.Change) async throws {
         guard isUnlocked, let vault else { throw EncryptedVaultError.vaultLocked }
+        let before = try await vault.tagFolders()
         let result = try await vault.editTagFolders(change)
         guard self.vault === vault, isUnlocked else { return }
+        if before != result { history.record(LibraryEdit(title: "Tag Folder", pins: [], tags: (before,result))) }
         tagFolders = result
         try await reloadSearchResults()
     }
@@ -1015,6 +1060,7 @@ public final class ClipStore: ObservableObject {
         do {
             let plan = try await vault.changeCollections(action, selected: selected)
             guard self.vault === vault, isUnlocked else { return }
+            if let edit = plan.history { history.record(edit) }
             let mapped = Set(folderSelection.map { plan.changed[$0] ?? $0 }.filter { !$0.isEmpty })
             selectedFolder = plan.order.first(where: mapped.contains)
             folderSelection = mapped
@@ -1029,8 +1075,10 @@ public final class ClipStore: ObservableObject {
     func saveCollections(_ names: [String]) async {
         guard isUnlocked, let vault else { return }
         do {
+            let before = try await vault.collectionOrder()
             let result = try await vault.saveCollectionOrder(names)
             guard self.vault === vault, isUnlocked else { return }
+            if before != result { history.record(LibraryEdit(title: "Collections", pins: [], folders: (before,result))) }
             folders = CollectionTree.ordered(result + folders)
         } catch { lastError = error.localizedDescription }
     }

@@ -615,7 +615,8 @@ public actor EncryptedVault {
         let snapshot = try scanClips()
         guard !snapshot.downloadsPending else { throw CollectionChange.Failure.pending }
         let order = try collectionOrder()
-        let plan = try change.plan(selected, paths: order + snapshot.clips.flatMap(\.paths))
+        var plan = try change.plan(selected, paths: order + snapshot.clips.flatMap(\.paths))
+        var edits = [PinEdit]()
         var originals = [Clip]()
         do {
             for original in snapshot.clips {
@@ -624,6 +625,7 @@ public actor EncryptedVault {
                 clip.updatedAt = Date()
                 try saveClip(clip)
                 originals.append(original)
+                edits.append(PinEdit(before: original, after: clip))
             }
             if !plan.archive {
                 guard try collectionOrder() == order else { throw CollectionChange.Failure.pending }
@@ -633,6 +635,8 @@ public actor EncryptedVault {
             for original in originals { try? saveClip(original) }
             throw error
         }
+        plan.history = LibraryEdit(title: plan.archive ? "Archive Pins" : "Change Collections", pins: edits,
+                                   folders: plan.archive ? nil : (order, plan.order))
         return plan
     }
 
@@ -724,15 +728,53 @@ public actor EncryptedVault {
 
     /// Updates a pin in place so asynchronous archive work cannot recreate a deleted pin.
     func editClip(id: UUID, _ edit: @Sendable (inout Clip) throws -> Void) throws -> Clip? {
+        try recordedEdit(id: id, edit)?.after
+    }
+
+    func recordedEdit(id: UUID, _ edit: @Sendable (inout Clip) throws -> Void) throws -> PinEdit? {
         guard let masterKey else { throw EncryptedVaultError.vaultLocked }
         let url = clipsDirectory.appendingPathComponent("\(id.uuidString).clip.enc")
         guard fileManager.fileExists(atPath: url.path) else { return nil }
         let encrypted = try files.data(at: url)
         var clip = try decoder.decode(Clip.self, from: VaultCrypto.open(encrypted, using: masterKey))
+        let before = clip
         try edit(&clip)
         clip.updatedAt = Date()
+        let normalized = try decoder.decode(Clip.self, from: encoder.encode(clip))
         try saveClip(clip)
-        return clip
+        return PinEdit(before: before, after: normalized)
+    }
+
+    func replay(_ edit: LibraryEdit, redo: Bool) throws -> [Clip] {
+        guard let masterKey else { throw EncryptedVaultError.vaultLocked }
+        if let folders = edit.folders, try collectionOrder() != (redo ? folders.before : folders.after) {
+            throw PinEdit.Conflict.changed
+        }
+        if let tags = edit.tags, try tagFolders() != (redo ? tags.before : tags.after) {
+            throw PinEdit.Conflict.changed
+        }
+        var originals = [Clip](), replacements = [Clip]()
+        for change in edit.pins {
+            let file = clipsDirectory.appendingPathComponent("\(change.before.id.uuidString).clip.enc")
+            let current = try decoder.decode(Clip.self, from: VaultCrypto.open(files.data(at: file), using: masterKey))
+            var pin = try change.applying(to: current, redo: redo)
+            pin.updatedAt = Date()
+            originals.append(current)
+            replacements.append(pin)
+        }
+        var written = 0
+        do {
+            for pin in replacements { try saveClip(pin); written += 1 }
+            if let folders = edit.folders {
+                try files.write(VaultCrypto.seal(encoder.encode(redo ? folders.after : folders.before), using: masterKey), to: collectionURL)
+            } else if let tags = edit.tags {
+                try files.write(VaultCrypto.seal(encoder.encode(redo ? tags.after : tags.before), using: masterKey), to: tagsURL)
+            }
+        } catch {
+            for pin in originals.prefix(written) { try? saveClip(pin) }
+            throw error
+        }
+        return replacements
     }
 
     public func deleteClip(_ clip: Clip) throws {

@@ -66,6 +66,9 @@ enum MyPinsEntryPoint {
 
         let editItem = NSMenuItem()
         let editMenu = NSMenu(title: "Edit")
+        editMenu.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        editMenu.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
+        editMenu.addItem(.separator())
         editMenu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
         editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
         editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
@@ -77,7 +80,31 @@ enum MyPinsEntryPoint {
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate, NSMenuItemValidation {
+    private var canEditLibrary: Bool {
+        guard let mainWindow, mainWindow.isKeyWindow, !(mainWindow.firstResponder is NSTextView),
+              !libraryNavigation.showCanvas, let store, store.isUnlocked, !store.isBusy else { return false }
+        return true
+    }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        let redo = item.action == #selector(redo(_:))
+        guard redo || item.action == #selector(undo(_:)) else { return true }
+        let title = redo ? store?.redoTitle : store?.undoTitle
+        item.title = (redo ? "Redo" : "Undo") + (title.map { " " + $0 } ?? "")
+        return canEditLibrary && title != nil
+    }
+
+    @objc func undo(_ sender: Any?) {
+        guard canEditLibrary else { return }
+        Task { await store?.replayHistory(redo: false) }
+    }
+
+    @objc func redo(_ sender: Any?) {
+        guard canEditLibrary else { return }
+        Task { await store?.replayHistory(redo: true) }
+    }
+
     private static let popoverSize = NSSize(width: 470, height: 650)
     private var statusItem: NSStatusItem?
     private var popover: NSPopover?

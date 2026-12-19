@@ -647,6 +647,45 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(GalleryNavigation.edgeStep(1000, height: 500), 32)
     }
 
+    func testHistoryMergesOnlyEditedFieldsAndPreflightsBatches() async throws {
+        let dir = try makeTempDir()
+        let vault = try EncryptedVault(vaultURL: dir, keyStore: MemoryKeyStore())
+        let a = Clip(url: "https://example.org/a")
+        let b = Clip(url: "https://example.org/b")
+        try await vault.saveClip(a)
+        try await vault.saveClip(b)
+        let add = LibraryEdit(title: "Add", pins: [.added(a)])
+        let trashed = try await vault.replay(add, redo: false)
+        XCTAssertNotNil(trashed.first?.trashedAt)
+        let restored = try await vault.replay(add, redo: true)
+        XCTAssertNil(restored.first?.trashedAt)
+        let first = try await vault.recordedEdit(id: a.id) { $0.tags = ["blue"] }
+        let second = try await vault.recordedEdit(id: b.id) { $0.tags = ["blue"] }
+        let batch = LibraryEdit(title: "Tags", pins: try [XCTUnwrap(first),XCTUnwrap(second)])
+        _ = try await vault.editClip(id: b.id) { $0.notes = "From another device" }
+        let reverted = try await vault.replay(batch, redo: false)
+        XCTAssertEqual(reverted.last?.notes, "From another device")
+        XCTAssertTrue(reverted.allSatisfy { $0.tags.isEmpty })
+        _ = try await vault.replay(batch, redo: true)
+        _ = try await vault.editClip(id: b.id) { $0.tags = ["green"] }
+        do {
+            _ = try await vault.replay(batch, redo: false)
+            XCTFail("Conflicting edits must be preserved")
+        } catch PinEdit.Conflict.changed {}
+        let all = try await vault.loadAllClips()
+        XCTAssertEqual(all.first { $0.id == a.id }?.tags, ["blue"])
+        XCTAssertEqual(all.first { $0.id == b.id }?.tags, ["green"])
+        let order = try await vault.saveCollectionOrder(["First", "Second"])
+        let plan = try await vault.changeCollections(.rename("Last"), selected: ["Second"])
+        let edit = try XCTUnwrap(plan.history)
+        _ = try await vault.replay(edit, redo: false)
+        let undone = try await vault.collectionOrder()
+        XCTAssertEqual(undone, order)
+        _ = try await vault.replay(edit, redo: true)
+        let redone = try await vault.collectionOrder()
+        XCTAssertEqual(redone, ["First","Last"])
+    }
+
     func testEncryptedTagFoldersGroupWithoutRenaming() async throws {
         let dir = try makeTempDir()
         let vault = try EncryptedVault(vaultURL: dir, keyStore: MemoryKeyStore())

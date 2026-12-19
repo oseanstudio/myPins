@@ -1,0 +1,91 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import Foundation
+
+/// Records only metadata. Undoing an addition moves it to Trash so it can
+/// always be recovered and pending media downloads can finish safely.
+struct PinEdit: Sendable {
+    let before: Clip
+    let after: Clip
+
+    enum Conflict: LocalizedError {
+        case changed
+        var errorDescription: String? { "An affected pin or collection changed. Refresh the library before editing it again." }
+    }
+
+    static func added(_ pin: Clip) -> Self {
+        var previous = pin
+        previous.trashedAt = Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970))
+        return .init(before: previous, after: pin)
+    }
+
+    var label: String {
+        if before.trashedAt != after.trashedAt { return after.trashedAt == nil ? "Restore" : "Move to Trash" }
+        if before.isFavorite != after.isFavorite { return "Favorite" }
+        if before.isArchived != after.isArchived { return "Archive" }
+        if before.paths != after.paths { return "Move Pins" }
+        if before.tags != after.tags { return "Tags" }
+        if before.title != after.title { return "Rename" }
+        return "Edit Pins"
+    }
+
+    func applying(to current: Clip, redo: Bool) throws -> Clip {
+        let from = redo ? before : after
+        let to = redo ? after : before
+        guard current.id == from.id, from.id == to.id else { throw Conflict.changed }
+        var result = current
+        func apply<T: Equatable>(_ field: WritableKeyPath<Clip,T>) throws {
+            if from[keyPath: field] == to[keyPath: field] { return }
+            guard current[keyPath: field] == from[keyPath: field] else { throw Conflict.changed }
+            result[keyPath: field] = to[keyPath: field]
+        }
+        try apply(\.url)
+        try apply(\.title)
+        try apply(\.postText)
+        try apply(\.rawExtractedText)
+        try apply(\.notes)
+        try apply(\.context)
+        try apply(\.sourceLinks)
+        try apply(\.uploaderHandle)
+        try apply(\.uploaderDisplayName)
+        try apply(\.isFavorite)
+        try apply(\.isArchived)
+        try apply(\.trashedAt)
+        try apply(\.tags)
+        try apply(\.stackPath)
+        if from.paths != to.paths {
+            guard current.paths == from.paths else { throw Conflict.changed }
+            result.folder = to.folder
+            result.additionalFolders = to.additionalFolders
+        }
+        if from.media != to.media {
+            guard from.media.map(\.sha256) == to.media.map(\.sha256) else { throw Conflict.changed }
+            try apply(\.media)
+        }
+        return result
+    }
+}
+
+struct LibraryEdit: Sendable {
+    let title: String
+    let pins: [PinEdit]
+    var folders: (before: [String], after: [String])?
+    var tags: (before: TagFolders, after: TagFolders)?
+}
+
+struct LibraryHistory {
+    private(set) var undo = [LibraryEdit]()
+    private(set) var redo = [LibraryEdit]()
+
+    mutating func record(_ edit: LibraryEdit) {
+        redo.removeAll()
+        undo.append(edit)
+        while undo.count > 30 || undo.reduce(0, { $0 + $1.pins.count }) > 5000 && undo.count > 1 {
+            undo.removeFirst()
+        }
+    }
+
+    mutating func finish(redoing: Bool) {
+        if redoing, let edit = redo.popLast() { undo.append(edit) }
+        else if !redoing, let edit = undo.popLast() { redo.append(edit) }
+    }
+}

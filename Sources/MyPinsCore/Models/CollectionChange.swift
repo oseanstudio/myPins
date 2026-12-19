@@ -19,6 +19,7 @@ enum CollectionChange: Sendable {
         let order: [String]
         let changed: [String:String]
         let archive: Bool
+        var history: LibraryEdit? = nil
 
         func update(_ clip: inout Clip) -> Bool {
             guard clip.paths.contains(where: { changed[$0] != nil }) else { return false }
