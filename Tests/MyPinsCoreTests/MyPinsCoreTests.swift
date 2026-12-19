@@ -792,6 +792,30 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(ShareOriginals.originals([trashed, pin, pin]), [media])
     }
 
+    func testNoteWorkspaceOnlyExchangesEligibleDrafts() throws {
+        let file = try makeTempDir().appendingPathComponent("notes.json")
+        let note = Clip(url: Clip.clipboardTextURL, postText: "First")
+        var trashed = Clip(url: Clip.clipboardTextURL, postText: "Deleted")
+        trashed.trashedAt = Date()
+        var document = NoteWorkspace([note, trashed, Clip(url: "https://example.com")])
+        XCTAssertEqual(document.entries.count, 1)
+        XCTAssertFalse(document.entries[0].draft.hasChanges)
+        XCTAssertThrowsError(try document.write(id: UUID(), title: "Unknown", body: "Content"))
+        _ = try document.write(id: note.id, title: "Title", body: "Changed")
+        let created = try document.write(id: nil, title: "New", body: "Hello")
+        try document.save(file)
+        let loaded = try NoteWorkspace.load(file)
+        XCTAssertEqual(loaded.entries.count, 2)
+        XCTAssertTrue(loaded.entries.allSatisfy { $0.draft.hasChanges })
+        XCTAssertEqual(loaded.entries.last?.id, created)
+        var changed = note
+        try loaded.entries[0].draft.apply(to: &changed)
+        XCTAssertEqual(changed.postText, "Changed")
+        XCTAssertThrowsError(try loaded.entries[0].draft.apply(to: &changed))
+        try Data("[]".utf8).write(to: file)
+        XCTAssertThrowsError(try NoteWorkspace.load(file))
+    }
+
     func testStandaloneNoteGuardsAndSearch() throws {
         var clip = Clip(url: Clip.clipboardTextURL, title: "First", postText: "original")
         var draft = LibraryNote(clip)

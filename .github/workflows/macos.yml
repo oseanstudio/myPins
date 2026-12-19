@@ -27,6 +27,11 @@ jobs:
       - name: Test
         run: swift test --disable-sandbox -Xswiftc -module-cache-path -Xswiftc "$RUNNER_TEMP/mypins-swift-cache"
 
+      - name: Check assistant note exchange
+        run: |
+          swift build --product myPins --disable-sandbox -Xswiftc -module-cache-path -Xswiftc "$RUNNER_TEMP/mypins-swift-cache"
+          node scripts/test-reference-server.cjs "$(swift build --show-bin-path)/myPins"
+
       - name: Build, sign, and package
         env:
           MYPINS_BUILD_NUMBER: ${{ github.run_number }}

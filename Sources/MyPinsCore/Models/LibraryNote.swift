@@ -27,6 +27,9 @@ public struct LibraryNote: Codable, Sendable, Equatable {
         originalBody = pin?.postText
     }
 
+    var previousBody: String? { originalBody }
+    var hasChanges: Bool { id == nil || originalBody != body || originalTitle != title }
+
     public func validate() throws {
         guard title.utf8.count <= 4096, body.utf8.count <= 1_048_576,
               !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw NoteIssue.invalid }

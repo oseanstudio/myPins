@@ -3,6 +3,7 @@ import SwiftUI
 
 struct LibraryTools: View {
     @ObservedObject var store: ClipStore
+    @State private var reviewNotes = false
     @State private var newNote = false
     @State private var showColors = false
     @State private var importLinks = false
@@ -26,6 +27,7 @@ struct LibraryTools: View {
             Button("New Note", systemImage: "square.and.pencil") { newNote = true }
                 .keyboardShortcut("n", modifiers: .command)
             Button("Save Color", systemImage: "eyedropper") { showColors = true }
+            Button("Review Note Changes", systemImage: "doc.badge.clock") { reviewNotes = true }
             Button("Import Links", systemImage: "link.badge.plus") { importLinks = true }
             Button("Slideshow", systemImage: "play.rectangle") { slideshow = true }
             Divider()
@@ -105,6 +107,7 @@ struct LibraryTools: View {
                 .keyboardShortcut("k", modifiers: .command)
                 .frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
         }
+        .sheet(isPresented: $reviewNotes) { NoteReview(store: store) }
         .sheet(isPresented: $newNote) { NoteEditor(store: store) }
         .sheet(isPresented: $showColors) { ColorComposer(store: store) }
         .sheet(isPresented: $importLinks) { LinkBatch(store: store) }

@@ -625,6 +625,11 @@ public actor EncryptedVault {
         try files.write(encrypted, to: destination)
     }
 
+    func insertNote(_ note: Clip) throws {
+        guard note.url == Clip.clipboardTextURL, !containsClip(id: note.id) else { throw NoteIssue.conflict }
+        try saveClip(note)
+    }
+
     func containsClip(id: UUID) -> Bool {
         let name = "\(id.uuidString).clip.enc"
         return fileManager.fileExists(atPath: clipsDirectory.appendingPathComponent(name).path)

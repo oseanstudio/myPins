@@ -12,9 +12,9 @@ enum MyPinsEntryPoint {
         if args.first == AppUpdateInstaller.helperArgument {
             exit(AppUpdateInstaller.runHelper(Array(args.dropFirst())))
         }
-        if args.first == "--mcp" {
+        if args.first == "--mcp" || args.first == "--mcp-notes" {
             guard args.count == 2, let path = args.last else { exit(64) }
-            ReferenceServer.run(file: URL(fileURLWithPath: path))
+            ReferenceServer.run(file: URL(fileURLWithPath: path), notes: args.first == "--mcp-notes")
             return
         }
         if args.first == "--version" {

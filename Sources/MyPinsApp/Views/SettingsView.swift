@@ -34,6 +34,10 @@ struct SettingsView: View {
                     do { try ReferenceServer.export(store.clips) }
                     catch { NSAlert(error: error).runModal() }
                 }.disabled(!store.isUnlocked || !store.clips.contains { $0.trashedAt == nil })
+                Button("Export Notes for Editing…") {
+                    do { try ReferenceServer.exportNotes(store.clips) }
+                    catch { NSAlert(error: error).runModal() }
+                }.disabled(!store.isUnlocked)
                 Text("Export only the results you want an assistant to see. The JSON includes titles, links, item identifiers, tags and collections. Trash is excluded.")
                     .font(.caption).foregroundStyle(.secondary)
             }
