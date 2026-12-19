@@ -1088,6 +1088,15 @@ final class MyPinsCoreTests: XCTestCase {
     }
 
     @MainActor
+    func testCSSColors() {
+        XCTAssertEqual(ColorChip("04ffb0")?.cssRGB, "rgb(4, 255, 176)")
+        XCTAssertEqual(ColorChip("#ff0080")?.cssHSL, "hsl(330, 100%, 50%)")
+        XCTAssertEqual(ColorChip("008000")?.cssHSL, "hsl(120, 100%, 25%)")
+        XCTAssertEqual(ColorChip("0000ff")?.cssHSL, "hsl(240, 100%, 50%)")
+        XCTAssertEqual(ColorChip("ffffff")?.cssHSL, "hsl(0, 0%, 100%)")
+        XCTAssertEqual(ColorChip("000000")?.cssHSL, "hsl(0, 0%, 0%)")
+    }
+
     func testColorChipAndBatchURLs() throws {
         let chip = try XCTUnwrap(ColorChip("#04fFb0"))
         XCTAssertEqual(chip.hex, "04FFB0")

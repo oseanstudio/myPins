@@ -56,6 +56,20 @@ public struct PinInfo: View {
     @ObservedObject var store: ClipStore
     let original: Clip
     @State private var editingNote = false
+    @State private var chosenColor: ColorChip?
+
+    @ViewBuilder private func actions(_ chip: ColorChip) -> some View {
+        Button("Find Similar Colors") {
+            store.searchQuery = "color:" + chip.hex
+            Task { try? await store.reloadSearchResults() }
+        }
+        Button("Save Color…") { chosenColor = chip }
+        Divider()
+        Button("Copy #" + chip.hex) { copy("#" + chip.hex) }
+        Button("Copy RGB") { copy(chip.cssRGB) }
+        Button("Copy HSL") { copy(chip.cssHSL) }
+        ShareLink(item: "#" + chip.hex) { Text("Share #" + chip.hex) }
+    }
     @State private var editing = false
     @State private var working = false
     private func copy(_ text: String) {
@@ -103,17 +117,10 @@ public struct PinInfo: View {
             if let visual = clip.visual {
                 HStack {
                     ForEach(visual.colors, id: \.self) { hex in
-                        if let n = Int(hex, radix: 16) {
-                            let fill = Color(red: Double(n >> 16 & 255)/255, green: Double(n >> 8 & 255)/255, blue: Double(n & 255)/255)
-                            Menu {
-                                Button("Copy #" + hex) { copy("#" + hex) }
-                                ShareLink(item: "#" + hex) { Text("Share #" + hex) }
-                                Button("Find Similar Colors") {
-                                    store.searchQuery = "color:" + hex
-                                    Task { try? await store.reloadSearchResults() }
-                                }
-                            } label: { Circle().fill(fill).frame(width: 24, height: 24) }
-                            .accessibilityLabel("#" + hex)
+                        if let chip = ColorChip(hex) {
+                            Menu { actions(chip) } label: { Circle().fill(chip.color).frame(width: 24, height: 24) }
+                                .contextMenu { actions(chip) }
+                                .accessibilityLabel("#" + chip.hex)
                         }
                     }
                 }
@@ -123,6 +130,7 @@ public struct PinInfo: View {
                 }
             }
         }.sheet(isPresented: $editing) { PinEditor(store: store, pins: [clip]) }
+        .sheet(item: $chosenColor) { ColorComposer(store: store, initialHex: $0.hex) }
     }
 }
 

@@ -4,7 +4,8 @@ import CoreImage
 import AVKit
 import UniformTypeIdentifiers
 
-struct ColorChip: Equatable {
+struct ColorChip: Equatable, Identifiable {
+    var id: String { hex }
     let hex: String
     let red, green, blue: Double
     init?(_ input: String) {
@@ -17,6 +18,26 @@ struct ColorChip: Equatable {
         blue = Double(n & 255) / 255
     }
     var color: Color { Color(.sRGB, red: red, green: green, blue: blue) }
+    var cssRGB: String {
+        let values = [red, green, blue].map { String(Int(($0 * 255).rounded())) }
+        return "rgb(" + values.joined(separator: ", ") + ")"
+    }
+
+    var cssHSL: String {
+        let high = max(red, green, blue), low = min(red, green, blue)
+        let delta = high - low
+        let lightness = (high + low) / 2
+        let saturation = delta == 0 ? 0 : delta / (1 - abs(2 * lightness - 1))
+        var sector = 0.0
+        if delta > 0 {
+            if high == red { sector = (green - blue) / delta }
+            else if high == green { sector = 2 + (blue - red) / delta }
+            else { sector = 4 + (red - green) / delta }
+        }
+        let degrees = (Int((sector * 60).rounded()) + 360) % 360
+        return "hsl(\(degrees), \(Int((saturation * 100).rounded()))%, \(Int((lightness * 100).rounded()))%)"
+    }
+
     func png() throws -> Data {
         let fill = CIColor(red: red, green: green, blue: blue)
         let image = CIImage(color: fill).cropped(to: CGRect(x: 0, y: 0, width: 512, height: 512))
@@ -30,7 +51,16 @@ struct ColorChip: Equatable {
 struct ColorComposer: View {
     @ObservedObject var store: ClipStore
     @Environment(\.dismiss) private var dismiss
-    @State private var value = "#5484EA"
+    @State private var value: String
+    init(store: ClipStore, initialHex: String = "5484EA") {
+        self.store = store
+        _value = State(initialValue: "#" + initialHex)
+    }
+
+    private var visibleColors: [String] {
+        Array(Set(store.clips.filter { $0.trashedAt == nil }.flatMap { $0.visual?.colors ?? [] }))
+            .compactMap { ColorChip($0)?.hex }
+    }
     @State private var saving = false
     @State private var failure = ""
     private var chip: ColorChip? { ColorChip(value) }
@@ -45,6 +75,13 @@ struct ColorComposer: View {
                     let values = [c.red,c.green,c.blue].map { Int((min(1, max(0, $0)) * 255).rounded()) }
                     value = String(format: "#%02X%02X%02X", values[0], values[1], values[2])
                 }), supportsOpacity: false)
+            }
+            let colors = visibleColors
+            if !colors.isEmpty {
+                Button("Sample Visible Pins", systemImage: "dice") {
+                    let other = colors.filter { $0 != chip?.hex }
+                    if let hex = other.randomElement() ?? colors.first { value = "#" + hex }
+                }
             }
             if !failure.isEmpty { Text(failure).foregroundStyle(.red) }
             HStack {
