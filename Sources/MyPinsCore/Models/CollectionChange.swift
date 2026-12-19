@@ -2,7 +2,7 @@
 import Foundation
 
 enum CollectionChange: Sendable {
-    case move(String), rename(String), remove, archive, before(String)
+    case duplicate, move(String), rename(String), remove, archive, before(String)
 
     enum Failure: LocalizedError {
         case invalid, collision, pending
@@ -19,11 +19,15 @@ enum CollectionChange: Sendable {
         let order: [String]
         let changed: [String:String]
         let archive: Bool
+        var duplicate = false
         var history: LibraryEdit? = nil
 
         func update(_ clip: inout Clip) -> Bool {
             guard clip.paths.contains(where: { changed[$0] != nil }) else { return false }
-            if archive {
+            if duplicate {
+                let copies = clip.paths.compactMap { changed[$0] }
+                clip.additionalFolders = (clip.additionalFolders ?? []) + copies
+            } else if archive {
                 guard !clip.isArchived else { return false }
                 clip.isArchived = true
             } else {
@@ -45,6 +49,22 @@ enum CollectionChange: Sendable {
         let target: String
         var archive = false
         switch self {
+        case .duplicate:
+            guard roots.count == 1 else { throw Failure.invalid }
+            let root = roots[0]
+            let branch = all.filter { $0 == root || $0.hasPrefix(root + "/") }
+            guard let last = branch.last, let index = all.firstIndex(of: last) else { throw Failure.invalid }
+            var number = 1
+            var copy = root + " Copy"
+            while all.contains(where: { $0.caseInsensitiveCompare(copy) == .orderedSame }) {
+                number += 1
+                copy = root + " Copy " + String(number)
+            }
+            let copies = branch.map { copy + $0.dropFirst(root.count) }
+            var order = all
+            order.insert(contentsOf: copies, at: index + 1)
+            let changes = Dictionary(uniqueKeysWithValues: zip(branch,copies))
+            return Plan(order: order, changed: changes, archive: false, duplicate: true)
         case .move(let parent): target = parent
         case .before(let sibling):
             guard all.contains(sibling), !roots.contains(sibling) else { throw Failure.invalid }

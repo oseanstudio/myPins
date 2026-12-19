@@ -188,7 +188,7 @@ struct PinsRootView: View {
             } else {
                 HStack(spacing: 0) {
                     if !isCompact && store.showsSidebar {
-                        LibrarySidebar(store: store).frame(width: 238)
+                        LibrarySidebar(store: store)
                         Divider()
                     }
                     clipsFeedSection

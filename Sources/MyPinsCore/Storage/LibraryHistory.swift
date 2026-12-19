@@ -66,6 +66,7 @@ struct PinEdit: Sendable {
 }
 
 struct LibraryEdit: Sendable {
+    let id = UUID()
     let title: String
     let pins: [PinEdit]
     var folders: (before: [String], after: [String])?
@@ -82,6 +83,15 @@ struct LibraryHistory {
         while undo.count > 30 || undo.reduce(0, { $0 + $1.pins.count }) > 5000 && undo.count > 1 {
             undo.removeFirst()
         }
+    }
+
+    mutating func removeDeleted(_ id: UUID) {
+        undo.removeAll { edit in edit.pins.contains { $0.before.id == id } }
+        redo.removeAll { edit in edit.pins.contains { $0.before.id == id } }
+    }
+
+    mutating func discard(redoing: Bool) {
+        if redoing { _ = redo.popLast() } else { _ = undo.popLast() }
     }
 
     mutating func finish(redoing: Bool) {

@@ -37,7 +37,7 @@ struct MobilePinsView: View {
                 CollectionBar(store: store)
                 HStack(spacing: 0) {
                     if sizeClass == .regular && store.showsSidebar {
-                        LibrarySidebar(store: store).frame(width: 238)
+                        LibrarySidebar(store: store)
                         Divider()
                     }
                     VStack(spacing: 0) {

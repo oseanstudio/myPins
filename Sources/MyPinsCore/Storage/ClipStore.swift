@@ -80,13 +80,17 @@ public final class ClipStore: ObservableObject {
         do {
             let pins = try await vault.replay(edit, redo: redo)
             guard self.vault === vault, isUnlocked else { return }
-            history.finish(redoing: redo)
+            if (redo ? history.redo.last : history.undo.last)?.id == edit.id { history.finish(redoing: redo) }
             for pin in pins {
                 guard self.vault === vault else { return }
                 try await searchIndex.upsert(pin)
             }
             try await reloadLibrary(for: vault)
             lastError = nil
+        } catch PinEdit.Conflict.changed {
+            guard self.vault === vault else { return }
+            if (redo ? history.redo.last : history.undo.last)?.id == edit.id { history.discard(redoing: redo) }
+            lastError = "Skipped this change because the same fields were edited elsewhere."
         } catch { lastError = error.localizedDescription }
     }
 
@@ -1104,6 +1108,7 @@ public final class ClipStore: ObservableObject {
         do {
             try await vault.deleteClip(clip)
             guard self.vault === vault else { return }
+            history.removeDeleted(clip.id)
             try await searchIndex.delete(id: clip.id)
             try await reloadLibrary(for: vault)
             self.lastError = nil

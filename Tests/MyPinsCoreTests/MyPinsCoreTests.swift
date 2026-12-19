@@ -713,6 +713,24 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(unchanged.count, 2)
     }
 
+    func testDuplicateFolderKeepsOnePinAndAllExistingMemberships() async throws {
+        let dir = try makeTempDir()
+        let vault = try EncryptedVault(vaultURL: dir, keyStore: MemoryKeyStore())
+        _ = try await vault.saveCollectionOrder(["A/Art/Ink","A/Art Copy","B"])
+        var pin = Clip(url: "https://example.org/a", folder: "A/Art/Ink")
+        pin.additionalFolders = ["B"]
+        try await vault.saveClip(pin)
+        let plan = try await vault.changeCollections(.duplicate, selected: ["A/Art"])
+        XCTAssertEqual(plan.order, ["A","A/Art","A/Art/Ink","A/Art Copy 2","A/Art Copy 2/Ink","A/Art Copy","B"])
+        let result = try await vault.loadAllClips()
+        XCTAssertEqual(result.count, 1)
+        XCTAssertEqual(result.first?.id, pin.id)
+        XCTAssertEqual(result.first?.paths, ["A/Art/Ink","B","A/Art Copy 2/Ink"])
+        let history = try XCTUnwrap(plan.history)
+        let restored = try await vault.replay(history, redo: false)
+        XCTAssertEqual(restored.first?.paths, pin.paths)
+    }
+
     func testRemoveMembershipAndRestoreToFolder() {
         var pin = Clip(url: "https://example.org", folder: "Art/Ink")
         pin.additionalFolders = ["Artist", "Design", "Art/Sketch"]

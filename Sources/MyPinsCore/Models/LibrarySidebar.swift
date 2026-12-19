@@ -7,6 +7,8 @@ import AppKit
 public struct LibrarySidebar: View {
     @ObservedObject var store: ClipStore
     let compact: Bool
+    @AppStorage("collectionSidebarWidth") private var width = 238.0
+    @GestureState private var resize: CGFloat = 0
     @State private var collapsed = Set<String>()
     @State private var selecting = false
     @State private var anchor: String?
@@ -71,6 +73,32 @@ public struct LibrarySidebar: View {
         Task { await store.changeCollections(action, selected: paths) }
     }
 
+    private func dropOnFilter(_ values: [CollectionDrag], filter: ClipFilter) -> Bool {
+        guard let value = values.first else { return false }
+        let ids: Set<UUID>
+        switch value {
+        case .pin(let id): ids = [id]
+        case .pins(let group):
+            guard store.selecting, group.isSubset(of: store.selection) else { return false }
+            ids = group
+        default: return false
+        }
+        guard !ids.isEmpty, ids.isSubset(of: Set(store.clips.map(\.id))) else { return false }
+        Task {
+            _ = await store.batch(Array(ids)) { _, pin in
+                switch filter {
+                case .trash: pin.trashedAt = Date()
+                case .inbox: pin.moveToCollection(nil); pin.isArchived = false
+                case .archived: pin.trashedAt = nil; pin.isArchived = true
+                case .favorites: pin.trashedAt = nil; pin.isArchived = false; pin.isFavorite = true
+                case .all: pin.trashedAt = nil; pin.isArchived = false
+                default: break
+                }
+            }
+        }
+        return true
+    }
+
     private func accept(_ values: [CollectionDrag], at path: String, before: Bool = false) -> Bool {
         guard let first = values.first else { return false }
         let paths: Set<String>
@@ -93,6 +121,7 @@ public struct LibrarySidebar: View {
     @ViewBuilder private func actions(_ paths: Set<String>) -> some View {
         if paths.count == 1, let path = paths.first {
             Button("New Subcollection", systemImage: "folder.badge.plus") { edit(path) }
+            Button("Duplicate Collection", systemImage: "plus.square.on.square") { change(.duplicate, paths) }
             Button("Rename", systemImage: "pencil") { edit(path, rename: true) }
         }
         Menu("Move to", systemImage: "folder") {
@@ -192,6 +221,7 @@ public struct LibrarySidebar: View {
                                     .background(store.selectedFolder == nil && store.selectedFilter == filter ? Color.accentColor.opacity(0.19) : .clear, in: RoundedRectangle(cornerRadius: 7))
                                     .contentShape(Rectangle())
                             }.buttonStyle(.plain)
+                            .dropDestination(for: CollectionDrag.self) { values, _ in dropOnFilter(values, filter: filter) }
                         }
                         Divider().padding(.vertical, 4)
                         let parents = Set(store.folders.compactMap { item in item.lastIndex(of: "/").map { String(item[..<$0]) } })
@@ -208,6 +238,17 @@ public struct LibrarySidebar: View {
         }
         .padding(10)
         .background(.thinMaterial)
+        .frame(width: compact ? nil : min(380, max(208, width + resize)))
+        .overlay(alignment: .trailing) {
+            if !compact {
+                Color.clear.frame(width: 8).contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                        .updating($resize) { value, delta, _ in delta = value.translation.width }
+                        .onEnded { value in width = min(380, max(208, width + value.translation.width)) })
+                    .onTapGesture(count: 2) { width = 238 }
+                    .accessibilityLabel("Resize sidebar")
+            }
+        }
         .alert(renaming ? "Rename Collection" : "New Collection", isPresented: $editing) {
             TextField("Name", text: $name)
             Button("Cancel", role: .cancel) {}

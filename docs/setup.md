@@ -6,6 +6,12 @@ Use the sidebar button beside the collection bar to see nested collections. On i
 
 Drop folders on another folder to nest them, or at the top edge of a row to insert before it. The menu can also return folders to the top level. Removing collections leaves pins in the library and preserves other memberships. **Archive Pins** archives the matching pins across all their collections. **Copy References for Agent** places titles, source URLs and myPins links for active pins on the clipboard. Review the text before sharing.
 
+Drag the right edge to resize the sidebar. Double-click the edge to restore its default width. Duplicate Collection creates a sibling with the same nested structure and memberships, sharing the original pins and media. Drag pins onto Inbox, Favorites, Archived or Trash to apply that action.
+
+## Undo and redo
+
+Use **Library Tools → Undo** or **Redo**. On Mac the Edit menu also offers Command-Z and Shift-Command-Z in the main library. The session keeps up to 30 recent library changes and clears history when the vault locks. Undoing a new pin moves it to Trash. Permanent deletion is irreversible. Edits to the same field from another device can prevent undo. Canvas and drawing history use their own controls.
+
 ## Tags and gallery navigation
 
 Open **Library Tools → Tags → Manage Tag Folders**. Drag tags to a folder header or choose a destination beside a tag. Folder counts exclude archived and trashed pins and count each matching pin once. Dissolving a tag folder keeps all pin tags. Tag folders are encrypted in the vault. Search with `taggroup:summer` or find tags and folders in Quick Actions.
