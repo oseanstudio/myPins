@@ -1131,6 +1131,38 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(ShareOriginals.originals([trashed, pin, pin]), [media])
     }
 
+    @MainActor
+    func testStoreTransfersBeyondVisibleResultsAndRetainsConflicts() async throws {
+        let sourceURL = try makeTempDir(), destinationURL = try makeTempDir(), support = try makeTempDir()
+        let keys = MemoryKeyStore()
+        let source = try EncryptedVault(vaultURL: sourceURL, keyStore: keys)
+        let targetKeys = LocalVaultKeyStore(directory: support.appendingPathComponent("Vault Keys", isDirectory: true),
+                                            vaultURL: destinationURL)
+        let target = try EncryptedVault(vaultURL: destinationURL, keyStore: targetKeys)
+        let first = Clip(url: "https://example.org/first", folder: "A/One")
+        let second = Clip(url: "https://example.org/second", folder: "A/Two")
+        try await source.saveClip(first)
+        try await source.saveClip(second)
+        try await target.saveClip(first)
+        let store = try ClipStore(vaultURL: sourceURL, appSupportDirectory: support, keyStore: keys, searchResultLimit: 1)
+        await store.refreshStateFromVault()
+        let plan = await store.prepareTransfer(["A"])
+        let branch = try XCTUnwrap(plan)
+        XCTAssertEqual(branch.pins.count, 2)
+        var progress = [Int]()
+        let result = try await store.transferPins(branch.pins, to: destinationURL, move: true, branch: branch) {
+            progress.append($0)
+        }
+        XCTAssertEqual(progress, [1, 2])
+        XCTAssertEqual(result.count, 1)
+        XCTAssertTrue(result.retained)
+        XCTAssertTrue(store.folders.contains("A/One"))
+        let originals = try await source.loadAllClips()
+        XCTAssertEqual(originals.filter { $0.trashedAt == nil }.map(\.id), [first.id])
+        let saved = try await target.loadAllClips()
+        XCTAssertEqual(Set(saved.map(\.id)), [first.id, second.id])
+    }
+
     func testBranchTransferPreservesSharedPinsAndEmptyFolders() async throws {
         let source = try EncryptedVault(vaultURL: makeTempDir(), keyStore: MemoryKeyStore())
         let target = try EncryptedVault(vaultURL: makeTempDir(), keyStore: MemoryKeyStore())

@@ -81,6 +81,7 @@ private struct PinFolderMenu: ViewModifier {
     @State private var newFolderName = ""
     @State private var showsNewFolder = false
     @State private var editing = false
+    @State private var transfer: [Clip]?
 
     private func copy(_ text: String) {
         NSPasteboard.general.clearContents()
@@ -103,6 +104,11 @@ private struct PinFolderMenu: ViewModifier {
                     Button("Refresh Thumbnail", systemImage: "arrow.clockwise") { store.refreshThumbnail(clip) }
                 }
                 Button("Edit Pin…", systemImage: "pencil") { editing = true }
+                if clip.trashedAt == nil {
+                    Button("Transfer to Library…", systemImage: "folder.badge.arrow.forward") {
+                        transfer = store.transferSelection(for: clip)
+                    }.disabled(store.isBusy)
+                }
                 if clip.visual != nil {
                     Button("Show Similar Images First", systemImage: "photo.stack") { store.rankSimilar(to: clip) }
                 }
@@ -164,6 +170,7 @@ private struct PinFolderMenu: ViewModifier {
                     Task { await store.editClip(id: clip.id) { $0.trashedAt = $0.trashedAt == nil ? Date() : nil } }
                 }
             }
+            .pinTransferSheet($transfer, store: store)
             .sheet(isPresented: $editing) { PinEditor(store: store, pins: [clip]) }
             .newFolderAlert(visible: $showsNewFolder, name: $newFolderName, choose: move)
     }

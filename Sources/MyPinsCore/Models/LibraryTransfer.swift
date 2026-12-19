@@ -2,6 +2,21 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+public extension View {
+    func pinTransferSheet(_ pins: Binding<[Clip]?>, store: ClipStore) -> some View {
+        sheet(isPresented: Binding(get: { pins.wrappedValue != nil }, set: { if !$0 { pins.wrappedValue = nil } })) {
+            if let snapshot = pins.wrappedValue { LibraryTransfer(store: store, pins: snapshot) }
+        }
+    }
+}
+
+public extension ClipStore {
+    func transferSelection(for clip: Clip) -> [Clip] {
+        guard selection.contains(clip.id), selecting else { return [clip] }
+        return clips.filter { selection.contains($0.id) && $0.trashedAt == nil }
+    }
+}
+
 struct LibraryTransfer: View {
     @ObservedObject var store: ClipStore
     let pins: [Clip]

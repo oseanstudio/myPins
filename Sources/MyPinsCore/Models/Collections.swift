@@ -218,7 +218,22 @@ public struct MembershipMenu: View {
 
 public extension View {
     func mobileCollectionActions(_ clip: Clip, store: ClipStore) -> some View {
-        self.contextMenu {
+        modifier(MobilePinActions(store: store, clip: clip))
+    }
+}
+
+private struct MobilePinActions: ViewModifier {
+    @ObservedObject var store: ClipStore
+    let clip: Clip
+    @State private var transfer: [Clip]?
+
+    func body(content: Content) -> some View {
+        content.contextMenu {
+            if clip.trashedAt == nil {
+                Button("Transfer to Library…", systemImage: "folder.badge.arrow.forward") {
+                    transfer = store.transferSelection(for: clip)
+                }.disabled(store.isBusy)
+            }
             if !clip.media.isEmpty {
                 Button("Refresh Thumbnail", systemImage: "arrow.clockwise") { store.refreshThumbnail(clip) }
             }
@@ -250,6 +265,6 @@ public extension View {
                     Button(name) { Task { await store.moveClip(clip, toFolder: name) } }
                 }
             }
-        }
+        }.pinTransferSheet($transfer, store: store)
     }
 }
