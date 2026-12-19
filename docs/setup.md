@@ -242,6 +242,12 @@ myPins is inspired by [BasicClips](https://basicappleguy.com/basicappleblog/basi
 
 Enter a six-digit color such as `#5484EA` in search. Combine it with text or a collection filter. In Info, use a swatch to find similar colors, copy hex, RGB or HSL, or open Save Color with that swatch selected. Sample Visible Pins picks a color from the current results. New image analyses measure the share of each dominant color. Older palettes use their existing dominant-first order.
 
+## Collection canvases
+
+Open a single collection and switch to Canvas to arrange its pins. Changes to position, rotation and size stay in that collection. The library and multi-collection selections use the main canvas. A pin without a custom position inherits its main placement. Duplicate a collection to copy its layout and nested layouts while keeping the same pins. Edits to a shared pin’s content appear in both collections. Ink remains library-wide.
+
+Update all devices before editing layouts. Older versions can discard collection positions when writing the canvas.
+
 ## Collection views
 
 The layout menu includes Keep View When Switching Collections. Turn it off to return to Grid whenever you change collections. Each library remembers this preference on the current device.

@@ -70,12 +70,33 @@ struct PinEdit: Sendable {
     }
 }
 
+/// Limit undo conflicts to affected paths. A change on another board must
+/// survive replay. Never silently erase newer edits made to the copy.
+struct LayoutChange: Sendable {
+    let before: PinBoard.Layouts
+    let after: PinBoard.Layouts
+
+    var paths: Set<String> { Set(before.keys).union(after.keys) }
+
+    func apply(to board: inout PinBoard, redo: Bool) throws {
+        var layouts = board.collectionLayouts ?? [:]
+        let expected = redo ? before : after
+        let target = redo ? after : before
+        for path in paths {
+            guard layouts[path] == expected[path] else { throw PinEdit.Conflict.changed }
+            layouts[path] = target[path]
+        }
+        board.collectionLayouts = layouts.isEmpty ? nil : layouts
+    }
+}
+
 struct LibraryEdit: Sendable {
     let id = UUID()
     let title: String
     let pins: [PinEdit]
     var folders: (before: [String], after: [String])?
     var tags: (before: TagFolders, after: TagFolders)?
+    var layouts: LayoutChange?
 }
 
 struct LibraryHistory {

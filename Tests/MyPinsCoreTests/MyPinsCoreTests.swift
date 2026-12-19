@@ -199,7 +199,10 @@ final class MyPinsCoreTests: XCTestCase {
         var layout = PinBoard()
         layout.arrangeNew([clip.id])
         layout.transform([clip.id], around: .zero, translation: CGSize(width: 46, height: 21))
-        try await local.saveBoard(layout, changed: [clip.id])
+        var scoped = layout
+        scoped.transform([clip.id], around: .zero, scale: 1.5)
+        layout.commit(scoped, changed: [clip.id], path: "First launch")
+        try await local.saveBoard(layout, changes: ["": [clip.id], "First launch": [clip.id]])
         var line = InkStroke(pigment: .blue)
         line.append(CGPoint(x: 10, y: 40), width: 3)
         try await local.saveInk(InkEdit(added: [line], erased: []))
@@ -796,6 +799,64 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertTrue(dissolved.groups.isEmpty)
         let unchanged = try await index.search(query: "tag:Blue")
         XCTAssertEqual(unchanged.count, 2)
+    }
+
+    func testCollectionBoardsDuplicateNestedLayoutsAndMergeStaleEdits() async throws {
+        let dir = try makeTempDir()
+        let keys = MemoryKeyStore()
+        let mac = try EncryptedVault(vaultURL: dir, keyStore: keys)
+        let pin = Clip(url: "https://example.org/reference", folder: "Art/Study")
+        let id = pin.id
+        try await mac.saveClip(pin)
+        var root = PinBoard()
+        root.arrangeNew([id])
+        try await mac.saveBoard(root, changed: [id])
+        let oldData = try JSONEncoder().encode(root)
+        XCTAssertFalse(String(decoding: oldData, as: UTF8.self).contains("collectionLayouts"))
+        var legacy = try JSONDecoder().decode(PinBoard.self, from: oldData)
+        var child = legacy.projected(into: "Art/Study")
+        child.transform([id], around: .zero, translation: CGSize(width: 50, height: 27), scale: 2, angle: 0.5)
+        legacy.commit(child, changed: [id], path: "Art/Study")
+        try await mac.saveBoard(legacy, changes: ["Art/Study": [id]])
+        let plan = try await mac.changeCollections(.duplicate, selected: ["Art"])
+        let history = try XCTUnwrap(plan.history)
+        _ = try await mac.replay(history, redo: false)
+        let restored = try await mac.loadBoard()
+        XCTAssertEqual(restored, legacy)
+        _ = try await mac.replay(history, redo: true)
+
+        let phone = try EncryptedVault(vaultURL: dir, keyStore: keys)
+        let read = try await phone.loadBoard()
+        var stale = try XCTUnwrap(read)
+        XCTAssertEqual(stale.projected(into: "Art Copy/Study"), child)
+        XCTAssertEqual(stale.projected(into: "Art Copy"), root)
+        var original = stale
+        var moved = child
+        moved.transform([id], around: .zero, scale: 0.7)
+        original.commit(moved, changed: [id], path: "Art/Study")
+        try await mac.saveBoard(original, changes: ["Art/Study": [id]])
+        var copy = child
+        copy.transform([id], around: .zero, angle: 0.9)
+        stale.commit(copy, changed: [id], path: "Art Copy/Study")
+        let result = try await phone.saveBoard(stale, changes: ["Art Copy/Study": [id]])
+        XCTAssertEqual(result.projected(into: "Art/Study"), moved)
+        XCTAssertEqual(result.projected(into: "Art Copy/Study"), copy)
+        XCTAssertEqual(result.projected(into: nil), root)
+        do {
+            _ = try await mac.replay(history, redo: false)
+            XCTFail("Undo must preserve subsequent edits to a copied layout")
+        } catch PinEdit.Conflict.changed {}
+        let renamed = try await mac.changeCollections(.rename("Sketch"), selected: ["Art Copy"])
+        let current = try await phone.loadBoard()
+        XCTAssertEqual(current?.projected(into: "Sketch/Study"), copy)
+        XCTAssertNil(current?.collectionLayouts?["Art Copy/Study"])
+        _ = try await mac.replay(XCTUnwrap(renamed.history), redo: false)
+        let removed = try await mac.changeCollections(.remove, selected: ["Art Copy"])
+        let clean = try await phone.loadBoard()
+        XCTAssertNil(clean?.collectionLayouts?["Art Copy/Study"])
+        _ = try await mac.replay(XCTUnwrap(removed.history), redo: false)
+        let final = try await phone.loadBoard()
+        XCTAssertEqual(final, result)
     }
 
     func testDuplicateFolderKeepsOnePinAndAllExistingMemberships() async throws {

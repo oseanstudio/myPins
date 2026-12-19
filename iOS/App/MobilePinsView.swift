@@ -34,7 +34,7 @@ struct MobilePinsView: View {
     private var pins: some View {
         VStack(spacing: 0) {
             if canvas {
-                MobileCanvas(store: store)
+                MobileCanvas(store: store).id(store.canvasCollection)
             } else {
                 CollectionBar(store: store)
                 HStack(spacing: 0) {

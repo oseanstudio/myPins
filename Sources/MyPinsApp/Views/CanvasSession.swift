@@ -67,9 +67,10 @@ final class CanvasSession {
         guard let vault = store.vaultStatus?.vaultURL else { return }
         self.store = store
         let key = "PinBoard." + VaultCrypto.sha256Hex(Data(vault.standardizedFileURL.path.utf8))
-        if storageKey != key {
-            storageKey = key
-            board = UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode(PinBoard.self, from: $0) } ?? PinBoard()
+        let scopedKey = store.canvasCollection.map { key + "." + VaultCrypto.sha256Hex(Data($0.utf8)) } ?? key
+        if storageKey != scopedKey {
+            storageKey = scopedKey
+            board = UserDefaults.standard.data(forKey: scopedKey).flatMap { try? JSONDecoder().decode(PinBoard.self, from: $0) } ?? PinBoard()
             history = []
             future = []
             selection = []

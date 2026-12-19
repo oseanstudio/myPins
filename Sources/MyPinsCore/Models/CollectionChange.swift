@@ -22,6 +22,30 @@ enum CollectionChange: Sendable {
         var duplicate = false
         var history: LibraryEdit? = nil
 
+        func layoutChange(on board: PinBoard, clips: [Clip]) -> LayoutChange? {
+            let mappings = changed.filter { $0.key != $0.value }
+            let affected = Set(mappings.keys).union(mappings.values).subtracting([""])
+            let original = (board.collectionLayouts ?? [:]).filter { affected.contains($0.key) }
+            var next = original
+            if !duplicate {
+                for path in mappings.keys { next[path] = nil }
+            }
+            for (source, target) in mappings where !target.isEmpty {
+                var layout = original[source] ?? [:]
+                if duplicate {
+                    // Snapshot inherited positions too, including descendants and
+                    // hidden pins. Later root edits must not move either copy.
+                    for pin in clips where pin.paths.contains(where: { $0 == source || $0.hasPrefix(source + "/") }) {
+                        if layout[pin.id] == nil { layout[pin.id] = board.placements[pin.id] }
+                    }
+                    if !layout.isEmpty { next[source] = layout }
+                }
+                next[target] = layout.isEmpty ? nil : layout
+            }
+            guard original != next else { return nil }
+            return LayoutChange(before: original, after: next)
+        }
+
         func update(_ clip: inout Clip) -> Bool {
             guard clip.paths.contains(where: { changed[$0] != nil }) else { return false }
             if duplicate {

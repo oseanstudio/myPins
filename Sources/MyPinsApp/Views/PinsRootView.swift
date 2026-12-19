@@ -188,6 +188,7 @@ struct PinsRootView: View {
             Divider()
             if navigation.showCanvas {
                 PinCanvasView(store: store) { navigation.selectedClip = $0 }
+                    .id(store.canvasCollection)
                     .id(store.vaultStatus?.vaultURL)
             } else {
                 HStack(spacing: 0) {

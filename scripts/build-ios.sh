@@ -31,7 +31,7 @@ for app in "$guest" "$native"; do
 done
 lipo "$guest/myPinsLiveContainer" -verify_arch arm64
 [[ "$(plutil -extract CFBundleIdentifier raw "$guest/Info.plist")" == org.mypins.ios ]]
-[[ "$(plutil -extract CFBundleShortVersionString raw "$guest/Info.plist")" == "${MYPINS_IOS_VERSION:-0.6.14}" ]]
+[[ "$(plutil -extract CFBundleShortVersionString raw "$guest/Info.plist")" == "${MYPINS_IOS_VERSION:-0.6.15}" ]]
 
 mkdir -p "$stage/Payload" "$dist"
 ditto "$guest" "$stage/Payload/myPins.app"

@@ -611,11 +611,13 @@ public actor EncryptedVault {
     }
 
     func changeCollections(_ change: CollectionChange, selected: Set<String>) throws -> CollectionChange.Plan {
-        guard let masterKey else { throw EncryptedVaultError.vaultLocked }
+        guard masterKey != nil else { throw EncryptedVaultError.vaultLocked }
         let snapshot = try scanClips()
         guard !snapshot.downloadsPending else { throw CollectionChange.Failure.pending }
         let order = try collectionOrder()
         var plan = try change.plan(selected, paths: order + snapshot.clips.flatMap(\.paths))
+        let layouts = try plan.changed.contains(where: { $0.key != $0.value })
+            ? loadBoard().flatMap { plan.layoutChange(on: $0, clips: snapshot.clips) } : nil
         var edits = [PinEdit]()
         var originals = [Clip]()
         do {
@@ -629,15 +631,31 @@ public actor EncryptedVault {
             }
             if !plan.archive {
                 guard try collectionOrder() == order else { throw CollectionChange.Failure.pending }
-                try files.write(VaultCrypto.seal(encoder.encode(plan.order), using: masterKey), to: collectionURL)
+                try writeCollections(plan.order, layouts: layouts, redo: true)
             }
         } catch {
             for original in originals { try? saveClip(original) }
             throw error
         }
         plan.history = LibraryEdit(title: plan.archive ? "Archive Pins" : "Change Collections", pins: edits,
-                                   folders: plan.archive ? nil : (order, plan.order))
+                                   folders: plan.archive ? nil : (order, plan.order), layouts: layouts)
         return plan
+    }
+
+    private func writeCollections(_ order: [String], layouts: LayoutChange?, redo: Bool) throws {
+        guard let masterKey else { throw EncryptedVaultError.vaultLocked }
+        let data = try VaultCrypto.seal(encoder.encode(order), using: masterKey)
+        guard let layouts else { return try files.write(data, to: collectionURL) }
+        guard let original = try loadBoard() else { throw PinEdit.Conflict.changed }
+        var board = original
+        try layouts.apply(to: &board, redo: redo)
+        try writeBoard(board)
+        do {
+            try files.write(data, to: collectionURL)
+        } catch {
+            try writeBoard(original)
+            throw error
+        }
     }
 
     private var boardURL: URL { vaultURL.appendingPathComponent("canvas.enc") }
@@ -660,15 +678,22 @@ public actor EncryptedVault {
     // Merge only committed changes so filtering the library never drops hidden cards.
     @discardableResult
     func saveBoard(_ incoming: PinBoard, changed: Set<UUID>) throws -> PinBoard {
-        guard let masterKey else { throw EncryptedVaultError.vaultLocked }
+        try saveBoard(incoming, changes: ["": changed])
+    }
+
+    @discardableResult
+    func saveBoard(_ incoming: PinBoard, changes: [String: Set<UUID>]) throws -> PinBoard {
         var board = try loadBoard() ?? incoming
-        for id in changed {
-            if let placement = incoming.placements[id] { board.placements[id] = placement }
-        }
+        board.merge(incoming, changes: changes)
         board.resetViewport()
+        try writeBoard(board)
+        return board
+    }
+
+    private func writeBoard(_ board: PinBoard) throws {
+        guard let masterKey else { throw EncryptedVaultError.vaultLocked }
         let sealed = try VaultCrypto.seal(encoder.encode(board), using: masterKey)
         try files.write(sealed, to: boardURL)
-        return board
     }
 
     public func saveClip(_ clip: Clip) throws {
@@ -835,7 +860,7 @@ public actor EncryptedVault {
         do {
             for pin in replacements { try saveClip(pin); written += 1 }
             if let folders = edit.folders {
-                try files.write(VaultCrypto.seal(encoder.encode(redo ? folders.after : folders.before), using: masterKey), to: collectionURL)
+                try writeCollections(redo ? folders.after : folders.before, layouts: edit.layouts, redo: redo)
             } else if let tags = edit.tags {
                 try files.write(VaultCrypto.seal(encoder.encode(redo ? tags.after : tags.before), using: masterKey), to: tagsURL)
             }

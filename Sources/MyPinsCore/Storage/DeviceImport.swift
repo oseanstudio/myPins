@@ -82,7 +82,12 @@ extension EncryptedVault {
         if let layout = board {
             let stored = try loadBoard() ?? PinBoard()
             let missing = Set(layout.placements.keys).subtracting(stored.placements.keys)
-            if !missing.isEmpty { try saveBoard(layout, changed: missing) }
+            var changes: [String: Set<UUID>] = missing.isEmpty ? [:] : ["": missing]
+            for (path, positions) in layout.collectionLayouts ?? [:] {
+                let additions = Set(positions.keys).subtracting((stored.collectionLayouts?[path] ?? [:]).keys)
+                if !additions.isEmpty { changes[path] = additions }
+            }
+            if !changes.isEmpty { try saveBoard(layout, changes: changes) }
         }
         let strokes = try await source.loadInk()
         if !strokes.isEmpty {

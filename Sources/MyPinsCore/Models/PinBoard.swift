@@ -27,6 +27,46 @@ public struct PinBoard: Codable, Equatable, Sendable {
 
     public static let card = CGSize(width: 210, height: 174)
     public var placements: [UUID: Placement] = [:]
+    // Optional for libraries written before collection layouts. The root is
+    // still the fallback for any card without a collection-specific position.
+    typealias Layouts = [String: [UUID: Placement]]
+    var collectionLayouts: Layouts?
+
+    func projected(into path: String?) -> PinBoard {
+        var result = self
+        result.collectionLayouts = nil
+        if let path, let overrides = collectionLayouts?[path] {
+            result.placements.merge(overrides) { _, local in local }
+        }
+        return result
+    }
+
+    mutating func merge(_ incoming: PinBoard, changes: [String: Set<UUID>]) {
+        for (path, ids) in changes {
+            if path.isEmpty {
+                for id in ids {
+                    if let value = incoming.placements[id] { placements[id] = value }
+                }
+            } else if let source = incoming.collectionLayouts?[path] {
+                if collectionLayouts == nil { collectionLayouts = [:] }
+                for id in ids {
+                    if let value = source[id] { collectionLayouts?[path, default: [:]][id] = value }
+                }
+            }
+        }
+    }
+
+    mutating func commit(_ layout: PinBoard, changed: Set<UUID>, path: String?) {
+        if let path {
+            if collectionLayouts == nil { collectionLayouts = [:] }
+            for id in changed {
+                if let value = layout.placements[id] { collectionLayouts?[path, default: [:]][id] = value }
+            }
+        } else {
+            merge(layout, changes: ["": changed])
+        }
+    }
+
     public var origin = CGPoint.zero
     public private(set) var zoom: CGFloat = 1
     private var columns = 4

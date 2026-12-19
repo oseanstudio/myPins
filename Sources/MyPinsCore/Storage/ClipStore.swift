@@ -81,6 +81,7 @@ public final class ClipStore: ObservableObject {
         vaultRevision += 1
         defer { isBusy = false }
         do {
+            if edit.folders != nil { try await drainBoard(vault) }
             let pins = try await vault.replay(edit, redo: redo)
             guard self.vault === vault, isUnlocked else { return }
             if (redo ? history.redo.last : history.undo.last)?.id == edit.id { history.finish(redoing: redo) }
@@ -89,6 +90,7 @@ public final class ClipStore: ObservableObject {
                 try await searchIndex.upsert(pin)
             }
             try await reloadLibrary(for: vault)
+            if edit.layouts != nil { await refreshBoard(vault, ids: []) }
             lastError = nil
         } catch PinEdit.Conflict.changed {
             guard self.vault === vault else { return }
@@ -103,6 +105,17 @@ public final class ClipStore: ObservableObject {
     }
     @Published public private(set) var clips: [Clip] = []
     @Published public private(set) var board = PinBoard()
+    private var libraryBoard = PinBoard() {
+        didSet { projectBoard() }
+    }
+    // Match the displayed search results, not a pending sidebar selection.
+    public var canvasCollection: String? {
+        galleryScope.folders.count == 1 ? galleryScope.folders.first : nil
+    }
+    private func projectBoard() {
+        let projected = libraryBoard.projected(into: canvasCollection)
+        if board != projected { board = projected }
+    }
     @Published public private(set) var boardError: String?
     @Published public private(set) var ink: [InkStroke] = []
     @Published public private(set) var inkError: String?
@@ -110,7 +123,7 @@ public final class ClipStore: ObservableObject {
     private var inkRevision = 0
     private var writingInk = false
     private var boardRevision = 0
-    private var pendingBoardChanges: Set<UUID> = []
+    private var pendingBoardChanges: [String: Set<UUID>] = [:]
     @Published public private(set) var recentClips: [Clip] = []
     @Published private(set) var sidebarCounts = SidebarCounts()
     @Published public private(set) var folders: [String] = []
@@ -184,7 +197,11 @@ public final class ClipStore: ObservableObject {
     private var previewTask: Task<Void, Never>?
     private var activePreviewInputURL: URL?
     private var searchRevision = 0
-    private(set) var galleryScope = GalleryScope()
+    private(set) var galleryScope = GalleryScope() {
+        didSet {
+            if oldValue.folders != galleryScope.folders { projectBoard() }
+        }
+    }
     let galleryMemory = GalleryMemory()
     private var vaultRevision = 0
     private var pendingArchives = 0
@@ -296,7 +313,7 @@ public final class ClipStore: ObservableObject {
            SortMode.browseModes.contains(mode) {
             preferences.sortMode = mode
         }
-        board = PinBoard()
+        libraryBoard = PinBoard()
         pendingBoardChanges.removeAll()
         inkRevision += 1
         inkQueue.removeAll()
@@ -517,7 +534,7 @@ public final class ClipStore: ObservableObject {
             }
             #endif
             guard self.vault === vault, revision == boardRevision else { return }
-            if board != layout { board = layout }
+            if libraryBoard != layout { libraryBoard = layout }
             boardError = nil
         } catch {
             guard self.vault === vault, revision == boardRevision else { return }
@@ -529,20 +546,18 @@ public final class ClipStore: ObservableObject {
         guard let vault, isUnlocked, !changed.isEmpty else { return }
         boardRevision += 1
         let revision = boardRevision
-        var snapshot = layout
-        snapshot.resetViewport()
-        board = snapshot
-        pendingBoardChanges.formUnion(changed)
+        libraryBoard.commit(layout, changed: changed, path: canvasCollection)
+        pendingBoardChanges[canvasCollection ?? "", default: []].formUnion(changed)
         Task { await flushBoard(vault, revision: revision) }
     }
 
     private func flushBoard(_ vault: EncryptedVault, revision: Int) async {
         guard self.vault === vault, revision == boardRevision, !pendingBoardChanges.isEmpty else { return }
         do {
-            let saved = try await vault.saveBoard(board, changed: pendingBoardChanges)
+            let saved = try await vault.saveBoard(libraryBoard, changes: pendingBoardChanges)
             guard self.vault === vault, revision == boardRevision else { return }
             pendingBoardChanges.removeAll()
-            board = saved
+            libraryBoard = saved
             boardError = nil
         } catch {
             guard self.vault === vault, revision == boardRevision else { return }
@@ -1160,9 +1175,17 @@ public final class ClipStore: ObservableObject {
         } catch { lastError = error.localizedDescription }
     }
 
+    private func drainBoard(_ vault: EncryptedVault) async throws {
+        await flushBoard(vault, revision: boardRevision)
+        guard self.vault === vault, isUnlocked, pendingBoardChanges.isEmpty else {
+            throw CollectionChange.Failure.pending
+        }
+    }
+
     func changeCollections(_ action: CollectionChange, selected: Set<String>) async {
         guard isUnlocked, let vault else { return }
         do {
+            try await drainBoard(vault)
             let plan = try await vault.changeCollections(action, selected: selected)
             guard self.vault === vault, isUnlocked else { return }
             if let edit = plan.history { history.record(edit) }
