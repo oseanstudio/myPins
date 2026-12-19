@@ -159,6 +159,51 @@ public struct PinGallery<Card: View>: View {
         }
     }
 
+    @AppStorage("galleryKeys") private var mapping = GalleryAction.defaults
+    @State private var refresh = UUID()
+
+    private func perform(_ press: KeyPress) -> KeyPress.Result {
+        guard press.modifiers.isEmpty, let index = GalleryAction.bindings(mapping).firstIndex(of: press.key.character)
+        else { return .ignored }
+        let action = GalleryAction.allCases[index]
+        if action == .inspect { inspector = true; return .handled }
+        let selected = store.clips.filter { store.selection.contains($0.id) }
+        guard store.selecting, let first = selected.first, store.selectedFilter != .trash else { return .ignored }
+        switch action {
+        case .inspect, .collection: inspector = true
+        case .author: editField = .author; editor = true
+        case .tags: editField = .tags; editor = true
+        case .notes where selected.count == 1: editField = .notes; editor = true
+        case .link where selected.count == 1: editField = .url; editor = true
+        case .favorite:
+            let favorite = !selected.allSatisfy(\.isFavorite)
+            Task { _ = await store.batch(selected.map(\.id)) { _, pin in pin.isFavorite = favorite } }
+        case .copy:
+            let text = selected.map { "mypins://item/" + $0.id.uuidString }.joined(separator: "\n")
+            #if os(macOS)
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+            #else
+            UIPasteboard.general.string = text
+            #endif
+        case .similar where first.visual != nil: store.rankSimilar(to: first)
+        case .analyze where selected.count == 1: Task { await store.analyzeImage(first) }
+        case .navigate:
+            store.selecting = false
+            store.searchQuery = ""
+            store.selectedFilter = .all
+            store.selectedFolder = first.folder
+            Task { try? await store.reloadSearchResults() }
+        case .thumbnail:
+            for pin in selected {
+                for media in pin.media { store.thumbnailCache.removeObject(forKey: media.thumbnailID as NSString) }
+            }
+            refresh = UUID()
+        default: return .ignored
+        }
+        return .handled
+    }
+
     private var standard: some View {
         GeometryReader { proxy in
             let clips = store.clips
@@ -193,27 +238,14 @@ public struct PinGallery<Card: View>: View {
                 }
                 }
                 .frame(maxWidth: .infinity, alignment: .topLeading)
+                .id(refresh)
                 #if os(macOS)
                 .modifier(GalleryMarquee(store: store, frames: frames, clips: clips))
                 #endif
             }
             .focusable()
             .focused($galleryFocused)
-            .onKeyPress(keys: ["i","a","t","m","u","c"]) { press in
-                guard press.modifiers.isEmpty else { return .ignored }
-                if press.key == "i" { inspector = true; return .handled }
-                guard store.selecting, !store.selection.isEmpty, store.selectedFilter != .trash else { return .ignored }
-                if press.key == "c" { inspector = true; return .handled }
-                switch press.key {
-                case "a": editField = .author
-                case "t": editField = .tags
-                case "m" where store.selection.count == 1: editField = .notes
-                case "u" where store.selection.count == 1: editField = .url
-                default: return .ignored
-                }
-                editor = true
-                return .handled
-            }
+            .onKeyPress(characters: .lowercaseLetters, phases: .down, action: perform)
             .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow]) { press in
                 guard !clips.isEmpty, press.modifiers.intersection([.command, .option, .control]).isEmpty else {
                     return .ignored

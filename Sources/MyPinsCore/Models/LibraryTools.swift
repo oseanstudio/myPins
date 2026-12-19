@@ -3,6 +3,7 @@ import SwiftUI
 
 struct LibraryTools: View {
     @ObservedObject var store: ClipStore
+    @State private var keys = false
     @State private var cleanup = false
     @State private var rebuilding = false
     @State private var filtering = false
@@ -34,6 +35,7 @@ struct LibraryTools: View {
             Button("Import Links", systemImage: "link.badge.plus") { importLinks = true }
             Button("Slideshow", systemImage: "play.rectangle") { slideshow = true }
             Divider()
+            Button("Gallery Shortcuts", systemImage: "keyboard") { keys = true }
             Button("Quick Actions", systemImage: "command") { commands = true }
             Button("Search by Meaning", systemImage: "sparkle.magnifyingglass") { finding = true }
             Button("Select Pins", systemImage: "checkmark.circle") { store.selecting = true }
@@ -119,6 +121,7 @@ struct LibraryTools: View {
                 .keyboardShortcut("k", modifiers: .command)
                 .frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
         }
+        .sheet(isPresented: $keys) { GalleryKeySettings() }
         .sheet(isPresented: $cleanup) { LibraryCleanup(store: store) }
         .sheet(isPresented: $filtering) { SmartFilters(store: store) }
         .sheet(isPresented: $reviewNotes) { NoteReview(store: store) }

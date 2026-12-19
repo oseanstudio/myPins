@@ -871,6 +871,16 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: file), Data("two".utf8))
     }
 
+    func testGalleryKeyReassignment() {
+        let keys = GalleryAction.defaults
+        XCTAssertEqual(GalleryAction.allCases.count, keys.count)
+        let swapped = GalleryAction.assign("t", at: 0, in: keys)
+        XCTAssertTrue(swapped.hasPrefix("tai"))
+        let off = GalleryAction.assign("-", at: 0, in: swapped)
+        XCTAssertEqual(GalleryAction.bindings(off).first, "-")
+        XCTAssertEqual(GalleryAction.bindings("invalid"), Array(keys))
+    }
+
     func testSelectionInfoAndKeyboardGeometry() {
         let a = Clip(url: "a", tags: ["red", "blue"], folder: "One")
         var b = Clip(url: "b", tags: ["red"], folder: "Two")

@@ -14,6 +14,8 @@ In **References**, drop a folder to connect it. Choose **Search by Meaning** in 
 
 Use **Info** beside the collection bar for the current view or a selection. Select one image to read camera and exposure details when available. This can download the selected original. Selecting several pins shows total size, shared tags, common collections and suggestions from analyzed images. **Copy** can copy filenames, item links or references for an assistant.
 
+Use **… → Gallery Shortcuts** to reassign or disable individual letters. Assigning a letter that is in use swaps the two actions. These shortcuts stay inside the gallery. They do not register system-wide hotkeys.
+
 When the gallery has keyboard focus, use arrows to move and Shift with arrows to extend or shrink the selection. On Mac, enter **Select Pins** and drag a rectangle over cards. Hold Shift or Command while dragging to add to the selection.
 
 | Key | Action |
@@ -22,6 +24,9 @@ When the gallery has keyboard focus, use arrows to move and Shift with arrows to
 | C | Open Info to move selected pins to a collection |
 | A or T | Edit the author or tags for selected pins |
 | U or M | Edit the source URL or notes of a single selected pin |
+| F or L | Toggle favorite or copy item links |
+| S or R | Rank similar images or regenerate the selected image’s suggestions |
+| G or O | Go to the primary collection or refresh thumbnails |
 | ⌘N | Create an encrypted note on Mac |
 
 Open a PDF to search and navigate its pages. In a video, step through frames and choose **Cover → Use Current Frame** to set the gallery thumbnail. Choose **Reset Cover** to undo it. Audio and video support speeds from 0.25× to 2×.
