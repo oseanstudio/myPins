@@ -230,6 +230,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             let alert = NSAlert()
             alert.messageText = links.count == 1 ? "Save from " + host + "?" : "Save \(links.count) links?"
             alert.informativeText = links.count == 1 ? link.absoluteString : Set(links.compactMap(\.host)).sorted().joined(separator: ", ")
+            var sourcePage: URL?
+            if let source = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "source" })?.value,
+               links.count == 1, let page = URL(string: source), page.host?.isEmpty == false,
+               ["https","http"].contains(page.scheme?.lowercased()), page.user == nil, page.password == nil {
+                sourcePage = page
+                alert.informativeText += "\n\nSource page\n" + page.absoluteString
+            }
             var selectedText: String?
             if let item = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "noteDigest" }) {
                 guard links.count == 1, let digest = item.value, digest.count == 64 else { return }
@@ -263,7 +270,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             }
             for item in links {
                 guard store.isUnlocked, store.vaultStatus?.vaultURL == folder else { break }
-                let saved = await store.savePost(rawURL: item.absoluteString, folder: index > 0 ? folders[index - 1] : nil, archiveInBackground: links.count == 1)
+                let saved = await store.savePost(rawURL: item.absoluteString, folder: index > 0 ? folders[index - 1] : nil, archiveInBackground: links.count == 1, sourcePage: sourcePage)
                 if saved == nil { showCapture(); break }
             }
         }

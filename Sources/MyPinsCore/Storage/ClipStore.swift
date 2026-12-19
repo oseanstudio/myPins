@@ -641,6 +641,7 @@ public final class ClipStore: ObservableObject {
         attachedImageMime: String = "image/png",
         attachedFile: PinAttachment? = nil,
         archiveInBackground: Bool = false,
+        sourcePage: URL? = nil,
         pinID: UUID = UUID()
     ) async -> Clip? {
         guard !isBusy, let vault else { return nil }
@@ -731,7 +732,7 @@ public final class ClipStore: ObservableObject {
             } else {
                 archiveStatus = archivedMedia.isEmpty ? draft.archiveStatus : .complete
             }
-            let clip = Clip(
+            var record = Clip(
                 id: pinID,
                 url: draft.url,
                 title: draft.title,
@@ -748,6 +749,12 @@ public final class ClipStore: ObservableObject {
                 usedStructuredExtraction: draft.usedStructuredExtraction,
                 folder: canonicalFolder(folder)
             )
+
+            if let sourcePage, sourcePage.absoluteString != record.url, let host = sourcePage.host, !host.isEmpty,
+               ["http","https"].contains(sourcePage.scheme?.lowercased()), sourcePage.user == nil, sourcePage.password == nil {
+                record.sourceLinks = [sourcePage.absoluteString]
+            }
+            let clip = record
 
             if appearance.bool(forKey: "reuseLocalFiles"), notes.isEmpty, chosenHandle == nil,
                clip.url == Clip.clipboardImageURL || clip.url == Clip.clipboardFileURL,

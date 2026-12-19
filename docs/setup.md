@@ -10,6 +10,8 @@ Drop folders on another folder to nest them, or at the top edge of a row to inse
 
 Save a direct HLS link or a page with an exposed on-demand playlist. myPins downloads supported unencrypted presentations when saving, including MPEG-TS and fragmented MP4 with separate audio. It stores the resulting MP4 in the encrypted library. Live broadcasts, protected streams, discontinuities and oversized media are skipped. A saved source link is not proof that a video was archived.
 
+Choose **Quick Save** in the browser toolbar to enable Option-right-click for media on the current page. On supported X and Instagram posts, a save button appears in the feed. Option-right-click an image to keep its source page with the media. Press Escape or reload to remove the controls. This uses the existing active-tab permission.
+
 The browser picker can list public playlists for blob-backed players. Right-click selected text to copy it and confirm a new note in myPins. Only the source URL and a digest travel in the app link.
 
 ## Visual library

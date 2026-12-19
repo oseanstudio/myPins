@@ -38,11 +38,96 @@ function dragPanel() {
   return true;
 }
 
+// Installed only by a toolbar click on this page, removed by Esc or navigation.
+function quickSave() {
+  if (globalThis.myPinsQuickStop) { globalThis.myPinsQuickStop(); return false; }
+  const social = /^(?:www\.|mobile\.)?(?:x\.com|twitter\.com|instagram\.com)$/i.test(location.hostname);
+  const buttons = new Map();
+  function link(value) {
+    try {
+      const url = new URL(value);
+      if (/^https?:$/.test(url.protocol) && !url.username && !url.password && url.href.length<8000) return url.href;
+    } catch {}
+  }
+  function post(article) {
+    if (!social || !article) return;
+    for (const anchor of article.querySelectorAll("a[href]")) {
+      const url = new URL(anchor.href,location.href);
+      if (url.origin!==location.origin) continue;
+      const path = url.pathname.match(/^\/(?:[\w]+\/status\/\d+|(?:p|reel)\/[\w-]+)(?=\/|$)/);
+      if (path) return url.origin+path[0];
+    }
+    if (/^\/(?:p|reel)\//.test(location.pathname)) return location.origin+location.pathname;
+  }
+  function launch(value,source) {
+    const url=link(value);
+    if (!url) return;
+    const destination="mypins://capture?url="+encodeURIComponent(url);
+    location.href = destination + (link(source) && source!==url ? "&source="+encodeURIComponent(source) : "");
+  }
+  function pick(event) {
+    if (!event.isTrusted || !event.altKey) return;
+    const stack = document.elementsFromPoint(event.clientX,event.clientY);
+    const element=stack.find(el=>el.matches("img, video"));
+    const media=element && !element.mediaKeys && (link(element.currentSrc) || link(element.src));
+    const source=post(element?.closest("article")) || location.origin+location.pathname;
+    const target=media || (element ? source : link(stack.find(el=>el.matches("a[href]"))?.href));
+    if (!target) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    launch(target,media ? source : undefined);
+  }
+  let timer;
+  function scan() {
+    timer=undefined;
+    for (const [node,button] of buttons) {
+      if (!node.isConnected || !button.isConnected) { button.remove(); buttons.delete(node); }
+    }
+    for (const article of document.querySelectorAll("article")) {
+      if (buttons.has(article) || !post(article)) continue;
+      const button=document.createElement("button");
+      button.type="button";
+      button.textContent="Save to myPins";
+      button.style.cssText="cursor:pointer;padding:5px 10px;margin:4px;border:0;border-radius:20px;background:#126bd8;color:white;font:600 13px system-ui";
+      button.onclick=event=>{
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.isTrusted) launch(post(article));
+      };
+      const group=article.querySelector('[role="group"]');
+      (group || article).append(button);
+      buttons.set(article,button);
+    }
+  }
+  const observer=new MutationObserver(()=>{ if (timer===undefined) timer=setTimeout(scan,250); });
+  function escape(event) { if (event.key==="Escape") stop(); }
+  function stop() {
+    observer.disconnect();
+    clearTimeout(timer);
+    for (const button of buttons.values()) button.remove();
+    buttons.clear();
+    document.removeEventListener("contextmenu",pick,true);
+    document.removeEventListener("keydown",escape,true);
+    delete globalThis.myPinsQuickStop;
+  }
+  globalThis.myPinsQuickStop=stop;
+  document.addEventListener("contextmenu",pick,true);
+  document.addEventListener("keydown",escape,true);
+  if (social) { scan(); observer.observe(document.body,{childList:true,subtree:true}); }
+  return true;
+}
+
 function pageTools(tab) {
   const run = async (func,...args) => (await api.scripting.executeScript({target:{tabId:tab.id},func,args}))[0].result;
   const active = async () => {
     const [current] = await api.tabs.query({active:true,currentWindow:true});
     if (current.id !== tab.id || current.url !== tab.url || !safe(tab.url)) throw Error("Changed tab");
+  };
+  get("quick").onclick = async () => {
+    try {
+      await active();
+      message(await run(quickSave) ? "Option + right-click media to save. Press Esc to turn off." : "Quick Save is off.");
+    } catch { message("This page does not allow Quick Save."); }
   };
   get("target").onclick = async () => {
     try { await active(); if (await run(dragPanel)) window.close(); else message("Drop panel closed."); }
