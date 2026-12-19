@@ -21,7 +21,8 @@ const chrome = {
   scripting:{executeScript:async({func})=>[{result:func()}]}
 };
 async function run() {
-  await vm.runInNewContext(fs.readFileSync(path.join(__dirname,"../Browser/picker.js"),"utf8"),{chrome,document,URL});
+  const env=vm.createContext({chrome,document,URL});
+  for (const file of ["tools.js","picker.js"]) await vm.runInContext(fs.readFileSync(path.join(__dirname,"../Browser",file),"utf8"),env);
   assert.equal(buttons.length,26);
   controls.pick.onclick();
   await controls.save.onclick();
@@ -39,6 +40,28 @@ async function run() {
   assert.deepEqual(sent[2].searchParams.getAll("url"),["https://example.org/0"]);
   controls.clear.onclick();
   assert.equal(controls.save.disabled,true);
+  const frames=[];
+  controls.image.getContext=()=>({drawImage(){}});
+  document.createElement=()=>({getContext:()=>({drawImage:(_,x,y,w,h,dx,dy)=>frames.push([y,h,dy])})});
+  let restored=false;
+  chrome.scripting.executeScript=async({args})=>[{result:args.length===0 ? {height:1450,view:600} :
+    args.length===1 ? (restored=true) : Math.min(850,args[0])}];
+  chrome.tabs.captureVisibleTab=async()=>"data:";
+  env.fetch=async()=>({blob:async()=>({})});
+  env.createImageBitmap=async()=>({width:1600,height:1200,close(){}});
+  env.setTimeout=fn=>fn();
+  await controls.full.onclick();
+  assert.equal(restored,true);
+  assert.deepEqual(frames,[[0,1200,0],[0,1200,1200],[700,500,2400]]);
+  assert.equal(controls.image.height,2900);
+  controls.image.getBoundingClientRect=()=>({left:0,top:0,width:160,height:290});
+  controls.image.setPointerCapture=()=>{};
+  controls.image.onpointerdown({clientX:100,clientY:100});
+  controls.image.onpointerup({clientX:20,clientY:50});
+  assert.equal(controls.image.width,800);
+  assert.equal(controls.image.height,500);
+  controls.reset.onclick();
+  assert.equal(controls.image.height,2900);
   console.log("Picker selection, safety, limits and filters passed");
 }
 run().catch(error=>{ console.error(error); process.exitCode=1; });

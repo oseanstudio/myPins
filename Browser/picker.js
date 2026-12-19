@@ -23,16 +23,7 @@ async function start() {
   get("page").disabled = !safe(tab.url);
   get("page").onclick = () => send([tab.url]);
   get("save").onclick = () => send([...selected]);
-  get("shot").onclick = async () => {
-    try {
-      const [current] = await api.tabs.query({active:true,currentWindow:true});
-      if (current.id !== tab.id || !safe(current.url)) return message("Open a web page first.");
-      const data = await api.tabs.captureVisibleTab(tab.windowId, {format:"png"});
-      const blob = await (await fetch(data)).blob();
-      await navigator.clipboard.write([new ClipboardItem({"image/png":blob})]);
-      message("Screenshot copied. Open myPins and click Save.");
-    } catch { message("This browser could not copy the screenshot."); }
-  };
+  pageTools(tab);
   if (!safe(tab.url)) return message("Open a web page to select images.");
   const [{result}] = await api.scripting.executeScript({
     target:{tabId:tab.id}, func:() => {

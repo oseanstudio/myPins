@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Save to myPins",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Send a page, link, image or video to myPins on this Mac.",
   "permissions": [
     "contextMenus",

@@ -1,0 +1,137 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+function dragPanel() {
+  if (globalThis.myPinsStop) { globalThis.myPinsStop(); return false; }
+  const panel = document.createElement("div");
+  panel.textContent = "Drop to save in myPins • Esc to close";
+  panel.style.cssText = "position:fixed;z-index:2147483647;right:20px;bottom:20px;background:#126bd8;color:white;font:600 15px system-ui;border-radius:16px;padding:32px;box-shadow:0 5px 32px #0004;cursor:pointer";
+  let source;
+  function track(e) {
+    source = null;
+    if (!e.isTrusted) return;
+    const stack = document.elementsFromPoint(e.clientX,e.clientY);
+    const media = stack.find(el=>el.matches("img,video"));
+    source = media?.currentSrc || media?.src || stack.find(el=>el.matches("a[href]"))?.href;
+  }
+  function escape(e) { if (e.key === "Escape") stop(); }
+  function stop() {
+    document.removeEventListener("keydown",escape,true);
+    document.removeEventListener("dragstart",track,true);
+    panel.remove();
+    delete globalThis.myPinsStop;
+  }
+  globalThis.myPinsStop = stop;
+  document.addEventListener("keydown",escape,true);
+  document.addEventListener("dragstart",track,true);
+  panel.onclick = stop;
+  panel.ondragover = e => e.preventDefault();
+  panel.ondrop = e => {
+    e.preventDefault();
+    if (!e.isTrusted) return;
+    try {
+      const url = new URL(source || e.dataTransfer.getData("text/uri-list").split("\n")[0]);
+      if (!/^https?:$/.test(url.protocol) || url.username || url.password || url.href.length > 8000) return;
+      stop();
+      location.href = "mypins://capture?url=" + encodeURIComponent(url.href);
+    } catch {}
+  };
+  document.body.append(panel);
+  return true;
+}
+
+function pageTools(tab) {
+  const run = async (func,...args) => (await api.scripting.executeScript({target:{tabId:tab.id},func,args}))[0].result;
+  const active = async () => {
+    const [current] = await api.tabs.query({active:true,currentWindow:true});
+    if (current.id !== tab.id || current.url !== tab.url || !safe(tab.url)) throw Error("Changed tab");
+  };
+  get("target").onclick = async () => {
+    try { await active(); if (await run(dragPanel)) window.close(); else message("Drop panel closed."); }
+    catch { message("This page does not allow drag to save."); }
+  };
+  get("note").onclick = async () => {
+    try {
+      await active();
+      const text = await run(()=>window.getSelection()?.toString().trim());
+      if (!text) return message("Select some text on the page first.");
+      await navigator.clipboard.writeText(text.replace(/[ \t]*\n[ \t]*\n+/g,"\n\n")+"\n\n"+tab.url);
+      message("Paste into a new myPins note with ⌘N.");
+    } catch { message("Could not copy the selection."); }
+  };
+  const canvas = get("image");
+  let original, start;
+  function preview(x=0,y=0,w=original.width,h=original.height) {
+    canvas.width=w; canvas.height=h;
+    canvas.getContext("2d").drawImage(original,x,y,w,h,0,0,w,h);
+  }
+  function point(e) {
+    const rect = canvas.getBoundingClientRect();
+    const unit = v => Math.max(0, Math.min(1,v));
+    return [unit((e.clientX-rect.left)/rect.width)*canvas.width,unit((e.clientY-rect.top)/rect.height)*canvas.height].map(Math.round);
+  }
+  canvas.onpointerdown = e => { canvas.setPointerCapture(e.pointerId); start=point(e); };
+  canvas.onpointerup = e => {
+    if (!start) return;
+    const [x,y]=point(e), [a,b]=start;
+    start=null;
+    if (Math.abs(x-a)<3 || Math.abs(y-b)<3) return;
+    const copy = document.createElement("canvas");
+    copy.width=canvas.width; copy.height=canvas.height;
+    copy.getContext("2d").drawImage(canvas,0,0);
+    canvas.width=Math.abs(x-a); canvas.height=Math.abs(y-b);
+    canvas.getContext("2d").drawImage(copy,-Math.min(a,x),-Math.min(b,y));
+  };
+  get("reset").onclick = ()=>preview();
+  get("close").onclick = ()=>{
+    original=null; canvas.width=0; get("capture").hidden=true; get("grid").hidden=false;
+    message("Capture closed.");
+  };
+  get("copy").onclick = async ()=>{
+    try {
+      const blob=new Promise(resolve=>canvas.toBlob(resolve));
+      await navigator.clipboard.write([new ClipboardItem({"image/png":blob})]);
+      message("Screenshot copied. Open myPins and click Save.");
+    } catch { message("Unable to copy. Try a smaller area."); }
+  };
+  async function capture(full) {
+    get("shot").disabled=get("full").disabled=true;
+    get("close").onclick();
+    let state;
+    try {
+      await active();
+      state=await run(()=>({height:document.documentElement.scrollHeight,view:innerHeight,x:scrollX,y:scrollY,time:performance.timeOrigin}));
+      const total=full?Math.max(state.height,state.view):state.view;
+      if (!state.view || total>state.view*24) throw Error();
+      const result=document.createElement("canvas");
+      for(let offset=0;offset<total;offset+=state.view) {
+        message("Capturing "+(1+offset/state.view)+" of "+Math.ceil(total/state.view)+"…");
+        await active();
+        const top=full?await run((y,t)=>{
+          if (performance.timeOrigin!==t) return -1;
+          scrollTo({top:y,left:0,behavior:"instant"}); return scrollY;
+        },offset,state.time):0;
+        if (top<0 || top>offset || top+state.view<Math.min(total,offset+state.view)) throw Error();
+        if (full) await new Promise(r=>setTimeout(r,600));
+        await active();
+        const data=await api.tabs.captureVisibleTab(tab.windowId,{format:"png"});
+        await active();
+        const image=await createImageBitmap(await (await fetch(data)).blob());
+        const scale=image.height/state.view;
+        if (!offset) {
+          if (total*scale>32000 || total*scale*image.width>32000000) { image.close(); throw Error(); }
+          result.width=image.width; result.height=Math.round(total*scale);
+        }
+        const skip=Math.round((offset-top)*scale);
+        result.getContext("2d").drawImage(image,0,skip,image.width,image.height-skip,0,Math.round(offset*scale),image.width,image.height-skip);
+        image.close();
+      }
+      original=result; preview(); get("grid").hidden=true; get("capture").hidden=false;
+      message("Drag across the preview to crop, then copy.");
+    } catch { message("Capture unavailable. Try a shorter page or a visible screenshot."); }
+    finally {
+      if (full && state) await run(s=>{if(performance.timeOrigin===s.time) scrollTo({top:s.y,left:s.x,behavior:"instant"});},state).catch(()=>{});
+      get("shot").disabled=get("full").disabled=false;
+    }
+  }
+  get("shot").onclick=()=>capture(false);
+  get("full").onclick=()=>capture(true);
+}

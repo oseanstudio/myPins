@@ -792,6 +792,24 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(ShareOriginals.originals([trashed, pin, pin]), [media])
     }
 
+    func testConnectedFolderCopyPreservesOriginals() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let folder = root.appendingPathComponent("References")
+        let eagle = root.appendingPathComponent("Eagle.library")
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        try fm.createDirectory(at: eagle, withIntermediateDirectories: true)
+        let file = root.appendingPathComponent("original.txt")
+        try Data("one".utf8).write(to: file)
+        let saved = try ReferenceItem.copy(file, to: folder)
+        try Data("two".utf8).write(to: file)
+        XCTAssertThrowsError(try ReferenceItem.copy(file, to: folder))
+        XCTAssertThrowsError(try ReferenceItem.copy(file, to: eagle))
+        XCTAssertEqual(try Data(contentsOf: saved), Data("one".utf8))
+        XCTAssertEqual(try Data(contentsOf: file), Data("two".utf8))
+    }
+
     func testSelectionInfoAndKeyboardGeometry() {
         let a = Clip(url: "a", tags: ["red", "blue"], folder: "One")
         var b = Clip(url: "b", tags: ["red"], folder: "Two")

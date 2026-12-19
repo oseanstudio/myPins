@@ -20,6 +20,27 @@ public struct ReferenceItem: Identifiable, Sendable {
         let folders, tags: [String]?
         let isDeleted: Bool?
     }
+    static func acceptsCopies(_ folder: URL) -> Bool {
+        let path = folder.resolvingSymlinksInPath()
+        return folder.isFileURL && !path.pathComponents.contains { $0.lowercased().hasSuffix(".library") || $0.lowercased().hasSuffix(".info") }
+            && !FileManager.default.fileExists(atPath: path.appendingPathComponent("metadata.json").path)
+            && (try? folder.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false
+    }
+
+    static func copy(_ file: URL, to folder: URL) throws -> URL {
+        let scoped = file.startAccessingSecurityScopedResource()
+        defer { if scoped { file.stopAccessingSecurityScopedResource() } }
+        guard acceptsCopies(folder), file.isFileURL,
+              let type = UTType(filenameExtension: file.pathExtension),
+              type.conforms(to: .image) || type.conforms(to: .movie) || type.conforms(to: .audio)
+                || type.conforms(to: .pdf) || ["txt","md","markdown"].contains(file.pathExtension.lowercased()),
+              let info = try? file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+              info.isRegularFile == true, info.isSymbolicLink == false else { throw CocoaError(.fileWriteNoPermission) }
+        let target = folder.appendingPathComponent(file.lastPathComponent)
+        try FileManager.default.copyItem(at: file, to: target)
+        return target
+    }
+
     public static func scan(_ root: URL) throws -> [Self] {
         let fm = FileManager.default
         func metadata<T: Decodable>(_ type: T.Type, at url: URL) -> T? {
@@ -96,6 +117,7 @@ public struct ReferenceBrowser<PickerView: View>: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var store: ClipStore
     let picker: (Binding<Bool>, @escaping ([URL]) -> Void) -> PickerView
+    @State private var copying = false
     @State private var choosing = false
     @State private var bookmarks: [Data] = []
     @State private var folder: URL?
@@ -151,6 +173,28 @@ public struct ReferenceBrowser<PickerView: View>: View {
         } catch { status = error.localizedDescription }
     }
 
+    private func addFiles(_ urls: [URL]) {
+        guard let folder, importing == nil else { return }
+        importing = Task {
+            let scoped = folder.startAccessingSecurityScopedResource()
+            defer {
+                if scoped { folder.stopAccessingSecurityScopedResource() }
+                importing = nil
+            }
+            var copied = 0
+            for url in urls {
+                if Task.isCancelled { break }
+                if (try? await Task.detached(priority: .utility) { try ReferenceItem.copy(url, to: folder) }.value) != nil {
+                    copied += 1
+                }
+            }
+            guard !Task.isCancelled else { refresh = UUID(); return }
+            copyMessage = "\(copied) copied, \(urls.count - copied) skipped"
+            refresh = UUID()
+        }
+    }
+    @State private var copyMessage = ""
+
     private func importFiles() {
         let selection = filtered
         let destination = store.selectedFolder
@@ -199,6 +243,9 @@ public struct ReferenceBrowser<PickerView: View>: View {
                             if let url = resolve(data) { Button(url.lastPathComponent) { open([url]) } }
                         }
                         if folder != nil {
+                            if let folder, ReferenceItem.acceptsCopies(folder) {
+                                Button("Copy Files Here…", systemImage: "doc.on.doc") { copying = true }
+                            }
                             Button("Refresh") { refresh = UUID() }
                             Button("Disconnect", role: .destructive) {
                                 bookmarks.removeAll { resolve($0) == folder }
@@ -256,6 +303,15 @@ public struct ReferenceBrowser<PickerView: View>: View {
                 }
             }
             .navigationTitle("References")
+            .fileImporter(isPresented: $copying, allowedContentTypes: [.image, .movie, .audio, .pdf, .plainText], allowsMultipleSelection: true) { result in
+                do { addFiles(try result.get()) } catch { status = error.localizedDescription }
+            }
+            .dropDestination(for: URL.self) { urls, _ in
+                guard importing == nil, urls.count == 1, let root = urls.first, root.isFileURL,
+                      (try? root.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { return false }
+                open(urls)
+                return true
+            }
             .searchable(text: $search)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .sheet(item: $editingNote) { item in ConnectedNoteEditor(file: item.id) }
@@ -274,7 +330,8 @@ public struct ReferenceBrowser<PickerView: View>: View {
                     let result = try await withTaskCancellationHandler { try await scan.value } onCancel: { scan.cancel() }
                     guard !Task.isCancelled, folder == self.folder else { return }
                     items = result
-                    status = "\(items.count) items"
+                    status = copyMessage.isEmpty ? "\(items.count) items" : copyMessage
+                    copyMessage = ""
                 } catch { if !Task.isCancelled { status = error.localizedDescription } }
             }
         }

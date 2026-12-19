@@ -12,6 +12,7 @@ button[aria-pressed=true]::after{content:"✓";background:#126bd8;position:absol
 nav{display:flex;gap:6px;align-items:center}select{font:inherit;flex:1}nav button{padding:6px 8px}
 #grid button.video::before{content:"▶ Video";position:absolute;left:4px;bottom:4px;background:#111c;color:white;border-radius:4px;padding:3px 5px}
 p{line-height:1.4}footer button{flex:1}
+[hidden]{display:none!important}#image{cursor:crosshair;display:block;max-height:300px;max-width:100%;touch-action:none;margin:8px auto}#capture{margin-bottom:12px}
 </style></head><body>
 <header><h1>myPins</h1><button id="page">Save Page</button></header>
 <p id="message" role="status">Looking for media on this page…</p>
@@ -20,5 +21,7 @@ p{line-height:1.4}footer button{flex:1}
 <button id="pick" disabled>Select up to 20</button><button id="clear" disabled>Clear</button>
 </nav><p></p>
 <div id="grid"></div>
-<footer><button id="shot">Copy Screenshot</button><button id="save" disabled>Save Selected</button></footer>
-<script src="picker.js"></script></body></html>
+<nav><button id="target">Drag to Save</button><button id="note">Copy Selection + Source</button></nav>
+<p></p><div id="capture" hidden><canvas id="image"></canvas><button id="copy">Copy Image</button><button id="reset">Reset Crop</button><button id="close">Cancel</button></div>
+<footer><button id="shot">Screenshot</button><button id="full">Full Page</button><button id="save" disabled>Save Selected</button></footer>
+<script src="tools.js"></script><script src="picker.js"></script></body></html>
