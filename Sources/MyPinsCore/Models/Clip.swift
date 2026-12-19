@@ -89,6 +89,9 @@ public struct Clip: Codable, Identifiable, Hashable, Sendable {
     public let savedAt: Date
     public var updatedAt: Date
     public var media: [ArchivedMedia]
+    // Current attachment ID -> immutable original. Keep originals out of ordinary share/export actions.
+    var imageOriginals: [String:ArchivedMedia]?
+    var storedMedia: [ArchivedMedia] { media + (imageOriginals.map { Array($0.values) } ?? []) }
     public var tags: [String]
     public var folder: String?
     public var stackPath: [String]?

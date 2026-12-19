@@ -58,7 +58,12 @@ struct PinEdit: Sendable {
             result.additionalFolders = to.additionalFolders
         }
         if from.media != to.media {
-            guard from.media.map(\.sha256) == to.media.map(\.sha256) else { throw Conflict.changed }
+            if from.media.map(\.sha256) != to.media.map(\.sha256) {
+                guard from.imageOriginals != to.imageOriginals, current.imageOriginals == from.imageOriginals
+                    else { throw Conflict.changed }
+                result.visual = to.visual
+            }
+            try apply(\.imageOriginals)
             try apply(\.media)
         }
         return result

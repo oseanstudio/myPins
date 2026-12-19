@@ -187,7 +187,8 @@ struct LiveArguments: Decodable {
     let title, body, context, notes, author, find, replacement, query, folder, parent, name, tag: String?
     let tags, collections, sourceLinks: [String]?
     let favorite: Bool?
-    let offset: Int?
+    let offset, turns, index: Int?
+    let zoom, ratio, x, y: Double?
 
     func validate() throws {
         func valid(_ name: String) -> Bool {
@@ -220,6 +221,7 @@ struct LiveArguments: Decodable {
             fields["context"] = pin.context ?? ""
             fields["sourceLinks"] = pin.sourceLinks ?? []
             fields["attachments"] = pin.media.map(\.mimeType)
+            fields["editedImages"] = pin.media.indices.filter { pin.imageOriginals?[pin.media[$0].id.uuidString] != nil }
         }
         return fields
     }

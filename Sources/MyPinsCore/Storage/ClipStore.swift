@@ -930,6 +930,52 @@ public final class ClipStore: ObservableObject {
         }
     }
 
+    @discardableResult
+    func adjustImage(pinID: UUID, media: ArchivedMedia, framing: ImageFraming?,
+                     authorized: @MainActor () -> Bool = { true }) async throws -> UUID {
+        guard isUnlocked, let vault, !isBusy, !editingBatch, authorized(),
+              media.kind == .image, media.mimeType.lowercased() != "image/gif" else { throw NoteIssue.unavailable }
+        isBusy = true
+        defer { isBusy = false }
+        guard let pin = await searchIndex.activePins([pinID]).first,
+              let index = pin.media.firstIndex(of: media), self.vault === vault,
+              isUnlocked, authorized() else { throw PinEdit.Conflict.changed }
+        let original = pin.imageOriginals?[media.id.uuidString]
+        let replacement: ArchivedMedia
+        let bytes: Data
+        if let framing {
+            let data = try await vault.loadMediaData(for: media)
+            bytes = try await framing.png(data)
+            guard self.vault === vault, isUnlocked, authorized(), !Task.isCancelled else { throw NoteIssue.unavailable }
+            let base = ((media.filename ?? "Image") as NSString).deletingPathExtension
+            replacement = try await vault.storeMedia(data: bytes, originalURL: media.originalURL,
+                mimeType: "image/png", altText: media.altText, originalFilename: base + ".png")
+        } else {
+            guard let original else { throw PinEdit.Conflict.changed }
+            replacement = original
+            bytes = try await vault.loadMediaData(for: original)
+        }
+        let primary = pin.media.first(where: { $0.kind == .image })?.id == media.id
+        let info = primary ? (try? await VisualInfo.analyze(bytes)) : nil
+        guard self.vault === vault, isUnlocked, authorized(), !Task.isCancelled else { throw NoteIssue.unavailable }
+        vaultRevision += 1
+        guard let edit = try await vault.recordedEdit(id: pinID, { latest in
+            guard latest.trashedAt == nil, !latest.isArchived, latest.media.indices.contains(index),
+                  latest.media[index] == media, latest.imageOriginals?[media.id.uuidString] == original
+                else { throw PinEdit.Conflict.changed }
+            var originals = latest.imageOriginals ?? [:]
+            originals.removeValue(forKey: media.id.uuidString)
+            if framing != nil { originals[replacement.id.uuidString] = original ?? media }
+            latest.imageOriginals = originals.isEmpty ? nil : originals
+            latest.media[index] = replacement
+            if primary { latest.visual = info }
+        }), self.vault === vault, isUnlocked else { throw PinEdit.Conflict.changed }
+        let record = LibraryEdit(title: framing == nil ? "Revert Image" : "Edit Image", pins: [edit])
+        history.record(record)
+        await indexSavedClip(edit.after, in: vault)
+        return record.id
+    }
+
     public func updateClip(_ clip: Clip) async {
         await editClip(id: clip.id) { $0 = clip }
     }
@@ -1479,6 +1525,27 @@ extension ClipStore {
         if tool == "read_pin" || tool == "read_note" {
             guard tool != "read_note" || first.url == Clip.clipboardTextURL else { throw invalid }
             return try json(LiveArguments.fields(first, full: true))
+        }
+        if ["crop_image","rotate_image","revert_image"].contains(tool) {
+            let index = input.index ?? first.media.firstIndex(where: { $0.kind == .image }) ?? -1
+            guard first.media.indices.contains(index) else { throw invalid }
+            var adjustment: ImageFraming?
+            if tool == "rotate_image" {
+                guard let turns = input.turns, [-3,-2,-1,1,2,3].contains(turns) else { throw invalid }
+                adjustment = ImageFraming(turns: turns)
+            } else if tool == "crop_image" {
+                let zoom = input.zoom ?? 1, ratio = input.ratio ?? 0
+                let x = input.x ?? 0.5, y = input.y ?? 0.5
+                guard (1...8).contains(zoom), (0...1).contains(x), (0...1).contains(y),
+                      ratio == 0 || (0.05...20).contains(ratio), zoom > 1 || ratio > 0 else { throw invalid }
+                adjustment = ImageFraming(zoom: zoom, x: x, y: y, ratio: ratio)
+            }
+            let id = try await adjustImage(pinID: first.id, media: first.media[index], framing: adjustment) {
+                self.assistant.authorized(token)
+            }
+            try check()
+            assistant.edits.insert(id)
+            return try json(["edit":id.uuidString,"id":first.id.uuidString])
         }
         if tool == "refresh_thumbnail" {
             for media in first.media { thumbnailCache.removeObject(forKey: media.thumbnailID as NSString) }

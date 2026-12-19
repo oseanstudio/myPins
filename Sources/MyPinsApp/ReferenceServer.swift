@@ -170,6 +170,9 @@ enum ReferenceServer {
             ("move_tag","Move a tag into a group. Empty parent ungroups.",["tag","parent"],[]),
             ("rename_tag_folder","Rename a tag group.",["folder","name"],[]),
             ("dissolve_tag_folder","Ungroup tags without deleting them.",["folder"],[]),
+            ("crop_image","Crop an image in place. Optional zero-based index. Ratio is width/height, zoom 1–8, x and y 0–1.",["id"],["index","zoom","ratio","x","y"]),
+            ("rotate_image","Rotate clockwise by signed quarter turns from -3 to 3.",["id","turns"],["index"]),
+            ("revert_image","Restore the original image from before the first crop or rotation.",["id"],["index"]),
             ("refresh_thumbnail","Invalidate the cached thumbnail before the next load.",["id"],[]),
             ("undo_edit","Undo the latest session pin edit by its returned edit ID.",["id"],[]),
             ("redo_edit","Redo a session pin edit by its returned edit ID.",["id"],[])
@@ -179,6 +182,10 @@ enum ReferenceServer {
             for key in required + optional {
                 if ["ids","tags","collections","sourceLinks"].contains(key) {
                     properties[key] = ["type":"array","items":["type":"string"],"maxItems":100] as Object
+                } else if ["zoom","ratio","x","y"].contains(key) {
+                    properties[key] = ["type":"number"]
+                } else if ["turns","index"].contains(key) {
+                    properties[key] = ["type":"integer"]
                 } else {
                     properties[key] = ["type":key == "favorite" ? "boolean" : key == "offset" ? "integer" : "string"]
                 }

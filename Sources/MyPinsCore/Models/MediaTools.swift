@@ -51,7 +51,10 @@ public struct ImageTools: View {
     let media: ArchivedMedia
     @State private var editing = false
     @State private var file: URL?
-    public init(store: ClipStore, media: ArchivedMedia) { self.store = store; self.media = media }
+    let pinID: UUID
+    public init(store: ClipStore, pinID: UUID, media: ArchivedMedia) {
+        self.store = store; self.pinID = pinID; self.media = media
+    }
     public var body: some View {
         HStack {
             Button("Crop & Rotate", systemImage: "crop.rotate") { editing = true }
@@ -59,7 +62,7 @@ public struct ImageTools: View {
             if let file { ShareLink(item: file) }
             #endif
         }.buttonStyle(.bordered).controlSize(.small)
-        .sheet(isPresented: $editing) { ImageStudio(store: store, media: media) }
+        .sheet(isPresented: $editing) { ImageStudio(store: store, media: media, pinID: pinID) }
         #if os(iOS)
         .task(id: media.id) { file = await store.decryptedMediaTempURL(for: media) }
         #endif
@@ -70,7 +73,18 @@ private struct ImageStudio: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var store: ClipStore
     let media: ArchivedMedia
+    let pinID: UUID
     @State private var framing = ImageFraming()
+    private func update(_ adjustment: ImageFraming?) {
+        saving = true
+        Task {
+            defer { saving = false }
+            do {
+                try await store.adjustImage(pinID: pinID, media: media, framing: adjustment)
+                dismiss()
+            } catch { self.error = error.localizedDescription }
+        }
+    }
     @State private var preview: CGImage?
     @State private var error = ""
     @State private var saving = false
@@ -79,6 +93,13 @@ private struct ImageStudio: View {
             HStack {
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Spacer()
+                if let pin = store.clips.first(where: { $0.id == pinID }), !pin.isArchived,
+                   pin.trashedAt == nil, media.mimeType.lowercased() != "image/gif" {
+                    if pin.imageOriginals?[media.id.uuidString] != nil {
+                        Button("Revert") { update(nil) }
+                    }
+                    Button("Apply") { update(framing) }.disabled(preview == nil || framing == ImageFraming())
+                }
                 Button("Save Copy") {
                     saving = true
                     let edit = framing

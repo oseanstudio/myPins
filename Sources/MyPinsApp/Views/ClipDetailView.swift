@@ -236,7 +236,7 @@ private struct ArchivedMediaDetailCard: View {
                     .clipShape(RoundedRectangle(cornerRadius: 8))
             }
 
-            if media.kind == .image { ImageTools(store: store, media: media) }
+            if media.kind == .image { ImageTools(store: store, pinID: pinID, media: media) }
             HStack {
                 Text(media.filename ?? media.mimeType)
                     .font(.caption2)

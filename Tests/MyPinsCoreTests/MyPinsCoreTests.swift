@@ -1033,6 +1033,35 @@ final class MyPinsCoreTests: XCTestCase {
     }
 
     @MainActor
+    func testImageEditRoundTripAndUndo() async throws {
+        let store = try ClipStore(appSupportDirectory: makeTempDir(), keyStore: MemoryKeyStore())
+        await store.refreshStateFromVault()
+        let bytes = try XCTUnwrap(ColorChip("#113399")).png()
+        let saved = await store.savePost(rawURL: Clip.clipboardImageURL, attachedImageData: bytes)
+        let pin = try XCTUnwrap(saved)
+        let original = try XCTUnwrap(pin.media.first)
+        try await store.adjustImage(pinID: pin.id, media: original, framing: ImageFraming(ratio: 2))
+        let cropped = try XCTUnwrap(store.clips.first?.media.first)
+        let cropBytes = try await store.loadDecryptedMediaBytes(for: cropped)
+        XCTAssertEqual(CIImage(data: cropBytes)?.extent.size, CGSize(width: 512, height: 256))
+        XCTAssertEqual(store.clips.first?.storedMedia.count, 2)
+        try await store.adjustImage(pinID: pin.id, media: cropped, framing: ImageFraming(turns: 1))
+        let rotated = try XCTUnwrap(store.clips.first?.media.first)
+        let turned = try await store.loadDecryptedMediaBytes(for: rotated)
+        XCTAssertEqual(CIImage(data: turned)?.extent.size, CGSize(width: 256, height: 512))
+        await store.replayHistory(redo: false)
+        XCTAssertEqual(store.clips.first?.media.first?.sha256, cropped.sha256)
+        await store.replayHistory(redo: true)
+        XCTAssertEqual(store.clips.first?.media.first?.sha256, rotated.sha256)
+        await store.refreshStateFromVault()
+        try await store.adjustImage(pinID: pin.id, media: rotated, framing: nil)
+        XCTAssertEqual(store.clips.first?.media.first?.sha256, original.sha256)
+        XCTAssertNil(store.clips.first?.imageOriginals)
+        let restored = try await store.loadDecryptedMediaBytes(for: original)
+        XCTAssertEqual(restored, bytes)
+    }
+
+    @MainActor
     func testColorChipAndBatchURLs() throws {
         let chip = try XCTUnwrap(ColorChip("#04fFb0"))
         XCTAssertEqual(chip.hex, "04FFB0")

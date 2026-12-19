@@ -693,7 +693,7 @@ public actor EncryptedVault {
     func transfer(_ pin: Clip, to other: EncryptedVault, move: Bool) async throws -> Clip? {
         guard other !== self, pin.trashedAt == nil, pin.archiveStatus != .partial,
               await other.isUnlocked, !(await other.containsClip(id: pin.id)) else { throw NoteIssue.conflict }
-        for file in pin.media {
+        for file in pin.storedMedia {
             try Task.checkCancellation()
             let bytes = try loadMediaData(for: file)
             let stored = try await other.storeMedia(data: bytes, originalURL: file.originalURL,
@@ -759,6 +759,12 @@ public actor EncryptedVault {
             let current = try decoder.decode(Clip.self, from: VaultCrypto.open(files.data(at: file), using: masterKey))
             if requireActive && (current.trashedAt != nil || current.isArchived) { throw PinEdit.Conflict.changed }
             var pin = try change.applying(to: current, redo: redo)
+            if current.media != pin.media {
+                let existing = Set(current.media.map(\.sha256))
+                for media in pin.media where !existing.contains(media.sha256) {
+                    _ = try loadMediaData(for: media)
+                }
+            }
             pin.updatedAt = Date()
             originals.append(current)
             replacements.append(pin)
@@ -788,8 +794,8 @@ public actor EncryptedVault {
         guard !remainingNames.contains(where: { $0.hasSuffix(".clip.enc.icloud") }) else { return }
         let remaining = try scanClips()
         guard !remaining.downloadsPending else { return }
-        let referenced = Set(remaining.clips.flatMap { $0.media.map(\.encryptedFilename) })
-        for item in clip.media where !referenced.contains(item.encryptedFilename) {
+        let referenced = Set(remaining.clips.flatMap { $0.storedMedia.map(\.encryptedFilename) })
+        for item in clip.storedMedia where !referenced.contains(item.encryptedFilename) {
             let mediaFile = mediaDirectory.appendingPathComponent(item.encryptedFilename)
             if fileManager.fileExists(atPath: mediaFile.path) {
                 try? fileManager.removeItem(at: mediaFile)

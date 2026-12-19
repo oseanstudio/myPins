@@ -37,7 +37,7 @@ extension EncryptedVault {
         for clip in local.clips {
             let exists = containsClip(id: clip.id)
             if exists && !allowPartial { continue }
-            for media in clip.media {
+            for media in clip.storedMedia {
                 if exists, try residentMedia(media) != nil { continue }
                 let data: Data
                 if allowPartial {

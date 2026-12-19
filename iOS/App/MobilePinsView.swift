@@ -334,7 +334,7 @@ private struct MobileMediaView: View {
             if let image {
                 Image(uiImage: image).resizable().scaledToFit()
                     .accessibilityLabel(media.altText ?? media.filename ?? "Saved image")
-                ImageTools(store: store, media: media)
+                ImageTools(store: store, pinID: pinID, media: media)
             } else if let file {
                 if media.kind == .audio || media.kind == .video {
                     PinPlayer(store: store, pinID: pinID, media: media, url: file)
