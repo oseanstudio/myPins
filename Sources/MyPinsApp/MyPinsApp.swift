@@ -76,6 +76,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                     guard !Task.isCancelled, let store else { return }
                     if store.vaultStatus?.locationKind == .iCloudDrive, store.isUnlocked {
                         await store.refreshStateFromVault()
+                        _ = try? await store.keepDownloaded()
                     }
                 }
             }

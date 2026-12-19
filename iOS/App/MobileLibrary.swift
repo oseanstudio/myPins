@@ -13,6 +13,10 @@ final class MobileLibrary: ObservableObject {
     @Published private(set) var isConnecting = false
     private var isDraining = false
     @Published private(set) var isLocal = false
+    @Published private(set) var fingerprint: String?
+    @Published private(set) var offlineStatus: String?
+    private var pairing: DevicePairing?
+    private var maintaining = false
     private var restoring = false
     private var localURL: URL {
         EncryptedVault.defaultVaultLocation().0
@@ -179,6 +183,53 @@ final class MobileLibrary: ObservableObject {
             }
         }
         await drainInbox()
+        guard !maintaining, let store, store.isUnlocked else { return }
+        maintaining = true
+        defer { maintaining = false }
+        do {
+            if !isLocal {
+                pairing = nil
+                fingerprint = nil
+                let done = try await store.keepDownloaded()
+                if self.store === store {
+                    offlineStatus = done ? "Saved on this device" : "Downloading from iCloud…"
+                }
+            } else {
+                #if LIVECONTAINER
+                try await receiveFromMac(store)
+                #endif
+            }
+        } catch { offlineStatus = error.localizedDescription }
+    }
+
+    private func receiveFromMac(_ store: ClipStore) async throws {
+        let root = URL.documentsDirectory.appendingPathComponent("myPinsPair", isDirectory: true)
+        let fm = FileManager.default
+        if pairing?.request.active != true {
+            try fm.createDirectory(at: root, withIntermediateDirectories: true)
+            for file in try fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) {
+                let name = file.deletingPathExtension().lastPathComponent
+                guard name.count == 64, name.allSatisfy({ $0.isHexDigit }),
+                      ["request", "approval", "snapshot"].contains(file.pathExtension) else { continue }
+                try fm.removeItem(at: file)
+            }
+            pairing = try await DevicePairing(in: root)
+            fingerprint = pairing?.request.fingerprint
+        }
+        guard let pairing, fm.fileExists(atPath: root.appendingPathComponent(pairing.request.id + ".approval").path),
+              let archive = try await store.basicClipsArchive(), self.store === store else { return }
+        importing = true
+        defer { importing = false }
+        offlineStatus = "Saving your Mac pins…"
+        if try await archive.vault.receivePhoneSnapshot(pairing, in: root) {
+            await pairing.request.finish()
+            let copy = root.appendingPathComponent(pairing.request.id + ".snapshot")
+            try? fm.removeItem(at: copy)
+            self.pairing = nil
+            fingerprint = nil
+            await store.refreshStateFromVault()
+            offlineStatus = "Mac pins saved on this device"
+        }
     }
 
     private func inboxes() throws -> [URL] {

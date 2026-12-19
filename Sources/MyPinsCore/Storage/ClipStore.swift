@@ -229,6 +229,11 @@ public final class ClipStore: ObservableObject {
         }
     }
 
+    public func keepDownloaded() async throws -> Bool {
+        guard let vault, isUnlocked else { return false }
+        return try await vault.keepDownloaded()
+    }
+
     public func refreshStateFromVault() async {
         guard let vault, !isBusy else { return }
         let revision = vaultRevision

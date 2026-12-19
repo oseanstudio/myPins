@@ -118,6 +118,37 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertThrowsError(try CloudLibraryFolder.resolve(in: root))
     }
 
+    func testPairedOfflineCopyAndEncryptedMirror() async throws {
+        let dir = try makeTempDir()
+        let mac = dir.appendingPathComponent("Mac")
+        let offline = dir.appendingPathComponent("Offline")
+        let source = try EncryptedVault(vaultURL: mac, keyStore: MemoryKeyStore())
+        let phone = try EncryptedVault(vaultURL: dir.appendingPathComponent("Phone"), keyStore: MemoryKeyStore())
+        let bytes = Data("private attachment".utf8)
+        let media = try await source.storeMedia(data: bytes, originalURL: "clipboard://photo", mimeType: "image/png")
+        let clip = Clip(url: Clip.clipboardImageURL, media: [media])
+        try await source.saveClip(clip)
+        let pair = try await DevicePairing(in: dir)
+        try await source.makePhoneSnapshot(for: pair.request, in: dir)
+        let sent = try await pair.approvedKey()
+        let original = try await source.currentRecoveryKeyBase64()
+        XCTAssertNotEqual(sent, original)
+        let imported = try await phone.receivePhoneSnapshot(pair, in: dir)
+        XCTAssertTrue(imported)
+        let pins = try await phone.loadAllClips()
+        XCTAssertEqual(pins.map(\.id), [clip.id])
+        let attachment = try await phone.loadMediaData(for: media)
+        XCTAssertEqual(attachment, bytes)
+        try Data("ignore".utf8).write(to: mac.appendingPathComponent("private.request"))
+        XCTAssertTrue(try EncryptedVault.mirror(from: mac, to: offline))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: offline.appendingPathComponent("private.request").path))
+        let file = offline.appendingPathComponent("media").appendingPathComponent(media.encryptedFilename)
+        XCTAssertNil(try Data(contentsOf: file).range(of: bytes))
+        try await source.deleteClip(clip)
+        XCTAssertTrue(try EncryptedVault.mirror(from: mac, to: offline))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+    }
+
     func testDeviceLibraryImportsOnceAcrossKeysWithoutOverwritingCloudData() async throws {
         let root = try makeTempDir()
         let deviceURL = root.appendingPathComponent("Device")

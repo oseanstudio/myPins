@@ -37,7 +37,7 @@ struct VaultDirectoryPicker: UIViewControllerRepresentable {
 }
 
 enum VaultFolderChoice {
-    static let instructions = "In iCloud Drive, use … → Select and check the circle beside myPins, then tap Open. You can also drag the myPins folder from Files onto this screen."
+    static let instructions = "Choose the myPins folder in iCloud Drive."
 
     // A temporary copy would diverge silently from the Mac's library.
     static func drop(_ providers: [NSItemProvider], completion: @escaping @MainActor @Sendable (Data?) -> Void) -> Bool {

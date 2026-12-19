@@ -475,12 +475,18 @@ public actor EncryptedVault {
             throw EncryptedVaultError.mediaNotFound(media.encryptedFilename)
         }
         let fileURL = mediaDirectory.appendingPathComponent(media.encryptedFilename)
-        try triggerUbiquitousDownloadIfNeeded(at: fileURL)
-        guard fileManager.fileExists(atPath: fileURL.path) else {
-            throw EncryptedVaultError.mediaNotFound(media.encryptedFilename)
+        do {
+            try triggerUbiquitousDownloadIfNeeded(at: fileURL)
+            guard fileManager.fileExists(atPath: fileURL.path) else {
+                throw EncryptedVaultError.mediaNotFound(media.encryptedFilename)
+            }
+            return try VaultCrypto.open(files.data(at: fileURL), using: masterKey)
+        } catch {
+            guard locationKind == .iCloudDrive else { throw error }
+            let local = offlineDirectory.appendingPathComponent("media").appendingPathComponent(media.encryptedFilename)
+            guard let data = try? Data(contentsOf: local) else { throw error }
+            return try VaultCrypto.open(data, using: masterKey)
         }
-        let encrypted = try files.data(at: fileURL)
-        return try VaultCrypto.open(encrypted, using: masterKey)
     }
 
     private var inkDirectory: URL { vaultURL.appendingPathComponent("ink", isDirectory: true) }
@@ -613,12 +619,14 @@ public actor EncryptedVault {
                 downloadsPending = true
                 let cloudURL = clipsDirectory.appendingPathComponent(String(name.dropFirst().dropLast(".icloud".count)))
                 try? triggerUbiquitousDownloadIfNeeded(at: cloudURL)
+                if let cached = cachedClip(cloudURL.lastPathComponent) { clips.append(cached) }
                 continue
             }
             guard !name.hasPrefix("."), name.hasSuffix(".clip.enc") else { continue }
             if (try? url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey]).ubiquitousItemDownloadingStatus) == .notDownloaded {
                 downloadsPending = true
                 try? fileManager.startDownloadingUbiquitousItem(at: url)
+                if let cached = cachedClip(name) { clips.append(cached) }
                 continue
             }
             let encrypted: Data
@@ -629,6 +637,13 @@ public actor EncryptedVault {
             clips.append(clip)
         }
         return (clips.sorted { $0.savedAt > $1.savedAt }, downloadsPending)
+    }
+
+    private func cachedClip(_ name: String) -> Clip? {
+        guard locationKind == .iCloudDrive, let masterKey,
+              let data = try? Data(contentsOf: offlineDirectory.appendingPathComponent("clips").appendingPathComponent(name)),
+              let plain = try? VaultCrypto.open(data, using: masterKey) else { return nil }
+        return try? decoder.decode(Clip.self, from: plain)
     }
 
     public func status(clipCount: Int, lastSyncedAt: Date?) -> VaultStatus {

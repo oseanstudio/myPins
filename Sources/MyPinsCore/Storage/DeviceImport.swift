@@ -2,6 +2,24 @@
 import Foundation
 
 extension EncryptedVault {
+    /// Send only a fresh, separately encrypted copy. The Mac vault key stays on the Mac.
+    public func makePhoneSnapshot(for request: DeviceRequest, in folder: URL) async throws {
+        let target = folder.appendingPathComponent(request.id + ".snapshot", isDirectory: true)
+        let copy = try EncryptedVault(vaultURL: target, keyStore: MemoryKeyStore())
+        try await copy.importDeviceLibrary(from: self)
+        try await request.approve(copy.currentRecoveryKeyBase64())
+    }
+
+    public func receivePhoneSnapshot(_ pairing: DevicePairing, in folder: URL) async throws -> Bool {
+        guard let code = try await pairing.approvedKey() else { return false }
+        let target = folder.appendingPathComponent(pairing.request.id + ".snapshot", isDirectory: true)
+        let key = try VaultCrypto.importKeyBase64(code)
+        let source = try EncryptedVault(vaultURL: target,
+            keyStore: MemoryKeyStore(initialKey: key), openExisting: true)
+        try await importDeviceLibrary(from: source)
+        return true
+    }
+
     /// Copy device-only records into the chosen library under its own key.
     /// Keep the source intact, and never replace a cloud pin or a downloaded placement.
     public func importDeviceLibrary(from source: EncryptedVault) async throws {

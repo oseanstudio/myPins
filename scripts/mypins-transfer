@@ -1,0 +1,59 @@
+#!/usr/bin/python3 -I
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Deliver one encrypted myPins snapshot to its requesting paired guest."""
+import hashlib
+import plistlib
+import re
+import runpy
+import sys
+import tempfile
+import uuid
+from pathlib import Path
+
+
+def check(value):
+    if not value:
+        raise ValueError("The paired myPins request is unavailable or changed.")
+
+
+def transfer(device, stage, mode):
+    bundle = "org.mypins.ios"
+    app, mapping = device.inspect(bundle)
+    check(app and mapping and mapping != "not-launched")
+    meta = plistlib.loads(device.get("Documents/Applications/" + bundle + ".app/LCAppInfo.plist"))
+    container = meta["LCDataUUID"]
+    check(str(uuid.UUID(container)).lower() == container.lower())
+    root = f"Documents/Data/Application/{container}/Documents/myPinsPair/"
+    names = device.rows(root[:-1])
+    requests = [n for n in names if re.fullmatch(r"[a-f0-9]{64}\.request", n)]
+    check(len(requests) == 1)
+    name = requests[0]
+    key = device.get(root + name)
+    identity = hashlib.sha256(key).hexdigest()
+    check(len(key) == 32 and name == identity + ".request")
+    if mode == "request":
+        with (stage / name).open("xb") as file:
+            file.write(key)
+        return
+    check(mode == "send" and (stage / name).read_bytes() == key)
+    folder = identity + ".snapshot"
+    approval = identity + ".approval"
+    check(approval not in names and (stage / approval).stat().st_size == 80)
+    check((stage / folder / "vault-meta.json").is_file())
+    check(not any(p.is_symlink() for p in (stage / folder).rglob("*")))
+    for item in (folder, approval):
+        check(device.inspect(bundle) == (app, mapping) and device.get(root + name) == key)
+        device.ctl("device", "copy", "to", *device.opts,
+                   "--source", str(stage / item), "--destination", root + item)
+        if item == folder:
+            check("vault-meta.json" in device.rows(root + folder))
+    print("Delivered")
+
+
+if __name__ == "__main__":
+    try:
+        api = runpy.run_path(str(Path.home() / "Github/LC-XOX/universal/lc-install"))
+        with tempfile.TemporaryDirectory() as td:
+            transfer(api["GuestDevice"](td), Path(sys.argv[2]), sys.argv[1])
+    except Exception:
+        sys.exit("Open myPins on the unlocked paired iPhone and try again.")

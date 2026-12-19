@@ -42,12 +42,16 @@ If this vault is already unlocked on another Mac, copy its recovery key there an
 
 ## myPins on iPhone and iPad
 
+**Save locally without Files.** On XOX, keep myPins open on the paired iPhone, then choose **Settings → myPins on iPhone → Send Pins to iPhone** on the Mac and approve the transfer. The phone saves a separate encrypted copy of missing pins, attachments, placements, and drawings. Repeat to add more pins. This does not propagate deletions or overwrite edits. The button requires the XOX signed LiveContainer CLI and the companion helper installed with `install -m 700 scripts/mypins-transfer ~/.local/bin/mypins-transfer`. The helper runs only when asked.
+
+**Sync using iCloud.** Tap the cloud icon and choose **Connect iCloud Drive**. A connected library requests downloads for cloud-only records and keeps encrypted copies under Application Support. Keep myPins open for the first download. This does not change the Files app’s Keep Downloaded setting.
+
 On a new Mac, myPins defaults to **iCloud Drive → myPins** when iCloud Drive is available. Existing local and custom libraries keep their location. If Files permits selecting the iCloud Drive parent, myPins looks for its folder there and creates it when missing. The Mac initializes the shared encryption key. The phone waits for that library and retries automatically. Granting just the myPins folder limits access to that folder.
 
 On first launch myPins restores a saved folder automatically. With no saved folder it creates an encrypted on-device library and accepts pins, drawings and shared items immediately. A LiveContainer guest needs Files permission to open the Mac’s iCloud Drive folder. To connect directly, tap the cloud icon and follow the steps below. After unlocking the first shared vault, myPins copies device-only records into it and keeps the local original.
 
 1. Use myPins 0.4.18 or later on the Mac with your library in iCloud Drive. Open **Settings → myPins on iPhone**.
-2. Install the [iOS preview](https://github.com/oseanstudio/myPins/releases/tag/ios-v0.4.4) in LiveContainer on iOS or iPadOS 17 or newer. Tap the cloud button and open **iCloud Drive → myPins** once. If **Open** is disabled, go up to **iCloud Drive**, choose **… → Select**, check the circle beside **myPins**, and tap **Open**. You can also drag the original folder from Files onto the myPins library.
+2. Install the [iOS preview](https://github.com/oseanstudio/myPins/releases/tag/ios-v0.4.5) in LiveContainer on iOS or iPadOS 17 or newer. Tap the cloud button and open **iCloud Drive → myPins** once. If **Open** is disabled, go up to **iCloud Drive**, choose **… → Select**, check the circle beside **myPins**, and tap **Open**. You can also drag the original folder from Files onto the myPins library.
 3. Keep the phone app open. On the Mac approve only the identifier shown on your device. The phone unlocks automatically when iCloud delivers the encrypted approval. The request expires after 15 minutes. If the app restarts, match the new identifier. For older Macs, use **Other Unlock Options** and keep any manual setup code private.
 4. To save a web link or file, use **Share → LiveContainer → myPins**. LiveContainer 3.8 or later must have its Share extension installed. myPins saves the incoming item when it opens. iCloud Drive syncs the encrypted library to both devices, and the open app refreshes automatically.
 

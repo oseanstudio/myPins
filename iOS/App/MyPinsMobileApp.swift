@@ -70,10 +70,10 @@ private struct MobileRootView: View {
                 ToolbarItem(placement: .topBarLeading) { MobileUpdateButton() }
                 #endif
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("Library Storage", systemImage: library.isLocal ? "icloud.badge.plus" : "icloud") {
-                        if library.isLocal { choosingFolder = true }
-                        else { showingSync = true }
+                    Button("Sync", systemImage: library.isLocal ? "icloud" : "icloud.fill") {
+                        showingSync = true
                     }
+                    .labelStyle(.iconOnly)
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -118,7 +118,7 @@ private struct MobileRootView: View {
             .sheet(isPresented: $choosingFolder) {
                 VaultDirectoryPicker(selected: selectFolder) {
                     choosingFolder = false
-                    pickerError = VaultFolderChoice.instructions
+                    pickerError = nil
                 }
                 .ignoresSafeArea()
             }
@@ -137,7 +137,12 @@ private struct MobileRootView: View {
                                     LabeledContent("Last refreshed") { Text(date.formatted(date: .abbreviated, time: .shortened)) }
                                 }
                             }
-                            Button("Choose iCloud Folder", systemImage: "folder") {
+                            if let fingerprint = library.fingerprint {
+                                LabeledContent("Device", value: fingerprint)
+                                Text("On your Mac, open myPins Settings and click Send Pins to iPhone to copy your pins here.")
+                            }
+                            if let status = library.offlineStatus { Text(status).foregroundStyle(.secondary) }
+                            Button(library.isLocal ? "Connect iCloud Drive" : "Change Folder", systemImage: "folder") {
                                 pickAfterSync = true
                                 showingSync = false
                             }

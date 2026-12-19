@@ -40,6 +40,7 @@ struct SettingsView: View {
             Text("Keep this encrypted library in iCloud Drive and open it on your iPhone.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
+            SendPinsButton(store: store)
             PhoneUpdateButton()
             ForEach(requests) { request in
                 Button("Approve Device " + request.fingerprint, systemImage: "checkmark.icloud") {

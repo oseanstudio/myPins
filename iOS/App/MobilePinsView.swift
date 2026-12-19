@@ -58,11 +58,10 @@ struct MobilePinsView: View {
                     ContentUnavailableView {
                         Label("No Pins Yet", systemImage: "pin")
                     } description: {
-                        Text(library.isLocal ? "In iCloud Drive, select the circle beside myPins using … → Select. Or drag the folder here from Files." : "Save a link, note, or file to get started.")
+                        Text(library.isLocal ? "Your pins are saved on this device." : "Your pins sync with iCloud.")
                     } actions: {
-                        if library.isLocal {
-                            Button("Open myPins in iCloud Drive", action: chooseFolder)
-                        }
+                        Button("Add a Pin", systemImage: "plus") { showsComposer = true }
+                            .buttonStyle(.borderedProminent)
                     }
                 } else {
                     ContentUnavailableView("No Matching Pins", systemImage: "magnifyingglass")
