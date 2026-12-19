@@ -77,14 +77,22 @@ public struct DevicePairing: Sendable {
         let fm = FileManager.default
         try fm.createDirectory(at: directory, withIntermediateDirectories: true)
         for url in try fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
-            where url.pathExtension == "request" && url.deletingPathExtension().lastPathComponent.count == 64 {
+            where ["request","approval"].contains(url.pathExtension) && url.deletingPathExtension().lastPathComponent.count == 64 {
             try fm.removeItem(at: url)
         }
         try privateKey.publicKey.rawRepresentation.write(to: directory.appendingPathComponent(request.id + ".request"), options: .atomic)
     }
 
-    public func approvedKey() async throws -> String? {
+    public func approvedKey(mirror: URL? = nil) async throws -> String? {
         guard request.active else { return nil }
+        if let local = mirror?.appendingPathComponent(request.id + ".approval"),
+           let data = try? Data(contentsOf: local), data.count == 80,
+           let key = try? openReply(data) {
+            try? FileManager.default.removeItem(at: local)
+            return key
+        }
+        // Enumerating the granted directory refreshes file-provider placeholders.
+        _ = try? DeviceRequest.files.files(in: request.reply.deletingLastPathComponent())
         guard FileManager.default.fileExists(atPath: request.reply.path) else {
             if FileManager.default.fileExists(atPath: request.reply.deletingLastPathComponent()
                 .appendingPathComponent("." + request.reply.lastPathComponent + ".icloud").path) {
@@ -92,7 +100,10 @@ public struct DevicePairing: Sendable {
             }
             return nil
         }
-        let data = try DeviceRequest.files.data(at: request.reply)
+        return try openReply(DeviceRequest.files.data(at: request.reply))
+    }
+
+    private func openReply(_ data: Data) throws -> String {
         guard data.count == 80 else { throw CocoaError(.fileReadCorruptFile) }
         var receiver = try HPKE.Recipient(privateKey: privateKey, ciphersuite: .Curve25519_SHA256_ChachaPoly,
                                           info: DeviceRequest.info, encapsulatedKey: Data(data.prefix(32)))

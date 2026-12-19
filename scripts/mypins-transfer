@@ -18,7 +18,8 @@ def check(value):
 
 def transfer(device, stage, mode):
     bundle = "org.mypins.ios"
-    if mode == "cloud-request":
+    cloud = mode in ("cloud-request", "cloud-reply")
+    if cloud:
         # Bind unattended approvals to the locally enrolled paired device,
         # even if a different phone is later given the same display name.
         enrolled = Path.home() / ".local/share/myPins/paired-device.sha256"
@@ -28,7 +29,7 @@ def transfer(device, stage, mode):
     meta = plistlib.loads(device.get("Documents/Applications/" + bundle + ".app/LCAppInfo.plist"))
     container = meta["LCDataUUID"]
     check(str(uuid.UUID(container)).lower() == container.lower())
-    subdir = "Library/Application Support/myPinsCloudPair" if mode == "cloud-request" else "Documents/myPinsPair"
+    subdir = "Library/Application Support/myPinsCloudPair" if cloud else "Documents/myPinsPair"
     root = f"Documents/Data/Application/{container}/{subdir}/"
     names = device.rows(root[:-1])
     requests = [n for n in names if re.fullmatch(r"[a-f0-9]{64}\.request", n)]
@@ -42,13 +43,14 @@ def transfer(device, stage, mode):
         with (stage / name).open("xb") as file:
             file.write(key)
         return
-    check(mode == "send" and (stage / name).read_bytes() == key)
+    check(mode in ("send", "cloud-reply") and (stage / name).read_bytes() == key)
     folder = identity + ".snapshot"
     approval = identity + ".approval"
     check(approval not in names and (stage / approval).stat().st_size == 80)
-    check((stage / folder / "vault-meta.json").is_file())
-    check(not any(p.is_symlink() for p in (stage / folder).rglob("*")))
-    for item in (folder, approval):
+    if not cloud:
+        check((stage / folder / "vault-meta.json").is_file())
+        check(not any(p.is_symlink() for p in (stage / folder).rglob("*")))
+    for item in ((approval,) if cloud else (folder, approval)):
         check(device.inspect(bundle) == (app, mapping) and device.get(root + name) == key)
         device.ctl("device", "copy", "to", *device.opts,
                    "--source", str(stage / item), "--destination", root + item)

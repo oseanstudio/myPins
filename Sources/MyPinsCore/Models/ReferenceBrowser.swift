@@ -64,7 +64,11 @@ struct ReferenceItem: Identifiable, Sendable {
                 items.append(Self(id: url, title: item.name, folders: (item.folders ?? []).compactMap { paths[$0] }, tags: item.tags ?? []))
             } else {
                 let relative = dir.pathComponents.dropFirst(root.pathComponents.count).joined(separator: "/")
-                items.append(Self(id: url, title: url.lastPathComponent, folders: relative.isEmpty ? [] : [relative], tags: []))
+                var tags = [String]()
+                #if os(macOS)
+                tags = (try? url.resourceValues(forKeys: [.tagNamesKey]).tagNames) ?? []
+                #endif
+                items.append(Self(id: url, title: url.lastPathComponent, folders: relative.isEmpty ? [] : [relative], tags: tags))
             }
         }
         return items.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
@@ -101,6 +105,8 @@ public struct ReferenceBrowser<PickerView: View>: View {
     @State private var collection: String?
     @State private var preview: URL?
     @State private var status = ""
+    @State private var importing: Task<Void, Never>?
+    @State private var confirming = false
     @State private var refresh = UUID()
     private var key: String { "referenceSources." + VaultCrypto.sha256Hex(Data((store.vaultStatus?.vaultURL.path ?? "").utf8)) }
 
@@ -144,6 +150,38 @@ public struct ReferenceBrowser<PickerView: View>: View {
         } catch { status = error.localizedDescription }
     }
 
+    private func importFiles() {
+        let selection = filtered
+        let destination = store.selectedFolder
+        importing = Task {
+            defer { importing = nil }
+            var saved = 0, skipped = 0, failed = 0
+            do {
+                guard let snapshot = try await store.basicClipsArchive() else { return }
+                var hashes = Set(snapshot.clips.flatMap { $0.media.map(\.sha256) })
+                for (i, item) in selection.enumerated() {
+                    guard !Task.isCancelled, store.isUnlocked else { break }
+                    status = "Importing \(i + 1) of \(selection.count)"
+                    do {
+                        let attachment = try await Task.detached { try PinAttachment.load(from: item.id) }.value
+                        let hash = VaultCrypto.sha256Hex(attachment.data)
+                        if hashes.contains(hash) { skipped += 1; continue }
+                        guard !Task.isCancelled, let clip = await store.savePost(rawURL: Clip.clipboardFileURL,
+                            tags: item.tags, folder: destination ?? item.folders.first, attachedFile: attachment)
+                        else { failed += 1; continue }
+                        await store.editClip(id: clip.id) { pin in
+                            pin.title = item.title
+                            if destination == nil { pin.additionalFolders = Array(item.folders.dropFirst()) }
+                        }
+                        hashes.insert(hash)
+                        saved += 1
+                    } catch { failed += 1 }
+                }
+                status = "\(saved) saved · \(skipped) duplicates · \(failed) failed"
+            } catch { status = error.localizedDescription }
+        }
+    }
+
     private var filtered: [ReferenceItem] {
         items.filter { item in
             (collection.map { item.folders.contains($0) } ?? true) &&
@@ -168,7 +206,17 @@ public struct ReferenceBrowser<PickerView: View>: View {
                             }
                         }
                     } label: { Label(folder?.lastPathComponent ?? "Folders", systemImage: "folder") }
+                    .disabled(importing != nil)
                     Spacer()
+                    if importing != nil {
+                        Button("Stop") { importing?.cancel() }
+                    } else if !filtered.isEmpty {
+                        Button("Import All") { confirming = true }
+                            .disabled(store.isBusy)
+                            .confirmationDialog("Import \(filtered.count) matching files? Duplicate files will be skipped.", isPresented: $confirming, titleVisibility: .visible) {
+                                Button("Import") { importFiles() }
+                            }
+                    }
                     Picker("Collection", selection: $collection) {
                         Text("All").tag(nil as String?)
                         ForEach(Set(items.flatMap(\.folders)).sorted(), id: \.self) { Text($0).tag(Optional($0)) }
@@ -193,7 +241,7 @@ public struct ReferenceBrowser<PickerView: View>: View {
                                         Text(item.title).lineLimit(1).font(.caption)
                                         Spacer()
                                         Button("Save Pin", systemImage: "plus.circle") { Task { await save(item) } }
-                                            .labelStyle(.iconOnly).disabled(store.isBusy)
+                                            .labelStyle(.iconOnly).disabled(store.isBusy || importing != nil)
                                     }
                                 }
                             }
@@ -210,7 +258,7 @@ public struct ReferenceBrowser<PickerView: View>: View {
                 bookmarks = UserDefaults.standard.array(forKey: key) as? [Data] ?? []
                 if folder == nil, let data = bookmarks.first, let url = resolve(data) { open([url]) }
             }
-            .onDisappear { close() }
+            .onDisappear { importing?.cancel(); close() }
             .task(id: refresh) {
                 guard let folder else { return }
                 status = "Reading folder…"

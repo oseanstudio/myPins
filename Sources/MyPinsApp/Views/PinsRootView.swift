@@ -28,6 +28,7 @@ struct PinsRootView: View {
     @AppStorage("galleryMode") private var mode = GalleryViewMode.masonry
     @AppStorage("gallerySize") private var thumbnailSize = 195.0
     @AppStorage("showLibraryOverview") private var overview = false
+    @AppStorage("galleryCaptions") private var captions = true
     @AppStorage("galleryRadius") private var radius = 10.0
     @State private var references = false
     @State private var isDropTargeted = false
@@ -520,7 +521,7 @@ struct PinsRootView: View {
                         } else {
                             VStack(spacing: 0) {
                                 thumbnail
-                                HStack(spacing: 6) {
+                                if captions { HStack(spacing: 6) {
                                     Text(clip.displayTitle).font(.callout).lineLimit(1)
                                     Spacer(minLength: 0)
                                     if clip.isFavorite { Image(systemName: "heart.fill").foregroundStyle(.pink) }
@@ -528,7 +529,7 @@ struct PinsRootView: View {
                                         Task { await store.moveClip(clip, toFolder: folder) }
                                     }
                                 }
-                                .padding(.horizontal, 8).frame(height: 36)
+                                .padding(.horizontal, 8).frame(height: 36) }
                             }
                             .background(.quaternary.opacity(0.4))
                             .clipShape(.rect(cornerRadius: radius))

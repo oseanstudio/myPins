@@ -67,6 +67,7 @@ public struct PinGallery<Card: View>: View {
     let card: (Clip, PinThumbnail) -> Card
     @AppStorage("galleryGap") private var gap = 10.0
     @AppStorage("gallerySurface") private var surface = 0
+    @AppStorage("galleryCaptions") private var captions = true
     @State private var ratios: [UUID: CGFloat] = [:]
 
     public init(store: ClipStore, mode: GalleryViewMode, size: Double,
@@ -79,7 +80,7 @@ public struct PinGallery<Card: View>: View {
 
     public var body: some View {
         Group {
-            if mode == .infinity {
+            if mode == .infinity && !store.selecting {
                 EndlessGallery(store: store, size: size, gap: gap, card: card)
             } else { standard }
         }
@@ -92,8 +93,8 @@ public struct PinGallery<Card: View>: View {
     private var standard: some View {
         GeometryReader { proxy in
             let clips = store.clips
-            let engine = GalleryLayoutEngine(mode: mode, metrics: .init(
-                targetSize: size, spacing: gap, insets: 10, captionHeight: 36, listRowHeight: 72))
+            let engine = GalleryLayoutEngine(mode: mode == .infinity ? .grid : mode, metrics: .init(
+                targetSize: size, spacing: gap, insets: 10, captionHeight: captions ? 36 : 0, listRowHeight: 72))
             let frames = engine.layout(aspectRatios: clips.map { ratios[$0.id] ?? 1 }, width: proxy.size.width).frames
             let columns = mode == .masonry
             let groups = Dictionary(grouping: frames.indices) { columns ? frames[$0].minX : frames[$0].minY }
@@ -132,12 +133,32 @@ public struct PinGallery<Card: View>: View {
             })
             .frame(width: max(1, frame.width), height: max(1, frame.height))
             .draggable(CollectionDrag.pin(clip.id))
+            .allowsHitTesting(!store.selecting)
+            .overlay {
+                if store.selecting {
+                    let selected = store.selection.contains(clip.id)
+                    Button {
+                        if selected { store.selection.remove(clip.id) } else { store.selection.insert(clip.id) }
+                    } label: {
+                        RoundedRectangle(cornerRadius: 10)
+                            .strokeBorder(selected ? Color.accentColor : .clear, lineWidth: 3)
+                            .contentShape(Rectangle())
+                            .overlay(alignment: .topTrailing) {
+                                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                                    .font(.title2).foregroundStyle(.white, Color.accentColor)
+                                    .background(.black.opacity(0.4), in: Circle()).padding(6)
+                            }
+                    }.buttonStyle(.plain).accessibilityLabel(clip.displayTitle)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
             .id(clip.id)
         }
     }
 }
 
 public struct GalleryControls: View {
+    @AppStorage("galleryCaptions") private var captions = true
     @AppStorage("galleryGap") private var gap = 10.0
     @AppStorage("galleryRadius") private var radius = 10.0
     @AppStorage("gallerySurface") private var surface = 0
@@ -157,6 +178,7 @@ public struct GalleryControls: View {
                     }
                 }
                 Divider()
+                Toggle("Show Captions", isOn: $captions)
                 Picker("Spacing", selection: $gap) {
                     ForEach([0.0, 4, 10, 18], id: \.self) { Text("\(Int($0)) pt").tag($0) }
                 }.pickerStyle(.menu)

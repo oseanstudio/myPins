@@ -707,6 +707,52 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(Set(store.clips.map(\.id)), [pin.id, other.id])
     }
 
+    @MainActor
+    func testBatchEditSearchAndTrashAcrossReload() async throws {
+        let directory = try makeTempDir()
+        let url = directory.appendingPathComponent("Vault")
+        let keys = MemoryKeyStore()
+        let vault = try EncryptedVault(vaultURL: url, keyStore: keys)
+        let first = Clip(url: "https://example.org/a")
+        let second = Clip(url: "https://example.org/b")
+        try await vault.saveClip(first)
+        try await vault.saveClip(second)
+        let store = try ClipStore(vaultURL: url, appSupportDirectory: directory, keyStore: keys)
+        await store.refreshStateFromVault()
+        let changed = await store.batch([second.id,first.id]) { i, pin in
+            pin.title = "Image \(i + 1)"
+            pin.tags = ["Red Car"]
+            pin.folder = "Original"
+            pin.additionalFolders = ["Other/Work"]
+            pin.visual = VisualInfo(text: "flamingo", labels: ["vehicle"], colors: ["FE1020"], width: 200, height: 100)
+        }
+        XCTAssertTrue(changed)
+        XCTAssertTrue(store.folders.contains("Other"))
+        let query = "flamingo tag:red%20car color:#ff0000 shape:landscape site:example.org"
+        await store.saveSearch("Cars", query: query)
+        let fresh = try ClipStore(vaultURL: url, appSupportDirectory: directory, keyStore: keys)
+        await fresh.refreshStateFromVault()
+        XCTAssertEqual(fresh.searches["Cars"], query)
+        fresh.selectedFolder = "Other"
+        fresh.searchQuery = query
+        try await fresh.reloadSearchResults()
+        XCTAssertEqual(fresh.clips.count, 2)
+        fresh.searchQuery = ""
+        fresh.preferences.sortMode = .nameAscending
+        try await fresh.reloadSearchResults()
+        XCTAssertEqual(fresh.clips.map(\.id), [second.id,first.id])
+        await fresh.editClip(id: first.id) { $0.trashedAt = Date() }
+        XCTAssertEqual(fresh.clips.map(\.id), [second.id])
+        fresh.selectedFilter = .trash
+        try await fresh.reloadSearchResults()
+        XCTAssertEqual(fresh.clips.map(\.id), [first.id])
+        await fresh.editClip(id: first.id) { $0.trashedAt = nil }
+        XCTAssertTrue(fresh.clips.isEmpty)
+        fresh.selectedFilter = .all
+        try await fresh.reloadSearchResults()
+        XCTAssertEqual(fresh.clips.count, 2)
+    }
+
     func testSearchIndexFTS5HandlesAtUsernamesAndDeadLinks() async throws {
         let dir = try makeTempDir()
         let index = try SearchIndex(databaseURL: dir.appendingPathComponent("index.sqlite"))

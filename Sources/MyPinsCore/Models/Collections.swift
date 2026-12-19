@@ -88,6 +88,9 @@ public struct CollectionBar: View {
 
     public var body: some View {
         HStack(spacing: 6) {
+            if store.selecting {
+                BatchBar(store: store)
+            } else {
             Button("Collections", systemImage: expanded ? "sidebar.left" : "folder") { expanded.toggle() }
                 .labelStyle(.iconOnly).buttonStyle(.borderless)
             if expanded {
@@ -110,6 +113,8 @@ public struct CollectionBar: View {
             } else {
                 Text(store.selectedFolder ?? store.selectedFilter.rawValue).lineLimit(1).font(.caption)
                 Spacer()
+            }
+            LibraryTools(store: store)
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 4)

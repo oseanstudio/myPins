@@ -63,15 +63,15 @@ struct ClipDetailView: View {
 
                 Button(role: .destructive) {
                     Task {
-                        await store.deleteClip(clip)
+                        await store.editClip(id: clip.id) { $0.trashedAt = $0.trashedAt == nil ? Date() : nil }
                         onBack()
                     }
                 } label: {
-                    Image(systemName: "trash")
+                    Image(systemName: clip.trashedAt == nil ? "trash" : "arrow.uturn.backward")
                         .foregroundStyle(.red)
                 }
                 .buttonStyle(.borderless)
-                .help("Delete pin")
+                .help(clip.trashedAt == nil ? "Move to Trash" : "Restore")
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
@@ -153,6 +153,7 @@ struct ClipDetailView: View {
                         }
                     }
 
+                    PinInfo(clip, store: store)
                     GroupBox("Metadata & Notes") {
                         VStack(alignment: .leading, spacing: 8) {
                             TextField("@username", text: $handleText)

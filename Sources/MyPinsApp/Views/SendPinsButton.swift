@@ -54,6 +54,11 @@ struct SendPinsButton: View {
             let code = try await store.prepareIPhoneSync()
             guard store.isUnlocked, store.vaultStatus?.vaultURL == status.vaultURL, !Task.isCancelled else { return }
             try await request.approve(code)
+            guard store.isUnlocked, store.vaultStatus?.vaultURL == status.vaultURL, !Task.isCancelled else { return }
+            // iCloud can delay small replies while the phone is on cellular.
+            // Seal a second reply to the same verified ephemeral recipient.
+            try await verified[0].approve(code)
+            try await run("cloud-reply", in: dir)
         } catch {
             // Device may be offline. Keep manual approval available in the menu.
         }

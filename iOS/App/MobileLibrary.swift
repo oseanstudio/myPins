@@ -195,10 +195,12 @@ final class MobileLibrary: ObservableObject {
                 cloudIdentifier = fresh.request.fingerprint
             }
             guard let session = cloudSession else { return }
+            var mirror: URL?
             #if LIVECONTAINER
             let support = try FileManager.default.url(for: .applicationSupportDirectory,
                 in: .userDomainMask, appropriateFor: nil, create: true)
             let proof = support.appendingPathComponent("myPinsCloudPair", isDirectory: true)
+            mirror = proof
             if !FileManager.default.fileExists(atPath: proof.appendingPathComponent(session.request.id + ".request").path) {
                 do { try session.publishRequest(in: proof) }
                 catch {
@@ -208,7 +210,7 @@ final class MobileLibrary: ObservableObject {
             }
             #endif
             if pairingStatus == nil { stage("waiting-for-approval") }
-            guard let reply = try await session.approvedKey(), store === current,
+            guard let reply = try await session.approvedKey(mirror: mirror), store === current,
                   cloudSession?.request.id == session.request.id else { return }
             stage("checking-approval")
             let accepted = await current.unlockWithRecoveryKey(reply)

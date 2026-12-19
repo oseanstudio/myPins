@@ -1,0 +1,242 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import SwiftUI
+
+struct LibraryTools: View {
+    @ObservedObject var store: ClipStore
+    @State private var naming = false
+    @State private var name = ""
+    @State private var scanning = false
+    @State private var progress = 0
+    @State private var task: Task<Void, Never>?
+
+    func search(_ query: String) {
+        store.searchQuery = query
+        Task { try? await store.reloadSearchResults() }
+    }
+
+    var body: some View {
+        Menu {
+            Button("Select Pins", systemImage: "checkmark.circle") { store.selecting = true }
+            Menu("Sort", systemImage: "arrow.up.arrow.down") {
+                ForEach(SortMode.browseModes) { mode in
+                    Button(mode.title, systemImage: store.preferences.sortMode == mode ? "checkmark" : mode.systemImage) {
+                        store.setSortMode(mode)
+                    }
+                }
+            }
+            Menu("Filter", systemImage: "line.3.horizontal.decrease.circle") {
+                Button("Clear Search") { search("") }
+                ForEach(["image","video","audio","document","gif","link"], id: \.self) { type in
+                    Button(type.capitalized) { search("type:" + type) }
+                }
+                Divider()
+                Button("Untagged") { search("is:untagged") }
+                Button("Duplicate Files") { search("is:duplicate") }
+                Button("With Notes") { search("has:notes") }
+                ForEach(["portrait","landscape","square"], id: \.self) { shape in
+                    Button(shape.capitalized) { search("shape:" + shape) }
+                }
+            }
+            Menu("Smart Collections", systemImage: "folder.badge.gearshape") {
+                Button("Save Current Search") { name = ""; naming = true }
+                    .disabled(store.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                ForEach(store.searches.keys.sorted(), id: \.self) { key in
+                    Button(key) {
+                        store.selectedFolder = nil
+                        store.selectedFilter = .all
+                        search(store.searches[key] ?? "")
+                    }
+                }
+                if !store.searches.isEmpty {
+                    Menu("Remove") {
+                        ForEach(store.searches.keys.sorted(), id: \.self) { key in
+                            Button(key, role: .destructive) { Task { await store.saveSearch(key, query: nil) } }
+                        }
+                    }
+                }
+            }
+            Menu("Tags", systemImage: "tag") {
+                ForEach(Array(Set(store.clips.flatMap(\.tags))).sorted(), id: \.self) { tag in
+                    Button(tag) { search("tag:" + tag.replacingOccurrences(of: " ", with: "%20")) }
+                }
+            }
+            if scanning {
+                Button("Stop Analysis (\(progress) processed)") { task?.cancel() }
+            } else {
+                Button("Index Images on Device", systemImage: "text.viewfinder") {
+                    scanning = true
+                    progress = 0
+                    let clips = store.clips.filter { $0.visual == nil }
+                    task = Task {
+                        defer { scanning = false }
+                        for clip in clips {
+                            guard !Task.isCancelled, store.isUnlocked else { break }
+                            await store.analyzeImage(clip)
+                            progress += 1
+                        }
+                    }
+                }
+            }
+            Button("Trash", systemImage: "trash") {
+                store.selectedFolder = nil
+                store.selectedFilter = .trash
+                search("")
+            }
+        } label: {
+            if scanning { Text("\(progress)") } else { Image(systemName: "ellipsis.circle") }
+        }.buttonStyle(.borderless).fixedSize().accessibilityLabel("Library Tools")
+        .alert("New Smart Collection", isPresented: $naming) {
+            TextField("Name", text: $name)
+            Button("Cancel", role: .cancel) {}
+            Button("Save") { Task { await store.saveSearch(name, query: store.searchQuery) } }
+                .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || store.searches[name] != nil)
+        } message: { Text("Match this search across all active pins.") }
+        .onDisappear { task?.cancel() }
+    }
+}
+
+struct BatchBar: View {
+    @ObservedObject var store: ClipStore
+    @State private var editing = false
+    @State private var deleting = false
+
+    private var selected: [Clip] { store.clips.filter { store.selection.contains($0.id) } }
+    var body: some View {
+        let pins = selected
+        let ids = pins.map(\.id)
+        HStack {
+            Button("Done") { store.selecting = false }.keyboardShortcut(.cancelAction)
+            Spacer()
+            Button(ids.count == store.clips.count ? "Clear" : "Select All") {
+                store.selection = ids.count == store.clips.count ? [] : Set(store.clips.map(\.id))
+            }
+            Menu("\(ids.count) Selected") {
+                if store.selectedFilter == .trash {
+                    Button("Restore") { Task { _ = await store.batch(ids) { _, pin in pin.trashedAt = nil } } }
+                    Button("Delete Permanently", role: .destructive) { deleting = true }
+                } else {
+                    Button("Edit Pins", systemImage: "pencil") { editing = true }
+                    Menu("Move to Collection") {
+                        Button("Inbox") { move(ids, nil) }
+                        ForEach(store.folders, id: \.self) { name in Button(name) { move(ids, name) } }
+                    }
+                    Menu("Also Add to Collection") {
+                        ForEach(store.folders, id: \.self) { name in
+                            Button(name) {
+                                Task {
+                                    _ = await store.batch(ids) { _, pin in
+                                        if pin.folder == nil { pin.folder = name }
+                                        else if !pin.paths.contains(name) { pin.additionalFolders = (pin.additionalFolders ?? []) + [name] }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    let favorite = !pins.allSatisfy(\.isFavorite)
+                    Button(favorite ? "Favorite" : "Unfavorite") {
+                        Task { _ = await store.batch(ids) { _, pin in pin.isFavorite = favorite } }
+                    }
+                    let archive = !pins.allSatisfy(\.isArchived)
+                    Button(archive ? "Archive" : "Unarchive") {
+                        Task { _ = await store.batch(ids) { _, pin in pin.isArchived = archive } }
+                    }
+                    ShareLink(item: pins.map(\.reference).joined(separator: "\n\n")) { Text("Share References") }
+                    Button("Move to Trash", role: .destructive) {
+                        Task { _ = await store.batch(ids) { _, pin in pin.trashedAt = Date() } }
+                    }
+                }
+            }.disabled(ids.isEmpty).fixedSize()
+        }
+        .sheet(isPresented: $editing) { PinEditor(store: store, pins: pins) }
+        .confirmationDialog("Permanently delete \(ids.count) pins?", isPresented: $deleting, titleVisibility: .visible) {
+            Button("Delete Permanently", role: .destructive) {
+                Task {
+                    for pin in pins where pin.trashedAt != nil { await store.deleteClip(pin) }
+                    store.selecting = false
+                }
+            }
+        }
+    }
+    func move(_ ids: [UUID], _ folder: String?) {
+        Task { _ = await store.batch(ids) { _, pin in pin.folder = folder; pin.additionalFolders = nil } }
+    }
+}
+
+public struct PinEditor: View {
+    @ObservedObject var store: ClipStore
+    let pins: [Clip]
+    @Environment(\.dismiss) private var dismiss
+    @State private var title = ""
+    @State private var tags = ""
+    @State private var author = ""
+    @State private var context = ""
+    @State private var links = ""
+    @State private var notes = ""
+    @State private var saving = false
+    @State private var error = ""
+    public init(store: ClipStore, pins: [Clip]) {
+        self.store = store
+        self.pins = pins
+        if pins.count == 1, let pin = pins.first {
+            _title = State(initialValue: pin.title)
+            _tags = State(initialValue: pin.tags.joined(separator: ", "))
+            _author = State(initialValue: pin.uploaderDisplayName ?? "")
+            _context = State(initialValue: pin.context ?? "")
+            _links = State(initialValue: pin.sourceLinks?.joined(separator: "\n") ?? "")
+            _notes = State(initialValue: pin.notes)
+        }
+    }
+    public var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField(pins.count == 1 ? "Title" : "Name prefix", text: $title)
+                    TextField("Author", text: $author)
+                    TextField("Tags, separated by commas", text: $tags)
+                    TextField("Context", text: $context, axis: .vertical)
+                    if pins.count == 1 {
+                        TextField("Notes", text: $notes, axis: .vertical)
+                        TextField("Source links, one per line", text: $links, axis: .vertical)
+                    }
+                } footer: {
+                    if pins.count > 1 { Text("Names are numbered in gallery order. Tags are added to existing tags. Leave fields blank to keep current values.") }
+                }
+                if !error.isEmpty { Text(error).foregroundStyle(.red) }
+            }.formStyle(.grouped)
+            .navigationTitle(pins.count == 1 ? "Edit Pin" : "Edit \(pins.count) Pins")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Save") { save() }.disabled(saving || pins.isEmpty) }
+            }
+        }
+        #if os(macOS)
+        .frame(width: 440, height: 440)
+        #endif
+    }
+    func save() {
+        let urls = links.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard urls.allSatisfy({ value in
+            guard let url = URL(string: value), url.host != nil else { return false }
+            return ["http","https"].contains(url.scheme?.lowercased() ?? "")
+        }) else { error = "Use full web addresses starting with https:// or http://."; return }
+        let newTags = tags.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        let ids = pins.map(\.id), single = pins.count == 1
+        let name = title, by = author, detail = context, note = notes
+        saving = true
+        Task {
+            let ok = await store.batch(ids) { index, pin in
+                if single {
+                    pin.title = name
+                    pin.tags = []
+                    pin.sourceLinks = urls
+                    pin.notes = note
+                } else if !name.isEmpty { pin.title = name + String(format: " %03d", index + 1) }
+                if single || !by.isEmpty { pin.uploaderDisplayName = by }
+                if single || !detail.isEmpty { pin.context = detail }
+                for tag in newTags where !pin.tags.contains(where: { $0.caseInsensitiveCompare(tag) == .orderedSame }) { pin.tags.append(tag) }
+            }
+            saving = false
+            if ok { dismiss() } else { error = store.lastError ?? "The library changed. Please try again." }
+        }
+    }
+}

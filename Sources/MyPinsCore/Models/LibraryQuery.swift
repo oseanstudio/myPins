@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import Foundation
+
+public struct VisualInfo: Codable, Hashable, Sendable {
+    public var text: String
+    public var labels: [String]
+    public var colors: [String]
+    public var width: Int
+    public var height: Int
+}
+
+extension Clip {
+    var bytes: Int { media.reduce(0) { $0 + $1.byteSize } }
+    var paths: [String] { [folder].compactMap { $0 } + (additionalFolders ?? []) }
+    public var reference: String {
+        ([displayTitle, url] + (sourceLinks ?? []) + [uploaderDisplayName, uploaderHandle, context, notes, tags.joined(separator: ", ")].compactMap { $0 })
+            .filter { !$0.isEmpty }.joined(separator: "\n")
+    }
+}
+
+struct LibraryQuery {
+    var text = ""
+    var terms: [(String,String)] = []
+    init(_ raw: String) {
+        var words = [String]()
+        for token in raw.split(whereSeparator: \.isWhitespace) {
+            let parts = token.lowercased().split(separator: ":", maxSplits: 1).map(String.init)
+            if parts.count == 2, ["tag","author","site","type","color","shape","has","is","before","after"].contains(parts[0]) {
+                terms.append((parts[0],parts[1].removingPercentEncoding ?? parts[1]))
+            } else { words.append(String(token)) }
+        }
+        text = words.joined(separator: " ")
+    }
+
+    func apply(_ source: [Clip], folder: String?, filter: ClipFilter, sort: SortMode, limit: Int) -> [Clip] {
+        var items = source.filter { clip in
+            guard (clip.trashedAt != nil) == (filter == .trash) else { return false }
+            if filter == .inbox && !clip.paths.isEmpty { return false }
+            if let folder, !clip.paths.contains(where: { $0 == folder || $0.hasPrefix(folder + "/") }) { return false }
+            return terms.allSatisfy { key, value in
+                switch key {
+                case "tag": return clip.tags.contains { $0.lowercased() == value }
+                case "author": return [clip.uploaderHandle,clip.uploaderDisplayName].contains { $0?.localizedCaseInsensitiveContains(value) == true }
+                case "site":
+                    guard let host = URL(string: clip.url)?.host?.lowercased() else { return false }
+                    return host == value || host.hasSuffix("." + value)
+                case "type":
+                    if value == "link" { return clip.url.hasPrefix("http") }
+                    if value == "gif" { return clip.hasGIF }
+                    return clip.media.contains { $0.kind.rawValue == value || $0.mimeType.lowercased().hasSuffix("/" + value) }
+                case "color":
+                    guard let target = Int(value.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16), target <= 0xffffff, target >= 0 else { return false }
+                    return clip.visual?.colors.contains { color in
+                        guard let c = Int(color, radix: 16) else { return false }
+                        var distance = 0
+                        for shift in [0,8,16] {
+                            let delta = ((target >> shift) & 255) - ((c >> shift) & 255)
+                            distance += delta * delta
+                        }
+                        return distance < 6400
+                    } == true
+                case "shape":
+                    guard let v = clip.visual else { return false }
+                    return value == (v.width == v.height ? "square" : v.width > v.height ? "landscape" : "portrait")
+                case "has":
+                    switch value {
+                    case "notes": return !clip.notes.isEmpty
+                    case "tags": return !clip.tags.isEmpty
+                    case "text": return clip.visual?.text.isEmpty == false
+                    default: return false
+                    }
+                case "is":
+                    switch value {
+                    case "favorite": return clip.isFavorite
+                    case "untagged": return clip.tags.isEmpty
+                    case "duplicate": return true
+                    default: return false
+                    }
+                case "before","after":
+                    guard let day = try? Date(value, strategy: .iso8601.year().month().day()) else { return false }
+                    return key == "before" ? clip.savedAt < day : clip.savedAt >= day
+                default: return false
+                }
+            }
+        }
+        if terms.contains(where: { $0 == ("is","duplicate") }) {
+            var seen = Set<String>(), repeated = Set<String>()
+            for clip in items {
+                for hash in Set(clip.media.map(\.sha256)) where !hash.isEmpty && !seen.insert(hash).inserted { repeated.insert(hash) }
+            }
+            items.removeAll { $0.media.allSatisfy { !repeated.contains($0.sha256) } }
+        }
+        switch sort {
+        case .largest: items.sort { $0.bytes > $1.bytes }
+        case .nameAscending, .nameDescending:
+            items.sort { $0.displayTitle.localizedStandardCompare($1.displayTitle) == (sort == .nameAscending ? .orderedAscending : .orderedDescending) }
+        case .random: items.shuffle()
+        default: break
+        }
+        return limit < 0 ? items : Array(items.prefix(limit))
+    }
+}

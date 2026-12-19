@@ -71,6 +71,11 @@ public struct Clip: Codable, Identifiable, Hashable, Sendable {
     public var media: [ArchivedMedia]
     public var tags: [String]
     public var folder: String?
+    public var additionalFolders: [String]?
+    public var context: String?
+    public var sourceLinks: [String]?
+    public var visual: VisualInfo?
+    public var trashedAt: Date?
     public var notes: String
     public var isFavorite: Bool
     public var isArchived: Bool
@@ -159,6 +164,7 @@ public enum ClipFilter: String, Sendable, CaseIterable, Identifiable {
     case withMedia = "Media"
     case favorites = "Favorites"
     case archived = "Archived"
+    case trash = "Trash"
 
     public var id: String { rawValue }
 }

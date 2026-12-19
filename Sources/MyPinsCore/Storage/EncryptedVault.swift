@@ -542,6 +542,27 @@ public actor EncryptedVault {
         return InkEdit.visible(Array(inkCache.values))
     }
 
+    private var searchesURL: URL { vaultURL.appendingPathComponent("searches.enc") }
+
+    func savedSearches() throws -> [String:String] {
+        guard let masterKey else { throw EncryptedVaultError.vaultLocked }
+        if fileManager.fileExists(atPath: vaultURL.appendingPathComponent(".searches.enc.icloud").path)
+            || (try? searchesURL.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey]).ubiquitousItemDownloadingStatus) == .notDownloaded {
+            try? fileManager.startDownloadingUbiquitousItem(at: searchesURL)
+            throw CocoaError(.fileReadNoSuchFile)
+        }
+        guard fileManager.fileExists(atPath: searchesURL.path) else { return [:] }
+        return try decoder.decode([String:String].self, from: VaultCrypto.open(files.data(at: searchesURL), using: masterKey))
+    }
+
+    func updateSearch(_ name: String, query: String?) throws -> [String:String] {
+        guard let masterKey else { throw EncryptedVaultError.vaultLocked }
+        var result = try savedSearches()
+        result[name] = query
+        try files.write(VaultCrypto.seal(encoder.encode(result), using: masterKey), to: searchesURL)
+        return result
+    }
+
     private var collectionURL: URL { vaultURL.appendingPathComponent("collections.enc") }
 
     func collectionOrder() throws -> [String] {

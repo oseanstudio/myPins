@@ -12,16 +12,22 @@ public enum SortMode: String, Codable, Sendable, CaseIterable, Identifiable {
     /// Most-recently saved first (pure chronological).
     case newest = "Newest"
     /// Clips with most media items first, then newest.
+    case nameAscending = "Name A–Z"
+    case nameDescending = "Name Z–A"
+    case oldest = "Oldest"
+    case largest = "Largest"
+    case random = "Shuffle"
     case mostMedia = "Most Media"
     /// Weighted lexical relevance when a search is active.
     case relevance = "Relevance"
 
-    public static let browseModes: [Self] = [.smart, .newest, .mostMedia]
+    public static let browseModes: [Self] = [.smart, .newest, .oldest, .nameAscending, .nameDescending, .mostMedia, .largest, .random]
     public var id: String { rawValue }
     public var title: String { self == .smart ? "Recommended" : rawValue }
 
     public var explanation: String {
         switch self {
+        case .oldest, .nameDescending, .nameAscending, .largest, .random: title
         case .smart: "Boosts favorites, recently saved pins, and pins with media."
         case .newest: "Shows recently saved pins first."
         case .mostMedia: "Shows pins with the most attachments first."
@@ -31,6 +37,10 @@ public enum SortMode: String, Codable, Sendable, CaseIterable, Identifiable {
 
     public var systemImage: String {
         switch self {
+        case .random: return "shuffle"
+        case .oldest: return "clock.arrow.circlepath"
+        case .largest: return "externaldrive"
+        case .nameAscending, .nameDescending: return "textformat.abc"
         case .smart:    return "sparkles"
         case .newest:   return "clock"
         case .mostMedia: return "photo.stack"
@@ -350,7 +360,8 @@ public actor SearchIndex {
         bindText(ftsStmt, index: 7, value: displayName)
         bindText(ftsStmt, index: 8, value: clip.platform)
         bindText(ftsStmt, index: 9, value: tagsJoined)
-        bindText(ftsStmt, index: 10, value: clip.notes)
+        let extra = [clip.notes, clip.context ?? "", clip.visual?.text ?? "", (clip.visual?.labels ?? []).joined(separator: " "), (clip.sourceLinks ?? []).joined(separator: " ")]
+        bindText(ftsStmt, index: 10, value: extra.joined(separator: " "))
 
         guard sqlite3_step(ftsStmt) == SQLITE_DONE else {
             throw SearchIndexError.stepFailed(String(cString: sqlite3_errmsg(db)))
@@ -393,7 +404,7 @@ public actor SearchIndex {
 
     func folderNames() throws -> [String] {
         guard let db else { return [] }
-        let statement = try Self.prepare("SELECT DISTINCT folder FROM clips WHERE folder <> '' ORDER BY folder COLLATE NOCASE, folder;", db: db)
+        let statement = try Self.prepare("SELECT folder FROM clips WHERE folder <> '' UNION SELECT value FROM clips, json_each(CAST(json_blob AS TEXT), '$.additionalFolders') ORDER BY folder COLLATE NOCASE, folder;", db: db)
         defer { sqlite3_finalize(statement) }
         var names: [String] = []
         var status = sqlite3_step(statement)
@@ -413,7 +424,8 @@ public actor SearchIndex {
         query: String, filter: ClipFilter = .all, limit: Int = 200, sort: SortMode = .smart, folder: String? = nil
     ) throws -> [Clip] {
         guard let db else { return [] }
-        let ftsQuery = Self.buildFTSQuery(from: query)
+        let request = LibraryQuery(query)
+        let ftsQuery = Self.buildFTSQuery(from: request.text)
 
         var conditions: [String] = []
         switch filter {
@@ -425,11 +437,22 @@ public actor SearchIndex {
             conditions.append("c.is_archived = 0 AND c.media_count > 0")
         case .favorites:
             conditions.append("c.is_favorite = 1 AND c.is_archived = 0")
+        case .trash:
+            conditions.append("1=1")
         case .archived:
             conditions.append("c.is_archived = 1")
         }
-        if folder != nil { conditions.append("(c.folder = ?3 OR instr(c.folder, ?3 || '/') = 1)") }
 
+
+        let json = "CAST(c.json_blob AS TEXT)"
+        conditions.append("json_extract(\(json), '$.trashedAt') IS " + (filter == .trash ? "NOT NULL" : "NULL"))
+        if folder != nil {
+            conditions.append("""
+            (c.folder = ?3 OR instr(c.folder, ?3 || '/') = 1 OR EXISTS (
+                SELECT 1 FROM json_each(\(json), '$.additionalFolders') a
+                WHERE a.value = ?3 OR instr(a.value, ?3 || '/') = 1))
+            """)
+        }
         let newestOrder = "c.saved_at DESC, c.id ASC"
         let smartOrder = "\(Self.smartScoreSQL), \(newestOrder)"
         let orderBy: String
@@ -441,6 +464,8 @@ public actor SearchIndex {
             switch sort {
             case .smart, .relevance:
                 orderBy = smartOrder
+            case .oldest: orderBy = "c.saved_at ASC, c.id ASC"
+            case .largest, .nameAscending, .nameDescending, .random: orderBy = newestOrder
             case .newest:
                 orderBy = newestOrder
             case .mostMedia:
@@ -477,7 +502,8 @@ public actor SearchIndex {
         if let ftsQuery {
             Self.bindText(stmt, index: 1, value: ftsQuery)
         }
-        sqlite3_bind_int64(stmt, 2, Int64(limit))
+        let fullScan = !request.terms.isEmpty || [.nameAscending, .nameDescending, .largest, .random].contains(sort)
+        sqlite3_bind_int64(stmt, 2, fullScan ? -1 : Int64(limit))
         if let folder { Self.bindText(stmt, index: 3, value: folder) }
 
         let decoder = JSONDecoder()
@@ -493,7 +519,7 @@ public actor SearchIndex {
         guard result == SQLITE_DONE else {
             throw SearchIndexError.stepFailed(String(cString: sqlite3_errmsg(db)))
         }
-        return results
+        return request.apply(results, folder: folder, filter: filter, sort: ftsQuery == nil ? sort : .relevance, limit: limit)
     }
 
     private static func decodeClip(_ statement: OpaquePointer, column: Int32, decoder: JSONDecoder) -> Clip? {

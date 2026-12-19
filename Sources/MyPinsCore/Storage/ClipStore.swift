@@ -54,6 +54,19 @@ public struct AppPreferences: Codable, Sendable {
 /// PostExtractor (link/post/@username/media capture), and decrypted media previews.
 @MainActor
 public final class ClipStore: ObservableObject {
+    @Published private(set) var searches: [String:String] = [:]
+    func saveSearch(_ name: String, query: String?) async {
+        guard let vault, isUnlocked else { return }
+        do {
+            let result = try await vault.updateSearch(name, query: query)
+            if self.vault === vault, isUnlocked { searches = result }
+        } catch { lastError = error.localizedDescription }
+    }
+
+    @Published public var selection: Set<UUID> = []
+    @Published public var selecting = false {
+        didSet { if !selecting { selection.removeAll() } }
+    }
     @Published public private(set) var clips: [Clip] = []
     @Published public private(set) var board = PinBoard()
     @Published public private(set) var boardError: String?
@@ -72,14 +85,14 @@ public final class ClipStore: ObservableObject {
     @Published public private(set) var isPreviewLoading: Bool = false
     @Published public private(set) var activePreview: LivePostPreview?
     @Published public private(set) var statusMessage: String?
-    @Published public private(set) var lastError: String?
+    @Published public internal(set) var lastError: String?
 
     @Published public var searchQuery: String = ""
     @Published public var selectedFilter: ClipFilter = .all
     @Published public var selectedFolder: String?
     @Published public var preferences: AppPreferences
     public var sortMode: SortMode {
-        searchQuery.contains(where: { !$0.isWhitespace }) ? .relevance : preferences.sortMode
+        LibraryQuery(searchQuery).text.isEmpty ? preferences.sortMode : .relevance
     }
 
     private var vault: EncryptedVault?
@@ -219,9 +232,11 @@ public final class ClipStore: ObservableObject {
         boardRevision += 1
         searchRevision += 1
         isUnlocked = false
+        selecting = false
         clips = []
         recentClips = []
         folders = []
+        searches = [:]
         selectedFolder = nil
         vaultStatus = nil
         lastError = nil
@@ -283,9 +298,11 @@ public final class ClipStore: ObservableObject {
         } else {
             thumbnailCache.removeAllObjects()
             self.isUnlocked = false
+            self.selecting = false
             self.clips = []
             self.recentClips = []
             self.folders = []
+            self.searches = [:]
             self.selectedFolder = nil
             let status = await vault.status(clipCount: 0, lastSyncedAt: nil)
             guard self.vault === vault else { return }
@@ -404,15 +421,18 @@ public final class ClipStore: ObservableObject {
             folder: selectedFolder
         )
         if revision == searchRevision {
+            selection.formIntersection(results.map(\.id))
             clips = results
         }
     }
 
     private func reloadLibrary(for vault: EncryptedVault) async throws {
         let revision = vaultRevision
+        let saved = try? await vault.savedSearches()
         let paths = try await searchIndex.folderNames()
         let names = CollectionTree.ordered(((try? await vault.collectionOrder()) ?? []) + paths)
         guard self.vault === vault, revision == vaultRevision else { return }
+        if let saved { searches = saved }
         folders = names
         if let selectedFolder, !names.contains(selectedFolder) {
             self.selectedFolder = nil
@@ -703,6 +723,27 @@ public final class ClipStore: ObservableObject {
         }
     }
 
+    func batch(_ ids: [UUID], edit: @Sendable (Int, inout Clip) -> Void) async -> Bool {
+        guard let vault, isUnlocked else { return false }
+        vaultRevision += 1
+        var failures = 0
+        for (index, id) in ids.enumerated() {
+            guard self.vault === vault, isUnlocked, !Task.isCancelled else { return false }
+            do {
+                guard let updated = try await vault.editClip(id: id, { edit(index, &$0) }),
+                      self.vault === vault, isUnlocked else { failures += 1; continue }
+                try await searchIndex.upsert(updated)
+                selection.remove(id)
+            } catch { failures += 1 }
+        }
+        guard self.vault === vault else { return false }
+        do { try await reloadLibrary(for: vault) }
+        catch { lastError = error.localizedDescription; return false }
+        if failures > 0 { lastError = "Could not save \(failures) pins."; return false }
+        selecting = false
+        return true
+    }
+
     public func toggleFavorite(_ clip: Clip) async {
         await editClip(id: clip.id) { $0.isFavorite.toggle() }
     }
@@ -719,7 +760,7 @@ public final class ClipStore: ObservableObject {
     public func moveClip(_ clip: Clip, toFolder folder: String?) async {
         let name = canonicalFolder(folder)
         guard folder == nil || name != nil else { return }
-        await editClip(id: clip.id) { $0.folder = name }
+        await editClip(id: clip.id) { $0.folder = name; $0.additionalFolders = nil }
     }
 
     private func canonicalFolder(_ folder: String?) -> String? {

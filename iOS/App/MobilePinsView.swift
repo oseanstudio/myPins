@@ -12,6 +12,7 @@ struct MobilePinsView: View {
     @AppStorage("mobileGalleryMode") private var mode = GalleryViewMode.masonry
     @AppStorage("mobileThumbnailSize") private var thumbnailSize = 145.0
     @AppStorage("mobileCanvas") private var canvas = false
+    @AppStorage("galleryCaptions") private var captions = true
     @AppStorage("galleryRadius") private var radius = 10.0
     @State private var references = false
     @State private var showsComposer = false
@@ -33,19 +34,19 @@ struct MobilePinsView: View {
             } else {
                 CollectionBar(store: store)
                 GalleryControls(mode: $mode, size: $thumbnailSize)
-                if mode == .list {
+                if mode == .list && !store.selecting {
                     list
                 } else {
                     PinGallery(store: store, mode: mode, size: thumbnailSize) { clip, thumbnail in
                         NavigationLink(value: clip.id) {
                             VStack(spacing: 0) {
                                 thumbnail
-                                HStack {
+                                if captions { HStack {
                                     Text(clip.displayTitle).font(.subheadline).lineLimit(1)
                                     Spacer(minLength: 0)
                                     if clip.isFavorite { Image(systemName: "heart.fill").foregroundStyle(.pink) }
                                 }
-                                .padding(.horizontal, 8).frame(height: 36)
+                                .padding(.horizontal, 8).frame(height: 36) }
                             }
                             .background(.quaternary.opacity(0.4))
                             .clipShape(.rect(cornerRadius: radius))
@@ -268,6 +269,7 @@ private struct MobilePinDetail: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
+                PinInfo(clip, store: store)
                 Text(clip.displayTitle).font(.largeTitle.bold()).textSelection(.enabled)
                 Text(clip.savedAt, format: .dateTime.month(.abbreviated).day().year())
                     .font(.subheadline).foregroundStyle(.secondary)
