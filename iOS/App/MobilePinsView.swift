@@ -13,6 +13,7 @@ struct MobilePinsView: View {
     @AppStorage("mobileGalleryMode") private var mode = GalleryViewMode.masonry
     @AppStorage("mobileThumbnailSize") private var thumbnailSize = 145.0
     @AppStorage("mobileCanvas") private var canvas = false
+    @AppStorage("keepCollectionView") private var keepCollectionView = true
     @AppStorage("galleryCaptions") private var captions = true
     @AppStorage("galleryRadius") private var radius = 10.0
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -124,7 +125,10 @@ struct MobilePinsView: View {
                 Button("Add Pin", systemImage: "plus") { showsComposer = true }
             }
         }
-        .onChange(of: store.selectedFolder) { _, _ in reload() }
+        .onChange(of: store.selectedFolder) { _, _ in
+            if !keepCollectionView { canvas = false; mode = .grid }
+            reload()
+        }
         .onChange(of: store.selectedFilter) { _, _ in reload() }
         .sheet(isPresented: $references) {
             ReferenceBrowser(store: store) { choosing, selected in

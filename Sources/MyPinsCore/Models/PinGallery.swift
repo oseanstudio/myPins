@@ -550,6 +550,7 @@ public struct PinCaption: View {
 }
 
 public struct GalleryControls: View {
+    @AppStorage("keepCollectionView") private var keepCollectionView = true
     @AppStorage("previewOnHover") private var previews = true
     @AppStorage("galleryDetail") private var detail: CaptionDetail = .none
     @AppStorage("galleryCaptions") private var captions = true
@@ -575,6 +576,7 @@ public struct GalleryControls: View {
                 #if os(macOS)
                 Toggle("Play Videos and GIFs on Hover", isOn: $previews)
                 #endif
+                Toggle("Keep View When Switching Collections", isOn: $keepCollectionView)
                 Toggle("Show Captions", isOn: $captions)
                 if captions {
                     Picker("Caption Detail", selection: $detail) {

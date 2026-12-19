@@ -28,6 +28,7 @@ struct PinsRootView: View {
     @AppStorage("galleryMode") private var mode = GalleryViewMode.masonry
     @AppStorage("gallerySize") private var thumbnailSize = 195.0
     @AppStorage("showLibraryOverview") private var overview = false
+    @AppStorage("keepCollectionView") private var keepCollectionView = true
     @AppStorage("galleryCaptions") private var captions = true
     @AppStorage("galleryRadius") private var radius = 10.0
     @State private var references = false
@@ -70,6 +71,9 @@ struct PinsRootView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(nsColor: .windowBackgroundColor))
+        .onChange(of: store.selectedFolder) { _, _ in
+            if !keepCollectionView { navigation.showCanvas = false; mode = .grid }
+        }
         .dropDestination(for: PastedPinContent.self) { items, _ in
             guard store.isUnlocked, !navigation.showSettings, draft.drop(items) else { return false }
             navigation.selectedClip = nil

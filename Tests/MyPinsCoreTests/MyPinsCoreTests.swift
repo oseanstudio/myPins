@@ -1467,10 +1467,13 @@ final class MyPinsCoreTests: XCTestCase {
         legacy.set(125.0, forKey: "gallerySize")
         let first = LibraryAppearance.open(a, legacy: legacy, sort: .smart)
         first.set(180.0, forKey: "gallerySize")
+        first.set(false, forKey: "keepCollectionView")
         let second = LibraryAppearance.open(b, legacy: legacy, sort: .mostMedia)
         XCTAssertEqual(second.double(forKey: "gallerySize"), 125)
         let restored = LibraryAppearance.open(a, legacy: legacy, sort: .mostMedia)
         XCTAssertEqual(restored.double(forKey: "gallerySize"), 180)
+        XCTAssertEqual(restored.object(forKey: "keepCollectionView") as? Bool, false)
+        XCTAssertNil(second.object(forKey: "keepCollectionView"))
         XCTAssertEqual(restored.string(forKey: "browseSort"), SortMode.smart.rawValue)
         XCTAssertEqual(second.string(forKey: "browseSort"), SortMode.mostMedia.rawValue)
     }
