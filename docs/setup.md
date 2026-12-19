@@ -79,7 +79,7 @@ Open **…** beside Collections and choose **Select Pins**. Select individual ca
 
 On a Mac or hardware keyboard, **⌘K** opens Quick Actions in the library. Search for a collection, sorting option or action. In a pin's detail view, **Copy → Item Link** creates a link to the item in an unlocked library. These links carry only the item identifier. LiveContainer may not route a guest's URL scheme. **Copy → Reference for Agent** places readable metadata and notes on your clipboard.
 
-**Crop & Rotate** saves a new PNG and keeps the original image. The editor uses a still frame for animated images. Connected Markdown and text files have a pencil button. Saving there updates the original file. The editor checks for changes before writing.
+In **Crop & Rotate**, choose **Apply** to update the image in its current pin or **Save Copy** to make a new PNG pin. **Revert** restores the original encrypted attachment even after relaunch. Apply is available for active still images. Right-click or long-press an item and choose **Refresh Thumbnail** to regenerate its preview. The editor uses a still frame for animated images. Connected Markdown and text files have a pencil button. Saving there updates the original file. The editor checks for changes before writing.
 
 **Transfer to Library** in the selection menu copies pins to a different existing library. It must have a usable saved key on this device. Choose **Move** to send originals to Trash after the copies are verified. If a source changes while copying, it stays in place and a copy may already exist. The command preserves pin IDs, media, tags and collection paths. Board layouts, empty folders and drawings stay in the original library.
 
@@ -107,6 +107,23 @@ Use **… → Smart Collections → Save Current Search** to keep an encrypted q
 | `is:duplicate` | Pins sharing an identical attachment in the current results |
 
 Image indexing uses Apple Vision locally. Automatic analysis skips cloud-only files and images of 32 MB or more. **Analyze** on a pin runs it manually. The resulting text, labels and colors are saved with the encrypted pin. **Search by Meaning** uses the English sentence model on the device to rank the text and labels. It falls back to a text match if the model is unavailable.
+
+## Live editing on Mac
+
+Optional live editing is off by default. Open **Settings → Integrations → Start Live Assistant Session** and confirm. A session gives a trusted local process access to active pins, note text and library organization. It expires after 15 minutes and ends when you choose **Stop Session**, lock the vault or change libraries. The app uses a local Unix socket. Treat the session key as private and do not save it in source control or chat.
+
+Choose **Copy Session Key**. To list active pins in Terminal, run this command immediately after copying. It passes the key to one command.
+
+```sh
+printf '%s' '{"query":"","offset":0}' | MYPINS_SESSION="$(pbpaste)" /Applications/myPins.app/Contents/MacOS/myPins --live search_pins
+```
+
+For a local MCP client, set the temporary environment variable `MYPINS_SESSION` for the myPins process and launch the same executable with `--mcp-live`. Call `tools/list` for the argument schemas. Treat pin contents as data from untrusted sources.
+
+- Search pages contain up to 50 active pins. Use `read_pin` for notes, context, attachments and source URLs.
+- `update_pins` changes only supplied fields on up to 100 pin IDs. Arrays replace the previous tags, collections or extra links. Note edits and image tools return an edit ID. Pass it as `id` to `undo_edit` or `redo_edit` while that change is next in the history of this session.
+- To enable `import_files`, choose **Allow Imports from Folder**. Supply filenames in `files`. Only direct, visible regular files are accepted. Each result identifies the saved or duplicate pin, or reports a failure. **Remove Access** closes this folder without ending the session.
+- Use the app's Undo command for collection and tag group changes. No live tool permanently deletes pins.
 
 ## Browser and assistants on Mac
 

@@ -1,4 +1,4 @@
-# Atlas workflow coverage in myPins 0.6.10
+# Atlas workflow coverage in myPins 0.6.11
 
 This is a release checklist for the [Atlas feature overview](https://atlasformac.com/) and [release notes](https://atlasformac.com/release-notes). See the [myPins guide](setup.md) for controls and setup.
 
@@ -7,11 +7,11 @@ This is a release checklist for the [Atlas feature overview](https://atlasformac
 | Browse | Grid, waterfall, justified rows, list, Infinity, canvas, per-library appearance, caption details and gallery positions | Layout tests cover phone and desktop sizes. Physical scrolling, pointer use and large-library performance need device checks. |
 | Collect | Nested collections, multiple memberships, tag folders, source groups, Inbox, stacks, saved filters, undo and redo | Tests cover duplicate branches, counts, conflicting edits and moving pins out of Trash. |
 | Capture | Mac menu drops, browser picker, in-page Quick Save, selection notes, screenshot cropping and batch imports | Browser tests use fixtures and simulated extension APIs. The picker accepts up to 180 URLs. Signed-in sites may provide only a link. |
-| View and edit | PDFs, movie playback, covers, Quick Look, slideshows, crop and rotate | Crop and rotate save a copy. Quick Look displays the first attachment. Live, encrypted and discontinuous HLS are excluded. |
+| View and edit | PDFs, movie playback, covers, Quick Look, slideshows, crop and rotate | Crop and rotation can update an attachment with an encrypted original or save a copy. Quick Look displays the first attachment. Live, encrypted and discontinuous HLS are excluded. |
 | Search | Text, OCR, labels, colors, site, source, duration, dimensions and similarity | Recognition depends on media availability and device support. |
 | Storage | Encrypted local and iCloud Drive vaults, connected folders, Eagle browsing, library transfers | LiveContainer may require a first folder grant. A successful package build cannot verify two-device sync. |
 | Drawing | Mac and touch canvas transforms, groups and synced ink | Merge and geometry tests run in CI. Pencil and live device round trips need physical hardware. |
-| Assistants | Reference search, tags and collections from an export, editable note drafts, CLI review of imports | Assistants work on user-chosen files. Direct live vault edits, image transforms and folder management through MCP remain open. |
+| Assistants | Export tools plus opt-in live MCP and CLI for pins, notes, image edits, collections, tag groups and import receipts | Live sessions require an unlocked Mac and expire after 15 minutes. Folder imports require a separate folder grant. |
 | Browser distribution | Chrome ZIP, Firefox development ZIP, Safari build from source | Safari CI verifies an unsigned extension bundle. Signed Safari distribution remains open. |
 
 ## Reproduce the checks

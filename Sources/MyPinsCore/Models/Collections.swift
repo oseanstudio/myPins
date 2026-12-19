@@ -219,6 +219,9 @@ public struct MembershipMenu: View {
 public extension View {
     func mobileCollectionActions(_ clip: Clip, store: ClipStore) -> some View {
         self.contextMenu {
+            if !clip.media.isEmpty {
+                Button("Refresh Thumbnail", systemImage: "arrow.clockwise") { store.refreshThumbnail(clip) }
+            }
             Menu("Tags", systemImage: "tag") {
                 let names = Array(Set(store.clips.flatMap(\.tags) + (clip.visual?.labels ?? []))).sorted()
                 ForEach(names, id: \.self) { name in

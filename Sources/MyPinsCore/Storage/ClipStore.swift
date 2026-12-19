@@ -164,6 +164,11 @@ public final class ClipStore: ObservableObject {
     private let mediaCache = NSCache<NSString, NSImage>()
     #endif
     let thumbnailCache = NSCache<NSString, CGImage>()
+    let thumbnailRefresh = PassthroughSubject<UUID,Never>()
+    public func refreshThumbnail(_ pin: Clip) {
+        for media in pin.media { thumbnailCache.removeObject(forKey: media.thumbnailID as NSString) }
+        thumbnailRefresh.send(pin.id)
+    }
     private let mediaBytesCache = NSCache<NSString, NSData>()
     private let preferencesURL: URL
     private let tempMediaDirectory: URL
@@ -1572,7 +1577,7 @@ extension ClipStore {
             return try json(["edit":id.uuidString,"id":first.id.uuidString])
         }
         if tool == "refresh_thumbnail" {
-            for media in first.media { thumbnailCache.removeObject(forKey: media.thumbnailID as NSString) }
+            refreshThumbnail(first)
             return try json(["invalidated": first.media.count])
         }
         guard !editingBatch, !isBusy else { throw NoteIssue.unavailable }

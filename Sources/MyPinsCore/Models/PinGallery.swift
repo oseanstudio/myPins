@@ -64,6 +64,7 @@ public struct PinThumbnail: View {
     let clip: Clip
     let report: (CGFloat) -> Void
     @State private var image: CGImage?
+    @State private var revision = 0
 
     public init(store: ClipStore, clip: Clip, report: @escaping (CGFloat) -> Void = { _ in }) {
         self.store = store
@@ -90,7 +91,8 @@ public struct PinThumbnail: View {
             }
         }
         .clipped()
-        .task(id: cover?.thumbnailID) {
+        .onReceive(store.thumbnailRefresh) { id in if id == clip.id { revision += 1 } }
+        .task(id: (cover?.thumbnailID ?? "") + String(revision)) {
             image = nil
             guard let media = cover else { return }
             if let cached = store.thumbnailCache.object(forKey: media.thumbnailID as NSString) {

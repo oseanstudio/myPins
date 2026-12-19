@@ -919,6 +919,13 @@ final class MyPinsCoreTests: XCTestCase {
         do { _ = try await store.assistant.attachment(named: "one.txt"); XCTFail() } catch {}
         store.assistant.stop()
         do { _ = try await call("read_note", ["id":id]); XCTFail() } catch {}
+        try store.assistant.start(store)
+        let second = try XCTUnwrap(store.assistant.credential)
+        XCTAssertNotEqual(key, second)
+        try store.openVault(at: makeTempDir())
+        XCTAssertNil(store.assistant.credential)
+        XCTAssertNil(store.assistant.expires)
+        do { _ = try await call("read_note", ["id":id], credential: second); XCTFail() } catch {}
     }
     #endif
 

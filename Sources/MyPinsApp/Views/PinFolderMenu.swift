@@ -99,6 +99,9 @@ private struct PinFolderMenu: ViewModifier {
     func body(content: Content) -> some View {
         content
             .contextMenu {
+                if !clip.media.isEmpty {
+                    Button("Refresh Thumbnail", systemImage: "arrow.clockwise") { store.refreshThumbnail(clip) }
+                }
                 Button("Edit Pin…", systemImage: "pencil") { editing = true }
                 if clip.visual != nil {
                     Button("Show Similar Images First", systemImage: "photo.stack") { store.rankSimilar(to: clip) }

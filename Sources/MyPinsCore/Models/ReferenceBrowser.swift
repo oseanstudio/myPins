@@ -120,6 +120,7 @@ public struct ReferenceItem: Identifiable, Sendable {
 
 private struct ReferencePreview: View {
     let file: URL
+    @State private var reload = UUID()
     @State private var image: CGImage?
     var body: some View {
         ZStack {
@@ -128,9 +129,14 @@ private struct ReferencePreview: View {
             else { Image(systemName: "doc").foregroundStyle(.secondary) }
         }
         .frame(height: 128).clipShape(.rect(cornerRadius: 9))
-        .task(id: file) {
+        .contextMenu {
+            Button("Refresh Thumbnail", systemImage: "arrow.clockwise") { reload = UUID() }
+        }
+        .task(id: reload) {
+            image = nil
             let request = QLThumbnailGenerator.Request(fileAt: file, size: CGSize(width: 320, height: 256), scale: 1, representationTypes: .thumbnail)
-            image = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).cgImage
+            let result = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).cgImage
+            if !Task.isCancelled { image = result }
         }
     }
 }
@@ -316,7 +322,7 @@ public struct ReferenceBrowser<PickerView: View>: View {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 138))]) {
                             ForEach(filtered) { item in
                                 VStack {
-                                    Button { preview = item.id } label: { ReferencePreview(file: item.id) }.buttonStyle(.plain)
+                                    Button { preview = item.id } label: { ReferencePreview(file: item.id).id(refresh) }.buttonStyle(.plain)
                                     HStack {
                                         Text(item.title).lineLimit(1).font(.caption)
                                         Spacer()
