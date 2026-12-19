@@ -1,5 +1,24 @@
 # myPins setup
 
+## Visual library
+
+Choose **Infinity** in the layout menu to pan in both directions through the filtered pins. Pinch to zoom or move the size slider. The scope button returns to the start. The same menu controls spacing, corners and background. Canvas positions stay separate from Infinity.
+
+Use **New Collection** beside the folder strip. Right-click or long-press a collection for **New Subcollection**. Drag a collection onto a sibling to reorder it. Drag a pin from the grid to a collection or back to **Inbox**. On iPhone you can also long-press the pin. Parent collections include their children. Slashes in existing names are treated as path separators.
+
+Open **Connected Folders** from the Mac library toolbar or the iPhone filter menu. Select a folder or an Eagle library containing images and metadata.json. Browse the originals, preview them, or use **+** to save an encrypted copy. For Eagle, the selected myPins collection takes priority over the first Eagle folder. Source bookmarks are device-specific. Disconnecting leaves the originals alone.
+
+## Browser and assistants on Mac
+
+**Settings → Integrations → Show Browser Extension** reveals the Chrome extension folder. In Chrome's extensions manager, use **Load unpacked** in developer mode and select that folder. Right-click a link, image, video or page, or use the toolbar button. Choose a destination and confirm the URL in myPins. Sites with private or temporary video streams may only save a link. Safari uses the same extension source. Run **bash scripts/build-safari.sh** from a checkout with DEVELOPMENT_TEAM set to your Apple signing team. The unsigned build is for compilation checks only.
+
+Use **Export Current Results for MCP** to save a plain JSON snapshot. Filter first. Only share this file with a trusted assistant. Configure a local stdio MCP server with the executable **/Applications/myPins.app/Contents/MacOS/myPins** and two arguments, **--mcp** and the absolute path to the exported JSON file. The read-only **search_pins** tool returns up to 50 matches. Export again to refresh it.
+
+## Device trust
+
+Automatic approval on XOX requires the paired LiveContainer helper, the enrolled device digest in ~/.local/share/myPins/paired-device.sha256 and an unlocked myPins iCloud library. The Mac verifies the public request from the phone separately from iCloud. Remove the enrollment file to return to manual approval. The matching public key is temporary. Private pairing keys never leave the phone.
+
+
 Download the [universal macOS DMG](https://github.com/oseanstudio/myPins/releases/latest/download/myPins-macOS-Universal.dmg), open it, and drag myPins into Applications. Open myPins from Applications. It supports macOS 14 and later on Apple Silicon and Intel. The build is ad-hoc signed. macOS may ask you to approve the first launch in Privacy & Security. [Apple’s guide to opening downloaded apps](https://support.apple.com/en-us/102445)
 
 myPins registers itself as a login item on its first installed launch. You can change **Launch at Login** in myPins Settings or macOS **System Settings → General → Login Items & Extensions**. If macOS asks for approval, use **Approve Launch at Login** in myPins Settings.
@@ -50,9 +69,9 @@ On a new Mac, myPins defaults to **iCloud Drive → myPins** when iCloud Drive i
 
 On first launch myPins restores a saved folder automatically. With no saved folder it creates an encrypted on-device library and accepts pins, drawings and shared items immediately. A LiveContainer guest needs Files permission to open the Mac’s iCloud Drive folder. To connect directly, tap the cloud icon and follow the steps below. After unlocking the first shared vault, myPins copies device-only records into it and keeps the local original.
 
-1. Use myPins 0.4.18 or later on the Mac with your library in iCloud Drive. Open **Settings → myPins on iPhone**.
-2. Install the [iOS preview](https://github.com/oseanstudio/myPins/releases/tag/ios-v0.4.8) in LiveContainer on iOS or iPadOS 17 or newer. In Files, open **iCloud Drive → myPins** and tap **Open**. To try again, tap the cloud button and choose **Connect iCloud Drive**. You can also drag the original folder from Files onto the myPins library.
-3. Keep the phone app open. Click myPins in the Mac menu bar and approve only the identifier shown on your device. The phone unlocks automatically when iCloud delivers the encrypted approval. The request expires after 15 minutes. If the app restarts, match the new identifier. For older Macs, use **Other Unlock Options** and keep any manual setup code private.
+1. Open myPins 0.5.0 or later on your Mac with the iCloud library unlocked.
+2. Install the [iOS preview](https://github.com/oseanstudio/myPins/releases/tag/ios-v0.5.0) in LiveContainer on iOS or iPadOS 17 or newer. In Files, open **iCloud Drive → myPins** and tap **Open**. To try again, tap the cloud button and choose **Connect iCloud Drive**. You can also drag the original folder from Files onto the myPins library.
+3. Keep myPins open on the phone. On XOX the paired-device helper compares the full public key from Mi iPhone with the request in iCloud before returning an encrypted approval. Other Macs can approve from the menu bar after comparing the identifier under **Approve from another Mac**. You never need to type a code.
 4. To save a web link or file, use **Share → LiveContainer → myPins**. LiveContainer 3.8 or later must have its Share extension installed. myPins saves the incoming item when it opens. iCloud Drive syncs the encrypted library to both devices, and the open app refreshes automatically.
 
 On XOX, **Settings → myPins on iPhone → Update iPhone from GitHub** uses the installed signed LiveContainer CLI for the paired iPhone. It preserves the current guest session. If the phone is busy, return to the LiveContainer Apps tab and retry. The LiveContainer build also checks GitHub on launch. Tap the checkmark to recheck or **Update** to save the verified IPA to Files, then open LiveContainer and use **+** to replace the existing myPins app. Native builds need their own signing and installation.

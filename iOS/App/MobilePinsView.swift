@@ -12,6 +12,8 @@ struct MobilePinsView: View {
     @AppStorage("mobileGalleryMode") private var mode = GalleryViewMode.masonry
     @AppStorage("mobileThumbnailSize") private var thumbnailSize = 145.0
     @AppStorage("mobileCanvas") private var canvas = false
+    @AppStorage("galleryRadius") private var radius = 10.0
+    @State private var references = false
     @State private var showsComposer = false
 
     var body: some View {
@@ -29,6 +31,7 @@ struct MobilePinsView: View {
             if canvas {
                 MobileCanvas(store: store)
             } else {
+                CollectionBar(store: store)
                 GalleryControls(mode: $mode, size: $thumbnailSize)
                 if mode == .list {
                     list
@@ -45,9 +48,10 @@ struct MobilePinsView: View {
                                 .padding(.horizontal, 8).frame(height: 36)
                             }
                             .background(.quaternary.opacity(0.4))
-                            .clipShape(.rect(cornerRadius: 10))
+                            .clipShape(.rect(cornerRadius: radius))
                         }
                         .buttonStyle(.plain)
+                        .mobileCollectionActions(clip, store: store)
                     }
                 }
             }
@@ -102,7 +106,12 @@ struct MobilePinsView: View {
         }
         .onChange(of: store.selectedFolder) { _, _ in reload() }
         .onChange(of: store.selectedFilter) { _, _ in reload() }
-        .sheet(isPresented: $showsComposer) { MobilePinComposer(library: library) }
+        .sheet(isPresented: $references) {
+            ReferenceBrowser(store: store) { choosing, selected in
+                VaultDirectoryPicker(requested: choosing, selected: selected)
+            }
+        }
+        .sheet(isPresented: $showsComposer) { MobilePinComposer(library: library, folder: store.selectedFolder) }
     }
 
     private var list: some View {
@@ -137,12 +146,15 @@ struct MobilePinsView: View {
                 }
                 .padding(.vertical, 3)
             }
+            .mobileCollectionActions(clip, store: store)
+            .draggable(CollectionDrag.pin(clip.id))
         }
         .listStyle(.plain)
     }
 
     private var filters: some View {
         Menu("Filter Pins", systemImage: "line.3.horizontal.decrease.circle") {
+            Button("Connected Folders", systemImage: "folder.badge.gearshape") { references = true }
             Picker("Show", selection: $store.selectedFilter) {
                 ForEach(ClipFilter.allCases) { filter in Text(filter.rawValue).tag(filter) }
             }
@@ -174,25 +186,24 @@ private struct MobileUnlockView: View {
     @ObservedObject var library: MobileLibrary
     @ObservedObject var store: ClipStore
     let chooseFolder: () -> Void
-    @State private var code = ""
-    @State private var usePassphrase = false
-    @State private var unlocking = false
-    @State private var manual = false
     @State private var fingerprint: String?
     @State private var pairingError: String?
 
     private func pair() async {
         guard !library.isLocal, let folder = store.vaultStatus?.vaultURL else { return }
-        while !Task.isCancelled && !store.isUnlocked && !manual {
+        while !Task.isCancelled && !store.isUnlocked {
             do {
                 let session = try await DevicePairing(in: folder)
+                #if LIVECONTAINER
+                try? session.publishRequest(in: URL.applicationSupportDirectory.appendingPathComponent("myPinsCloudPair"))
+                #endif
                 fingerprint = session.request.fingerprint
                 pairingError = nil
                 do {
-                    while !Task.isCancelled && session.request.active && !manual && !store.isUnlocked {
+                    while !Task.isCancelled && session.request.active && !store.isUnlocked {
                         try await Task.sleep(for: .seconds(3))
                         if let value = try await session.approvedKey() {
-                            guard !Task.isCancelled, library.store === store, !manual else { break }
+                            guard !Task.isCancelled, library.store === store else { break }
                             await library.unlock(with: value)
                             break
                         }
@@ -213,55 +224,24 @@ private struct MobileUnlockView: View {
 
     var body: some View {
         Form {
-            if !library.isLocal && !manual {
-                Section("Connect with your Mac") {
-                    Label("Waiting for approval", systemImage: "icloud")
-                    if let fingerprint {
-                        Text(fingerprint).font(.title2.monospaced().bold())
+            if !library.isLocal {
+                Section {
+                    HStack(spacing: 12) {
+                        ProgressView()
+                        Text("Connecting to your Mac…")
                     }
-                    Text("Click myPins in your Mac menu bar and approve the matching device. Your library will open automatically.")
+                    Text("Keep myPins open on both devices. Your paired Mac can connect automatically.")
+                    if let fingerprint {
+                        DisclosureGroup("Approve from another Mac") {
+                            Text("In the Mac menu bar, click myPins and approve the device matching this identifier.")
+                            Text(fingerprint).monospaced().textSelection(.enabled)
+                        }
+                    }
                     if let pairingError { Text(pairingError).foregroundStyle(.secondary) }
-                    Button("Other Unlock Options") { manual = true }
                 }
                 .task(id: store.vaultStatus?.vaultURL) { await pair() }
             } else {
-                Section {
-                    SecureField(usePassphrase ? "Sync Passphrase" : "iPhone Setup Code", text: $code)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    PasteButton(payloadType: String.self) { strings in
-                        guard !unlocking, let pasted = strings.first else { return }
-                        code = pasted
-                        let value = pasted.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard !usePassphrase, Data(base64Encoded: value)?.count == 32 else { return }
-                        unlocking = true
-                        Task {
-                            defer { unlocking = false }
-                            await library.unlock(with: value)
-                        }
-                    }
-                    Button("Unlock Library", systemImage: "lock.open") {
-                        let value = code
-                        unlocking = true
-                        Task {
-                            defer { unlocking = false }
-                            if usePassphrase { await library.unlock(withPassphrase: value) }
-                            else { await library.unlock(with: value) }
-                        }
-                    }
-                    .disabled(code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || unlocking)
-                } header: {
-                    Text("Unlock Your Library")
-                } footer: {
-                    Text("On your Mac, choose Settings → myPins on iPhone → Copy iPhone Setup Code. Tap Paste here to connect once. This device will remember the folder and reopen it automatically.")
-                }
-
-                if store.vaultStatus?.hasPassphraseBackup == true {
-                    Toggle("Use Sync Passphrase", isOn: $usePassphrase)
-                }
-                if !library.isLocal {
-                    Button("Connect with Mac") { manual = false }
-                }
+                Text("Your on-device library is locked. Unlock your iPhone and reopen myPins.")
             }
             Button("Choose Another Folder", action: chooseFolder)
             if !library.isLocal {
@@ -279,10 +259,15 @@ private struct MobilePinComposer: View {
     @ObservedObject var library: MobileLibrary
     @State private var text = ""
     @State private var saving = false
+    @State var folder: String?
 
     var body: some View {
         NavigationStack {
             Form {
+                Picker("Collection", selection: $folder) {
+                    Text("Inbox").tag(nil as String?)
+                    ForEach(library.store?.folders ?? [], id: \.self) { Text($0).tag(Optional($0)) }
+                }
                 TextField("Link or note", text: $text, axis: .vertical).lineLimit(5...10)
                 PasteButton(payloadType: String.self) { strings in text = strings.first ?? "" }
                 if let error = library.error { Text(error).font(.footnote).foregroundStyle(.secondary) }
@@ -296,7 +281,7 @@ private struct MobilePinComposer: View {
                         saving = true
                         Task {
                             defer { saving = false }
-                            if await library.save(text: text) { dismiss() }
+                            if await library.save(text: text, folder: folder) { dismiss() }
                         }
                     }
                     .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || saving)

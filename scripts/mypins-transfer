@@ -18,12 +18,18 @@ def check(value):
 
 def transfer(device, stage, mode):
     bundle = "org.mypins.ios"
+    if mode == "cloud-request":
+        # Bind unattended approvals to the locally enrolled paired device,
+        # even if a different phone is later given the same display name.
+        enrolled = Path.home() / ".local/share/myPins/paired-device.sha256"
+        check(hashlib.sha256(device.phone[1].encode()).hexdigest() == enrolled.read_text().strip())
     app, mapping = device.inspect(bundle)
     check(app and mapping and mapping != "not-launched")
     meta = plistlib.loads(device.get("Documents/Applications/" + bundle + ".app/LCAppInfo.plist"))
     container = meta["LCDataUUID"]
     check(str(uuid.UUID(container)).lower() == container.lower())
-    root = f"Documents/Data/Application/{container}/Documents/myPinsPair/"
+    subdir = "Library/Application Support/myPinsCloudPair" if mode == "cloud-request" else "Documents/myPinsPair"
+    root = f"Documents/Data/Application/{container}/{subdir}/"
     names = device.rows(root[:-1])
     requests = [n for n in names if re.fullmatch(r"[a-f0-9]{64}\.request", n)]
     check(len(requests) == 1)
@@ -31,7 +37,8 @@ def transfer(device, stage, mode):
     key = device.get(root + name)
     identity = hashlib.sha256(key).hexdigest()
     check(len(key) == 32 and name == identity + ".request")
-    if mode == "request":
+    if mode in ("request", "cloud-request"):
+        check(device.inspect(bundle) == (app, mapping))
         with (stage / name).open("xb") as file:
             file.write(key)
         return

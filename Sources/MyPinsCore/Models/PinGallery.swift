@@ -32,6 +32,11 @@ public struct PinThumbnail: View {
         .task(id: clip.media.first(where: { $0.kind == .image })?.sha256) {
             image = nil
             guard let media = clip.media.first(where: { $0.kind == .image }) else { return }
+            if let cached = store.thumbnailCache.object(forKey: media.sha256 as NSString) {
+                image = cached
+                report(CGFloat(cached.width) / CGFloat(cached.height))
+                return
+            }
             for attempt in 0..<4 {
                 guard !Task.isCancelled else { return }
                 if let bytes = try? await store.loadDecryptedMediaBytes(for: media) {
@@ -44,6 +49,7 @@ public struct PinThumbnail: View {
                         ] as CFDictionary)
                     }.value
                     guard !Task.isCancelled, let preview else { return }
+                    store.thumbnailCache.setObject(preview, forKey: media.sha256 as NSString, cost: preview.bytesPerRow * preview.height)
                     image = preview
                     report(CGFloat(preview.width) / CGFloat(preview.height))
                     return
@@ -59,6 +65,8 @@ public struct PinGallery<Card: View>: View {
     let mode: GalleryViewMode
     let size: Double
     let card: (Clip, PinThumbnail) -> Card
+    @AppStorage("galleryGap") private var gap = 10.0
+    @AppStorage("gallerySurface") private var surface = 0
     @State private var ratios: [UUID: CGFloat] = [:]
 
     public init(store: ClipStore, mode: GalleryViewMode, size: Double,
@@ -70,19 +78,31 @@ public struct PinGallery<Card: View>: View {
     }
 
     public var body: some View {
+        Group {
+            if mode == .infinity {
+                EndlessGallery(store: store, size: size, gap: gap, card: card)
+            } else { standard }
+        }
+        .background(surface == 1 ? Color.white : surface == 2 ? Color(white: 0.09) : Color.clear)
+        .transformEnvironment(\.colorScheme) { scheme in
+            if surface != 0 { scheme = surface == 1 ? .light : .dark }
+        }
+    }
+
+    private var standard: some View {
         GeometryReader { proxy in
             let clips = store.clips
             let engine = GalleryLayoutEngine(mode: mode, metrics: .init(
-                targetSize: size, spacing: 10, insets: 10, captionHeight: 36, listRowHeight: 72))
+                targetSize: size, spacing: gap, insets: 10, captionHeight: 36, listRowHeight: 72))
             let frames = engine.layout(aspectRatios: clips.map { ratios[$0.id] ?? 1 }, width: proxy.size.width).frames
             let columns = mode == .masonry
             let groups = Dictionary(grouping: frames.indices) { columns ? frames[$0].minX : frames[$0].minY }
             let keys = groups.keys.sorted()
             ScrollView {
                 if columns {
-                    HStack(alignment: .top, spacing: 10) {
+                    HStack(alignment: .top, spacing: gap) {
                         ForEach(keys, id: \.self) { key in
-                            LazyVStack(spacing: 10) {
+                            LazyVStack(spacing: gap) {
                                 tiles(groups[key] ?? [], clips: clips, frames: frames)
                             }
                             .frame(width: frames.first?.width ?? 0)
@@ -90,9 +110,9 @@ public struct PinGallery<Card: View>: View {
                     }
                     .padding(10)
                 } else {
-                    LazyVStack(alignment: .leading, spacing: mode == .list ? 0 : 10) {
+                    LazyVStack(alignment: .leading, spacing: mode == .list ? 0 : gap) {
                         ForEach(keys, id: \.self) { key in
-                            HStack(spacing: 10) {
+                            HStack(spacing: gap) {
                                 tiles(groups[key] ?? [], clips: clips, frames: frames)
                             }
                         }
@@ -111,12 +131,16 @@ public struct PinGallery<Card: View>: View {
                 if ratios[clip.id] != ratio { ratios[clip.id] = ratio }
             })
             .frame(width: max(1, frame.width), height: max(1, frame.height))
+            .draggable(CollectionDrag.pin(clip.id))
             .id(clip.id)
         }
     }
 }
 
 public struct GalleryControls: View {
+    @AppStorage("galleryGap") private var gap = 10.0
+    @AppStorage("galleryRadius") private var radius = 10.0
+    @AppStorage("gallerySurface") private var surface = 0
     @Binding var mode: GalleryViewMode
     @Binding var size: Double
     public init(mode: Binding<GalleryViewMode>, size: Binding<Double>) {
@@ -132,6 +156,18 @@ public struct GalleryControls: View {
                         Label(item.localizedName, systemImage: item.systemImage).tag(item)
                     }
                 }
+                Divider()
+                Picker("Spacing", selection: $gap) {
+                    ForEach([0.0, 4, 10, 18], id: \.self) { Text("\(Int($0)) pt").tag($0) }
+                }.pickerStyle(.menu)
+                Picker("Corners", selection: $radius) {
+                    ForEach([0.0, 6, 10, 18], id: \.self) { Text("\(Int($0)) pt").tag($0) }
+                }.pickerStyle(.menu)
+                Picker("Background", selection: $surface) {
+                    Text("System").tag(0)
+                    Text("Light").tag(1)
+                    Text("Dark").tag(2)
+                }.pickerStyle(.menu)
             } label: {
                 Label(mode.localizedName, systemImage: mode.systemImage).fixedSize()
             }

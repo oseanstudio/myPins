@@ -72,6 +72,17 @@ public struct DevicePairing: Sendable {
         try DeviceRequest.files.write(data, to: request.request)
     }
 
+    /// Mirror only the ephemeral public request over the paired-device channel.
+    public func publishRequest(in directory: URL) throws {
+        let fm = FileManager.default
+        try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        for url in try fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+            where url.pathExtension == "request" && url.deletingPathExtension().lastPathComponent.count == 64 {
+            try fm.removeItem(at: url)
+        }
+        try privateKey.publicKey.rawRepresentation.write(to: directory.appendingPathComponent(request.id + ".request"), options: .atomic)
+    }
+
     public func approvedKey() async throws -> String? {
         guard request.active else { return nil }
         guard FileManager.default.fileExists(atPath: request.reply.path) else {

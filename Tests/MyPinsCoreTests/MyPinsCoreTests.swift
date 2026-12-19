@@ -493,6 +493,76 @@ final class MyPinsCoreTests: XCTestCase {
         }
     }
 
+    func testPairedRequestSharesOnlyTheMatchingPublicKey() async throws {
+        let dir = try makeTempDir()
+        let proof = dir.appendingPathComponent("device")
+        let phone = try await DevicePairing(in: dir)
+        let other = try await DevicePairing(in: dir)
+        try phone.publishRequest(in: proof)
+        let verified = try await DeviceRequest.pending(in: proof)
+        let pending = try await DeviceRequest.pending(in: dir)
+        XCTAssertEqual(verified.map(\.id), [phone.request.id])
+        let matches = pending.filter { $0.id == verified.first?.id }
+        XCTAssertEqual(matches.map(\.id), [phone.request.id])
+        let secret = Data(repeating: 1, count: 32).base64EncodedString()
+        try await matches.first?.approve(secret)
+        let unlocked = try await phone.approvedKey()
+        let untouched = try await other.approvedKey()
+        XCTAssertEqual(unlocked, secret)
+        XCTAssertNil(untouched)
+        try other.publishRequest(in: proof)
+        let replaced = try await DeviceRequest.pending(in: proof)
+        XCTAssertEqual(replaced.map(\.id), [other.request.id])
+    }
+
+    func testInfinityBoundsAndWrap() {
+        let viewport = CGSize(width: 390, height: 820)
+        for count in [0, 1, 2, 17, 100000] {
+            let tiles = EndlessTile.visible(in: viewport, offset: CGSize(width: -25672, height: 33780), pitch: 120, count: count)
+            XCTAssertEqual(tiles.isEmpty, count == 0)
+            XCTAssertLessThan(tiles.count, 50)
+            XCTAssertEqual(Set(tiles.map(\.id)).count, tiles.count)
+            XCTAssertTrue(tiles.allSatisfy { (0..<count).contains($0.index) })
+        }
+    }
+
+    func testNestedCollectionsInboxAndEncryptedOrder() async throws {
+        let dir = try makeTempDir()
+        let vault = try EncryptedVault(vaultURL: dir, keyStore: MemoryKeyStore())
+        let order = try await vault.saveCollectionOrder(["Art/Sketch", "Art/Color", "Design", "Design"])
+        XCTAssertEqual(order, ["Art", "Art/Sketch", "Art/Color", "Design"])
+        XCTAssertEqual(CollectionTree.moving("Art", onto: "Design", in: order), ["Design", "Art", "Art/Sketch", "Art/Color"])
+        let saved = try await vault.collectionOrder()
+        XCTAssertEqual(saved, order)
+        let bytes = try Data(contentsOf: dir.appendingPathComponent("collections.enc"))
+        XCTAssertNil(bytes.range(of: Data("Art/Sketch".utf8)))
+        let index = try SearchIndex(databaseURL: dir.appendingPathComponent("index.sqlite"))
+        let inbox = Clip(url: "https://example.com")
+        let child = Clip(url: "https://example.com/art", folder: "Art/Sketch")
+        try await index.replaceAll(with: [inbox, child, Clip(url: "https://example.com/other", folder: "Artist")])
+        let art = try await index.search(query: "", folder: "Art")
+        let free = try await index.search(query: "", filter: .inbox)
+        XCTAssertEqual(art.map(\.id), [child.id])
+        XCTAssertEqual(free.map(\.id), [inbox.id])
+    }
+
+    func testReadOnlyEagleReferences() throws {
+        let root = try makeTempDir().appendingPathComponent("Ideas.library")
+        let dir = root.appendingPathComponent("images/test.info")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try Data(#"{"folders":[{"id":"a","name":"Art","children":[{"id":"b","name":"Ink"}]}]}"#.utf8)
+            .write(to: root.appendingPathComponent("metadata.json"))
+        try Data(#"{"name":"Original","folders":["b"],"tags":["night"]}"#.utf8)
+            .write(to: dir.appendingPathComponent("metadata.json"))
+        for file in ["original.jpg", "original_thumbnail.png"] { try Data().write(to: dir.appendingPathComponent(file)) }
+        try FileManager.default.createSymbolicLink(at: dir.appendingPathComponent("alias.jpg"), withDestinationURL: dir.appendingPathComponent("original.jpg"))
+        let result = try ReferenceItem.scan(root)
+        XCTAssertEqual(result.map(\.title), ["Original"])
+        XCTAssertEqual(result.first?.folders, ["Art/Ink"])
+        XCTAssertEqual(result.first?.tags, ["night"])
+        XCTAssertEqual(result.first?.id.lastPathComponent, "original.jpg")
+    }
+
     func testGalleryLayoutsFitPhoneAndDesktop() {
         for width: CGFloat in [320, 768, 1440] {
             for mode in GalleryViewMode.allCases {

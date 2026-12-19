@@ -325,6 +325,9 @@ public actor EncryptedVault {
         if fileManager.fileExists(atPath: inkDirectory.path) {
             try copyRecords(in: inkDirectory, into: stage.appendingPathComponent("ink"), suffix: ".ink.enc")
         }
+        if !(try collectionOrder()).isEmpty {
+            try files.data(at: collectionURL).write(to: stage.appendingPathComponent("collections.enc"), options: .atomic)
+        }
         if try loadBoard() != nil {
             try files.data(at: boardURL).write(to: stage.appendingPathComponent("canvas.enc"), options: .atomic)
         }
@@ -537,6 +540,26 @@ public actor EncryptedVault {
             inkCache[id] = edit
         }
         return InkEdit.visible(Array(inkCache.values))
+    }
+
+    private var collectionURL: URL { vaultURL.appendingPathComponent("collections.enc") }
+
+    func collectionOrder() throws -> [String] {
+        guard let masterKey else { throw EncryptedVaultError.vaultLocked }
+        if fileManager.fileExists(atPath: vaultURL.appendingPathComponent(".collections.enc.icloud").path)
+            || (try? collectionURL.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey]).ubiquitousItemDownloadingStatus) == .notDownloaded {
+            try? fileManager.startDownloadingUbiquitousItem(at: collectionURL)
+            throw CocoaError(.fileReadNoSuchFile)
+        }
+        guard fileManager.fileExists(atPath: collectionURL.path) else { return [] }
+        return try decoder.decode([String].self, from: VaultCrypto.open(files.data(at: collectionURL), using: masterKey))
+    }
+
+    func saveCollectionOrder(_ names: [String]) throws -> [String] {
+        guard let masterKey else { throw EncryptedVaultError.vaultLocked }
+        let merged = CollectionTree.ordered(names + (try collectionOrder()))
+        try files.write(VaultCrypto.seal(encoder.encode(merged), using: masterKey), to: collectionURL)
+        return merged
     }
 
     private var boardURL: URL { vaultURL.appendingPathComponent("canvas.enc") }

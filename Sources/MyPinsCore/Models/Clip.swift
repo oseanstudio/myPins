@@ -155,6 +155,7 @@ public struct Clip: Codable, Identifiable, Hashable, Sendable {
 
 public enum ClipFilter: String, Sendable, CaseIterable, Identifiable {
     case all = "All"
+    case inbox = "Inbox"
     case withMedia = "Media"
     case favorites = "Favorites"
     case archived = "Archived"

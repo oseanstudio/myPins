@@ -37,7 +37,7 @@ extension EncryptedVault {
                 let raw = item.lastPathComponent
                 let placeholder = raw.hasPrefix(".") && raw.hasSuffix(".icloud")
                 let name = placeholder ? String(raw.dropFirst().dropLast(7)) : raw
-                guard directory.isEmpty ? ["vault-meta.json", "canvas.enc"].contains(name) :
+                guard directory.isEmpty ? ["vault-meta.json", "canvas.enc", "collections.enc"].contains(name) :
                         (!name.hasPrefix(".") && name.hasSuffix(suffix)) else { continue }
                 names.insert(name)
                 let values = try item.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey,

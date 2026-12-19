@@ -28,6 +28,8 @@ struct PinsRootView: View {
     @AppStorage("galleryMode") private var mode = GalleryViewMode.masonry
     @AppStorage("gallerySize") private var thumbnailSize = 195.0
     @AppStorage("showLibraryOverview") private var overview = false
+    @AppStorage("galleryRadius") private var radius = 10.0
+    @State private var references = false
     @State private var isDropTargeted = false
 
     private var isCompact: Bool { presentation == .popover }
@@ -177,6 +179,7 @@ struct PinsRootView: View {
                 Divider()
             }
             searchAndFilterSection
+            if !isCompact && !navigation.showCanvas { CollectionBar(store: store) }
             Divider()
             if navigation.showCanvas {
                 PinCanvasView(store: store) { navigation.selectedClip = $0 }
@@ -424,21 +427,7 @@ struct PinsRootView: View {
                         browseSortMenu
                     }
                 }
-                if !store.folders.isEmpty {
-                    HStack {
-                        folderFilterMenu.fixedSize()
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 5) {
-                                ForEach(store.folders, id: \.self) { folder in
-                                    Button(folder) { store.selectedFolder = store.selectedFolder == folder ? nil : folder }
-                                        .buttonStyle(.bordered)
-                                        .controlSize(.small)
-                                        .tint(store.selectedFolder == folder ? Color.accentColor : Color.secondary)
-                                }
-                            }
-                        }
-                    }
-                }
+                if navigation.showCanvas && !store.folders.isEmpty { folderFilterMenu }
             }
         }
         .padding(.horizontal, 14)
@@ -508,6 +497,15 @@ struct PinsRootView: View {
                 VStack(spacing: 0) {
                     HStack {
                         GalleryControls(mode: $mode, size: $thumbnailSize)
+                        Button("Connected Folders", systemImage: "folder.badge.gearshape") { references = true }
+                            .labelStyle(.iconOnly).buttonStyle(.borderless).help("Connected Folders and Eagle Libraries")
+                            .sheet(isPresented: $references) {
+                                ReferenceBrowser(store: store) { choosing, selected in
+                                    Color.clear.fileImporter(isPresented: choosing, allowedContentTypes: [.folder]) { result in
+                                        if let url = try? result.get() { selected([url]) }
+                                    }
+                                }
+                            }
                         Button("Overview", systemImage: "rectangle.topthird.inset.filled") { overview.toggle() }
                             .buttonStyle(.borderless).padding(.trailing, 12)
                     }
@@ -533,7 +531,7 @@ struct PinsRootView: View {
                                 .padding(.horizontal, 8).frame(height: 36)
                             }
                             .background(.quaternary.opacity(0.4))
-                            .clipShape(.rect(cornerRadius: 10))
+                            .clipShape(.rect(cornerRadius: radius))
                             .contentShape(Rectangle())
                             .onTapGesture { navigation.selectedClip = clip }
                             .pinFolderMenu(clip: clip, store: store)

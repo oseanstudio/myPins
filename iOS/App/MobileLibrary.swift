@@ -134,9 +134,9 @@ final class MobileLibrary: ObservableObject {
         }
     }
 
-    func save(text: String) async -> Bool {
+    func save(text: String, folder: String? = nil) async -> Bool {
         do {
-            try IncomingPin.queue(text: text, in: IncomingPin.appInbox())
+            try IncomingPin.queue(text: text, folder: folder, in: IncomingPin.appInbox())
             await drainInbox()
             return true
         } catch {
@@ -263,7 +263,7 @@ final class MobileLibrary: ObservableObject {
                     if !(await store.containsPin(withID: pin.id)) {
                         let attachment = try attachment(for: pin, in: directory)
                         guard await store.savePost(
-                            rawURL: pin.text ?? Clip.clipboardFileURL, attachedFile: attachment,
+                            rawURL: pin.text ?? Clip.clipboardFileURL, folder: pin.folder, attachedFile: attachment,
                             archiveInBackground: true, pinID: pin.id
                         ) != nil else {
                             error = store.lastError ?? "The pin is queued and will retry when iCloud Drive is available."

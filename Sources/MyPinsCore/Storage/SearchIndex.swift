@@ -419,6 +419,8 @@ public actor SearchIndex {
         switch filter {
         case .all:
             conditions.append("c.is_archived = 0")
+        case .inbox:
+            conditions.append("c.is_archived = 0 AND c.folder = ''")
         case .withMedia:
             conditions.append("c.is_archived = 0 AND c.media_count > 0")
         case .favorites:
@@ -426,7 +428,7 @@ public actor SearchIndex {
         case .archived:
             conditions.append("c.is_archived = 1")
         }
-        if folder != nil { conditions.append("c.folder = ?3") }
+        if folder != nil { conditions.append("(c.folder = ?3 OR instr(c.folder, ?3 || '/') = 1)") }
 
         let newestOrder = "c.saved_at DESC, c.id ASC"
         let smartOrder = "\(Self.smartScoreSQL), \(newestOrder)"

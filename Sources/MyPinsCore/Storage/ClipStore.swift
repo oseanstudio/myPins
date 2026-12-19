@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import Combine
+import CoreGraphics
 import Foundation
 import UniformTypeIdentifiers
 #if os(macOS)
@@ -95,6 +96,7 @@ public final class ClipStore: ObservableObject {
     #if os(macOS)
     private let mediaCache = NSCache<NSString, NSImage>()
     #endif
+    let thumbnailCache = NSCache<NSString, CGImage>()
     private let mediaBytesCache = NSCache<NSString, NSData>()
     private let preferencesURL: URL
     private let tempMediaDirectory: URL
@@ -149,6 +151,7 @@ public final class ClipStore: ObservableObject {
         #if os(macOS)
         self.mediaCache.countLimit = 250
         #endif
+        thumbnailCache.totalCostLimit = 48 * 1024 * 1024
         self.mediaBytesCache.countLimit = 100
         self.mediaBytesCache.totalCostLimit = 128 * 1024 * 1024
 
@@ -225,6 +228,7 @@ public final class ClipStore: ObservableObject {
         #if os(macOS)
         mediaCache.removeAllObjects()
         #endif
+        thumbnailCache.removeAllObjects()
         mediaBytesCache.removeAllObjects()
 
         if persistLocation {
@@ -277,6 +281,7 @@ public final class ClipStore: ObservableObject {
                 if self.vault === vault, revision == vaultRevision { self.lastError = error.localizedDescription }
             }
         } else {
+            thumbnailCache.removeAllObjects()
             self.isUnlocked = false
             self.clips = []
             self.recentClips = []
@@ -388,6 +393,7 @@ public final class ClipStore: ObservableObject {
 
     public func reloadSearchResults() async throws {
         guard isUnlocked else { return }
+        if selectedFilter == .inbox { selectedFolder = nil }
         searchRevision += 1
         let revision = searchRevision
         let results = try await searchIndex.search(
@@ -404,7 +410,8 @@ public final class ClipStore: ObservableObject {
 
     private func reloadLibrary(for vault: EncryptedVault) async throws {
         let revision = vaultRevision
-        let names = try await searchIndex.folderNames()
+        let paths = try await searchIndex.folderNames()
+        let names = CollectionTree.ordered(((try? await vault.collectionOrder()) ?? []) + paths)
         guard self.vault === vault, revision == vaultRevision else { return }
         folders = names
         if let selectedFolder, !names.contains(selectedFolder) {
@@ -698,6 +705,15 @@ public final class ClipStore: ObservableObject {
 
     public func toggleFavorite(_ clip: Clip) async {
         await editClip(id: clip.id) { $0.isFavorite.toggle() }
+    }
+
+    func saveCollections(_ names: [String]) async {
+        guard isUnlocked, let vault else { return }
+        do {
+            let result = try await vault.saveCollectionOrder(names)
+            guard self.vault === vault, isUnlocked else { return }
+            folders = CollectionTree.ordered(result + folders)
+        } catch { lastError = error.localizedDescription }
     }
 
     public func moveClip(_ clip: Clip, toFolder folder: String?) async {

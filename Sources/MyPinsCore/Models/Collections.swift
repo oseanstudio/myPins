@@ -1,0 +1,141 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import SwiftUI
+import UniformTypeIdentifiers
+
+public enum CollectionDrag: Codable, Transferable {
+    case pin(UUID)
+    case collection(String)
+    public static var transferRepresentation: some TransferRepresentation {
+        CodableRepresentation(contentType: UTType(exportedAs: "org.mypins.collection-item"))
+    }
+}
+
+enum CollectionTree {
+    static func moving(_ source: String, onto target: String, in paths: [String]) -> [String]? {
+        func parent(_ path: String) -> [Substring] { Array(path.split(separator: "/").dropLast()) }
+        guard source != target, parent(source) == parent(target),
+              let from = paths.firstIndex(of: source), let to = paths.firstIndex(of: target) else { return nil }
+        let moved = paths.filter { $0 == source || $0.hasPrefix(source + "/") }
+        var rest = paths.filter { $0 != source && !$0.hasPrefix(source + "/") }
+        guard let start = rest.firstIndex(of: target) else { return nil }
+        let end = rest.lastIndex { $0 == target || $0.hasPrefix(target + "/") } ?? start
+        rest.insert(contentsOf: moved, at: from < to ? end + 1 : start)
+        return rest
+    }
+
+    static func ordered(_ names: [String]) -> [String] {
+        var seen = Set<String>()
+        var children = [String: [String]]()
+        for name in names where !name.isEmpty {
+            var parent = ""
+            for part in name.split(separator: "/", omittingEmptySubsequences: false) {
+                let path = parent.isEmpty ? String(part) : parent + "/" + part
+                if !path.isEmpty, seen.insert(path).inserted { children[parent, default: []].append(path) }
+                parent = path
+            }
+            if seen.insert(name).inserted { children["", default: []].append(name) }
+        }
+        var result = [String]()
+        var stack = Array((children[""] ?? []).reversed())
+        while let item = stack.popLast() {
+            result.append(item)
+            stack.append(contentsOf: (children[item] ?? []).reversed())
+        }
+        return result
+    }
+}
+
+public struct CollectionBar: View {
+    @ObservedObject var store: ClipStore
+    @State private var creating = false
+    @State private var name = ""
+    @State private var parent: String?
+    @AppStorage("showCollectionBar") private var expanded = true
+    public init(store: ClipStore) { self.store = store }
+
+    private func select(_ folder: String?, inbox: Bool = false) {
+        store.selectedFolder = folder
+        store.selectedFilter = inbox ? .inbox : .all
+        Task { try? await store.reloadSearchResults() }
+    }
+
+    private func create(_ parent: String?) {
+        self.parent = parent
+        name = ""
+        creating = true
+    }
+
+    private func chip(_ title: String, folder: String?, inbox: Bool = false) -> some View {
+        let chosen = store.selectedFolder == folder && (inbox ? store.selectedFilter == .inbox : store.selectedFilter == .all)
+        return Button { select(folder, inbox: inbox) } label: {
+            Label(title, systemImage: inbox ? "tray" : folder == nil ? "square.grid.2x2" : "folder")
+                .font(.callout).lineLimit(1).padding(.horizontal, 10).padding(.vertical, 6)
+                .background(chosen ? Color.accentColor.opacity(0.18) : Color.secondary.opacity(0.08), in: Capsule())
+        }.buttonStyle(.plain)
+        .dropDestination(for: CollectionDrag.self) { values, _ in
+            guard let value = values.first else { return false }
+            if let folder, case let .collection(source) = value,
+               let order = CollectionTree.moving(source, onto: folder, in: store.folders) {
+                Task { await store.saveCollections(order) }
+                return true
+            }
+            guard folder != nil || inbox, case let .pin(id) = value,
+                  let clip = store.clips.first(where: { $0.id == id }) else { return false }
+            Task { await store.moveClip(clip, toFolder: folder) }
+            return true
+        }
+    }
+
+    public var body: some View {
+        HStack(spacing: 6) {
+            Button("Collections", systemImage: expanded ? "sidebar.left" : "folder") { expanded.toggle() }
+                .labelStyle(.iconOnly).buttonStyle(.borderless)
+            if expanded {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        chip("All", folder: nil)
+                        chip("Inbox", folder: nil, inbox: true)
+                        ForEach(store.folders, id: \.self) { folder in
+                            chip(folder.replacingOccurrences(of: "/", with: " › "), folder: folder)
+                                .draggable(CollectionDrag.collection(folder))
+                                .contextMenu {
+                                    Button("New Subcollection") { create(folder) }
+                                    Button("Move to Front") { Task { await store.saveCollections([folder] + store.folders) } }
+                                }
+                        }
+                    }
+                }
+                Button("New Collection", systemImage: "folder.badge.plus") { create(nil) }
+                    .labelStyle(.iconOnly).buttonStyle(.borderless)
+            } else {
+                Text(store.selectedFolder ?? store.selectedFilter.rawValue).lineLimit(1).font(.caption)
+                Spacer()
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 4)
+        .alert(parent.map { "New collection in " + $0 } ?? "New Collection", isPresented: $creating) {
+            TextField("Name", text: $name)
+            Button("Cancel", role: .cancel) {}
+            Button("Create") {
+                let title = (parent.map { $0 + "/" } ?? "") + name.trimmingCharacters(in: .whitespacesAndNewlines)
+                Task { await store.saveCollections(store.folders + [title]) }
+            }.disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || name.contains("/"))
+        }
+    }
+}
+
+public extension View {
+    func mobileCollectionActions(_ clip: Clip, store: ClipStore) -> some View {
+        self.contextMenu {
+            Button(clip.isFavorite ? "Remove Favorite" : "Favorite", systemImage: "heart") {
+                Task { await store.toggleFavorite(clip) }
+            }
+            Menu("Move to Collection", systemImage: "folder") {
+                Button("Inbox") { Task { await store.moveClip(clip, toFolder: nil) } }
+                ForEach(store.folders, id: \.self) { name in
+                    Button(name) { Task { await store.moveClip(clip, toFolder: name) } }
+                }
+            }
+        }
+    }
+}

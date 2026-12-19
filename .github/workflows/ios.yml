@@ -64,7 +64,7 @@ jobs:
           else
             gh release create "$tag" "$asset" "$asset.sha256" --verify-tag --draft --prerelease --latest=false \
               --title "myPins for iOS ${tag#ios-v}" \
-              --notes "Import the IPA into LiveContainer. In iCloud Drive, use … → Select to check the myPins folder, then tap Open. Approve the matching device in myPins Settings on Mac 0.4.18 or later. To save from the Share Sheet, choose LiveContainer → myPins."
+              --notes "Open the IPA in LiveContainer. A saved iCloud folder reopens automatically. For a new library, choose the cloud button, Connect iCloud Drive, then open myPins. Keep myPins open on your Mac and iPhone. Other devices can be approved from the Mac menu bar. No setup code is required."
           fi
           api_url=$(gh release view "$tag" --json apiUrl --jq .apiUrl)
           actual=$(gh api "$api_url" --jq ".assets[] | select(.name == \"$asset\" and .state == \"uploaded\") | .digest")

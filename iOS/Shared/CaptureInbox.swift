@@ -8,6 +8,7 @@ struct IncomingPin: Codable, Identifiable, Sendable {
     let text: String?
     let filename: String?
     let typeIdentifier: String?
+    var folder: String? = nil
 
     enum CaptureError: LocalizedError {
         case unsupported, fileTooLarge, inboxUnavailable
@@ -35,10 +36,10 @@ struct IncomingPin: Codable, Identifiable, Sendable {
             .appendingPathComponent("Share Inbox", isDirectory: true)
     }
 
-    static func queue(text: String, in inbox: URL) throws {
+    static func queue(text: String, folder: String? = nil, in inbox: URL) throws {
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty, value.utf8.count <= 1_048_576 else { throw CaptureError.unsupported }
-        try IncomingPin(id: UUID(), text: value, filename: nil, typeIdentifier: nil).queue(in: inbox)
+        try IncomingPin(id: UUID(), text: value, filename: nil, typeIdentifier: nil, folder: folder).queue(in: inbox)
     }
 
     /// Temporary representation URLs must be copied before their provider's callback returns.

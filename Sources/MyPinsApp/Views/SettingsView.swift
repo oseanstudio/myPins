@@ -17,7 +17,6 @@ struct SettingsView: View {
     @State private var isAuthenticating = false
     @State private var locationError: String?
     @State private var iPhoneFeedback: String?
-    @State private var iPhoneSetupCode: String?
 
     var body: some View {
         Form {
@@ -25,6 +24,19 @@ struct SettingsView: View {
             iPhoneSyncSection
             basicClipsSection
             vaultSection
+            Section("Integrations") {
+                Button("Show Browser Extension…") {
+                    if let url = Bundle.main.resourceURL?.appendingPathComponent("Browser") {
+                        NSWorkspace.shared.activateFileViewerSelecting([url])
+                    }
+                }
+                Button("Export Current Results for MCP…") {
+                    do { try ReferenceServer.export(store.clips) }
+                    catch { NSAlert(error: error).runModal() }
+                }.disabled(!store.isUnlocked || store.clips.isEmpty)
+                Text("Export only the results you want an assistant to see. The JSON includes titles, links, tags and collections.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Section("Advanced") {
                 DisclosureGroup("Library and Capture") {
                     libraryOptions
@@ -42,19 +54,12 @@ struct SettingsView: View {
             SendPinsButton(store: store)
             PhoneUpdateButton()
             DeviceApprovals(store: store)
-            Button("Copy iPhone Setup Code…", systemImage: "iphone.and.arrow.forward", action: setUpIPhone)
+            Button("Prepare iCloud Library", systemImage: "icloud", action: setUpIPhone)
                 .disabled(!store.isUnlocked || store.isBusy || isAuthenticating)
             if let iPhoneFeedback {
                 Text(iPhoneFeedback)
                     .font(.callout)
                     .foregroundStyle(.secondary)
-            }
-            if let iPhoneSetupCode {
-                DisclosureGroup("Show Setup Code") {
-                    Text(iPhoneSetupCode)
-                        .font(.callout.monospaced())
-                        .textSelection(.enabled)
-                }
             }
         }
     }
@@ -252,7 +257,6 @@ struct SettingsView: View {
     private func setUpIPhone() {
         isAuthenticating = true
         iPhoneFeedback = nil
-        iPhoneSetupCode = nil
         Task {
             defer { isAuthenticating = false }
             do {
@@ -260,12 +264,8 @@ struct SettingsView: View {
                 let url = store.vaultStatus?.vaultURL
                 guard try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Connect this myPins library to your iPhone."),
                       store.vaultStatus?.vaultURL == url else { return }
-                let code = try await store.prepareIPhoneSync()
-                iPhoneSetupCode = code
-                let copied = copySecret(code)
-                iPhoneFeedback = copied
-                    ? "Code copied. In myPins on your iPhone, choose iCloud Drive → myPins, then paste the code."
-                    : "The iCloud library is ready. Try copying the setup code again."
+                _ = try await store.prepareIPhoneSync()
+                iPhoneFeedback = "Ready. Open myPins on your iPhone to connect."
             } catch let error as LAError where [.userCancel, .systemCancel, .appCancel].contains(error.code) {
                 return
             } catch {

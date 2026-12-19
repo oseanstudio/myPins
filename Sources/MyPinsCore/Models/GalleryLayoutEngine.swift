@@ -8,6 +8,7 @@ import Foundation
 public enum GalleryViewMode: String, CaseIterable, Sendable, Codable {
     case masonry
     case justified
+    case infinity
     case grid
     case list
 
@@ -15,6 +16,7 @@ public enum GalleryViewMode: String, CaseIterable, Sendable, Codable {
         switch self {
         case .masonry: "Waterfall"
         case .justified: "Justified"
+        case .infinity: "Infinity"
         case .grid: "Grid"
         case .list: "List"
         }
@@ -24,6 +26,7 @@ public enum GalleryViewMode: String, CaseIterable, Sendable, Codable {
         switch self {
         case .masonry: "rectangle.3.group"
         case .justified: "rectangle.split.3x1"
+        case .infinity: "infinity"
         case .grid: "square.grid.3x3"
         case .list: "list.bullet"
         }
@@ -80,7 +83,7 @@ public struct GalleryLayoutEngine: Sendable {
         switch mode {
         case .masonry: return masonry(aspectRatios, available)
         case .justified: return justified(aspectRatios, available)
-        case .grid: return grid(aspectRatios.count, available)
+        case .grid, .infinity: return grid(aspectRatios.count, available)
         case .list: return list(aspectRatios.count, available)
         }
     }

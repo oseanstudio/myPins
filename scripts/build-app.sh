@@ -4,7 +4,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 APP_NAME="myPins"
-APP_VERSION="${MYPINS_VERSION:-0.4.21}"
+APP_VERSION="${MYPINS_VERSION:-0.5.0}"
 APP_BUILD_NUMBER="${MYPINS_BUILD_NUMBER:-1}"
 DIST_DIR="$ROOT_DIR/dist"
 FINAL_APP="$DIST_DIR/${APP_NAME}.app"
@@ -36,6 +36,7 @@ mkdir -p "$APP_BUNDLE/Contents/Resources"
 
 cp "$BUILD_DIR/$APP_NAME" "$APP_BUNDLE/Contents/MacOS/$APP_NAME"
 chmod +x "$APP_BUNDLE/Contents/MacOS/$APP_NAME"
+cp -R "$ROOT_DIR/Browser" "$APP_BUNDLE/Contents/Resources/Browser"
 cp "$ROOT_DIR/LICENSE" "$APP_BUNDLE/Contents/Resources/LICENSE"
 
 iconset="$STAGE_DIR/myPins.iconset"
@@ -54,6 +55,16 @@ cat > "$APP_BUNDLE/Contents/Info.plist" << PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <key>UTExportedTypeDeclarations</key>
+    <array><dict>
+        <key>UTTypeIdentifier</key><string>org.mypins.collection-item</string>
+        <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+    </dict></array>
+    <key>CFBundleURLTypes</key>
+    <array><dict>
+        <key>CFBundleURLName</key><string>org.mypins.capture</string>
+        <key>CFBundleURLSchemes</key><array><string>mypins</string></array>
+    </dict></array>
     <key>CFBundleDevelopmentRegion</key>
     <string>en</string>
     <key>CFBundleExecutable</key>

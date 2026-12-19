@@ -54,6 +54,14 @@ extension EncryptedVault {
             }
             if !containsClip(id: clip.id) { try saveClip(clip) }
         }
+        do {
+            let incoming = try await source.collectionOrder()
+            if !incoming.isEmpty {
+                _ = try saveCollectionOrder(collectionOrder() + incoming)
+            }
+        } catch CocoaError.fileReadNoSuchFile where allowPartial {
+            complete = false
+        }
         let board: PinBoard?
         do { board = try await source.loadBoard() }
         catch CocoaError.fileReadNoSuchFile where allowPartial {

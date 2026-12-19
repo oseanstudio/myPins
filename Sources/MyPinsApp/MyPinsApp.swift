@@ -12,6 +12,11 @@ enum MyPinsEntryPoint {
         if args.first == AppUpdateInstaller.helperArgument {
             exit(AppUpdateInstaller.runHelper(Array(args.dropFirst())))
         }
+        if args.first == "--mcp" {
+            guard args.count == 2, let path = args.last else { exit(64) }
+            ReferenceServer.run(file: URL(fileURLWithPath: path))
+            return
+        }
         if args.first == "--version" {
             print(Bundle.main.infoDictionary?["CFBundleShortVersionString"] ?? "development")
             return
@@ -58,7 +63,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var popover: NSPopover?
     private var mainWindow: NSWindow?
     private var store: ClipStore?
+    private var pendingBrowserURL: URL?
     private var captureDraft: PinCaptureDraft?
+    private var deviceRefresh: Task<Void, Never>?
     private var cloudRefresh: Task<Void, Never>?
     private let updater = AppUpdater()
     private let basicClips = BasicClipsHandoff()
@@ -79,6 +86,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                         await store.refreshStateFromVault()
                         store.cacheOfflineFiles()
                     }
+                }
+            }
+            deviceRefresh = Task { [weak store] in
+                while !Task.isCancelled {
+                    if let store { await SendPinsButton.connectPairedPhone(store) }
+                    do { try await Task.sleep(for: .seconds(8)) } catch { return }
                 }
             }
             let captureDraft = PinCaptureDraft(store: store, basicClips: basicClips)
@@ -123,6 +136,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             loginItem.registerByDefault()
             updater.start()
             basicClips.start(using: store)
+            if let pendingBrowserURL { application(NSApp, open: [pendingBrowserURL]) }
         } catch {
             let alert = NSAlert()
             alert.messageText = "Failed to initialize myPins"
@@ -133,11 +147,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
     }
 
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard let url = urls.first, url.scheme == "mypins", url.host == "capture",
+              let raw = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "url" })?.value,
+              raw.utf8.count < 16384, let link = URL(string: raw), ["http", "https"].contains(link.scheme?.lowercased()),
+              let host = link.host, !host.isEmpty, link.user == nil, link.password == nil else { return }
+        guard let store else { pendingBrowserURL = url; return }
+        pendingBrowserURL = nil
+        Task {
+            if !store.isUnlocked { await store.refreshStateFromVault() }
+            guard store.isUnlocked, !store.isBusy else { showCapture(); return }
+            let folder = store.vaultStatus?.vaultURL
+            let alert = NSAlert()
+            alert.messageText = "Save from " + host + "?"
+            alert.informativeText = link.absoluteString
+            let choices = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 270, height: 28))
+            let folders = store.folders
+            choices.addItems(withTitles: ["Inbox"] + folders)
+            alert.accessoryView = choices
+            alert.addButton(withTitle: "Save Pin")
+            alert.addButton(withTitle: "Cancel")
+            NSApp.activate()
+            guard alert.runModal() == .alertFirstButtonReturn, store.isUnlocked, store.vaultStatus?.vaultURL == folder else { return }
+            let index = choices.indexOfSelectedItem
+            let saved = await store.savePost(rawURL: link.absoluteString, folder: index > 0 ? folders[index - 1] : nil, archiveInBackground: true)
+            if saved == nil { showCapture() }
+        }
+    }
+
     func applicationDidResignActive(_ notification: Notification) {
         popover?.performClose(nil)
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        deviceRefresh?.cancel()
         cloudRefresh?.cancel()
         store?.cleanupTempMediaFiles()
     }
