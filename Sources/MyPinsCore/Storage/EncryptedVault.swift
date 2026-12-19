@@ -335,7 +335,9 @@ public actor EncryptedVault {
             try files.data(at: searchesURL).write(to: stage.appendingPathComponent("searches.enc"), options: .atomic)
         }
         if try loadBoard() != nil {
-            try files.data(at: boardURL).write(to: stage.appendingPathComponent("canvas.enc"), options: .atomic)
+            for url in [boardURL, layoutsURL] where fileManager.fileExists(atPath: url.path) {
+                try files.data(at: url).write(to: stage.appendingPathComponent(url.lastPathComponent), options: .atomic)
+            }
         }
         try manifestData.write(to: stage.appendingPathComponent("vault-meta.json"), options: .atomic)
         try fileManager.moveItem(at: stage, to: destination)
@@ -649,30 +651,43 @@ public actor EncryptedVault {
         guard let original = try loadBoard() else { throw PinEdit.Conflict.changed }
         var board = original
         try layouts.apply(to: &board, redo: redo)
-        try writeBoard(board)
+        try writeLayouts(board)
         do {
             try files.write(data, to: collectionURL)
         } catch {
-            try writeBoard(original)
+            try writeLayouts(original)
             throw error
         }
     }
 
     private var boardURL: URL { vaultURL.appendingPathComponent("canvas.enc") }
 
+    private var layoutsURL: URL { vaultURL.appendingPathComponent("collection-layouts.enc") }
+
     func loadBoard() throws -> PinBoard? {
+        let main = try canvasData(at: boardURL)
+        let local = try canvasData(at: layoutsURL)
+        guard main != nil || local != nil else { return nil }
+        var board = try main.map { try decoder.decode(PinBoard.self, from: $0) } ?? PinBoard()
+        if let local {
+            let layouts = try decoder.decode(PinBoard.Layouts.self, from: local)
+            board.collectionLayouts = layouts.isEmpty ? nil : layouts
+        }
+        return board
+    }
+
+    private func canvasData(at url: URL) throws -> Data? {
         guard let masterKey else { throw EncryptedVaultError.vaultLocked }
-        let placeholder = vaultURL.appendingPathComponent(".canvas.enc.icloud")
-        let pending = (try? boardURL.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey])
+        let placeholder = vaultURL.appendingPathComponent("." + url.lastPathComponent + ".icloud")
+        let pending = (try? url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey])
             .ubiquitousItemDownloadingStatus) == .notDownloaded
         if pending || fileManager.fileExists(atPath: placeholder.path) {
-            if pending { try fileManager.startDownloadingUbiquitousItem(at: boardURL) }
-            else { try triggerUbiquitousDownloadIfNeeded(at: boardURL) }
+            if pending { try fileManager.startDownloadingUbiquitousItem(at: url) }
+            else { try triggerUbiquitousDownloadIfNeeded(at: url) }
             throw CocoaError(.fileReadNoSuchFile)
         }
-        guard fileManager.fileExists(atPath: boardURL.path) else { return nil }
-        let data = try VaultCrypto.open(files.data(at: boardURL), using: masterKey)
-        return try decoder.decode(PinBoard.self, from: data)
+        guard fileManager.fileExists(atPath: url.path) else { return nil }
+        return try VaultCrypto.open(files.data(at: url), using: masterKey)
     }
 
     // Merge only committed changes so filtering the library never drops hidden cards.
@@ -686,14 +701,21 @@ public actor EncryptedVault {
         var board = try loadBoard() ?? incoming
         board.merge(incoming, changes: changes)
         board.resetViewport()
-        try writeBoard(board)
+        guard let masterKey else { throw EncryptedVaultError.vaultLocked }
+        // Older clients rewrite canvas.enc when a pin arrives. Keep that file
+        // backward-compatible and isolate collection edits from root writes.
+        if changes[""] != nil || !fileManager.fileExists(atPath: boardURL.path) {
+            let root = board.projected(into: nil)
+            try files.write(VaultCrypto.seal(encoder.encode(root), using: masterKey), to: boardURL)
+        }
+        if changes.keys.contains(where: { !$0.isEmpty }) { try writeLayouts(board) }
         return board
     }
 
-    private func writeBoard(_ board: PinBoard) throws {
+    private func writeLayouts(_ board: PinBoard) throws {
         guard let masterKey else { throw EncryptedVaultError.vaultLocked }
-        let sealed = try VaultCrypto.seal(encoder.encode(board), using: masterKey)
-        try files.write(sealed, to: boardURL)
+        let data = try encoder.encode(board.collectionLayouts ?? [:])
+        try files.write(VaultCrypto.seal(data, using: masterKey), to: layoutsURL)
     }
 
     public func saveClip(_ clip: Clip) throws {

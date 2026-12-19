@@ -166,6 +166,12 @@ final class MyPinsCoreTests: XCTestCase {
         let media = try await source.storeMedia(data: bytes, originalURL: "clipboard://photo", mimeType: "image/png")
         let clip = Clip(url: Clip.clipboardImageURL, media: [media])
         try await source.saveClip(clip)
+        var board = PinBoard()
+        board.arrangeNew([clip.id])
+        var arranged = board
+        arranged.transform([clip.id], around: .zero, angle: 0.55)
+        board.commit(arranged, changed: [clip.id], path: "Private study")
+        try await source.saveBoard(board, changes: ["": [clip.id], "Private study": [clip.id]])
         let pair = try await DevicePairing(in: dir)
         try await source.makePhoneSnapshot(for: pair.request, in: dir)
         let sent = try await pair.approvedKey()
@@ -177,8 +183,13 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(pins.map(\.id), [clip.id])
         let attachment = try await phone.loadMediaData(for: media)
         XCTAssertEqual(attachment, bytes)
+        let phoneBoard = try await phone.loadBoard()
+        XCTAssertEqual(phoneBoard?.projected(into: "Private study"), arranged)
         try Data("ignore".utf8).write(to: mac.appendingPathComponent("private.request"))
         XCTAssertTrue(try EncryptedVault.mirror(from: mac, to: offline))
+        let sealed = try Data(contentsOf: offline.appendingPathComponent("collection-layouts.enc"))
+        XCTAssertNil(sealed.range(of: Data("Private study".utf8)))
+        XCTAssertEqual(sealed, try Data(contentsOf: mac.appendingPathComponent("collection-layouts.enc")))
         XCTAssertFalse(FileManager.default.fileExists(atPath: offline.appendingPathComponent("private.request").path))
         let file = offline.appendingPathComponent("media").appendingPathComponent(media.encryptedFilename)
         XCTAssertNil(try Data(contentsOf: file).range(of: bytes))
@@ -799,6 +810,38 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertTrue(dissolved.groups.isEmpty)
         let unchanged = try await index.search(query: "tag:Blue")
         XCTAssertEqual(unchanged.count, 2)
+    }
+
+    func testLegacyRootWritePreservesCollectionLayoutFile() async throws {
+        let dir = try makeTempDir()
+        let vault = try EncryptedVault(vaultURL: dir, keyStore: MemoryKeyStore())
+        var root = PinBoard()
+        let id = UUID()
+        root.arrangeNew([id])
+        try await vault.saveBoard(root, changed: [id])
+        let oldRoot = try Data(contentsOf: dir.appendingPathComponent("canvas.enc"))
+        var variant = root
+        variant.transform([id], around: .zero, scale: 1.7)
+        var board = root
+        board.commit(variant, changed: [id], path: "Study")
+        try await vault.saveBoard(board, changes: ["Study": [id]])
+        let url = dir.appendingPathComponent("collection-layouts.enc")
+        let scopedBytes = try Data(contentsOf: url)
+        XCTAssertEqual(try Data(contentsOf: dir.appendingPathComponent("canvas.enc")), oldRoot)
+        root.transform([id], around: .zero, scale: 2)
+        try await vault.saveBoard(root, changed: [id])
+        XCTAssertEqual(try Data(contentsOf: url), scopedBytes)
+        let read = try await vault.loadBoard()
+        XCTAssertEqual(read?.projected(into: nil), root)
+        XCTAssertEqual(read?.projected(into: "Study"), variant)
+        let corrupt = Data([0, 1, 2])
+        try corrupt.write(to: url)
+        do {
+            try await vault.saveBoard(board, changes: ["Study": [id]])
+            XCTFail("Invalid layout ciphertext must not be overwritten")
+        } catch {
+            XCTAssertEqual(try Data(contentsOf: url), corrupt)
+        }
     }
 
     func testCollectionBoardsDuplicateNestedLayoutsAndMergeStaleEdits() async throws {

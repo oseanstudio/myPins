@@ -1394,6 +1394,7 @@ public final class ClipStore: ObservableObject {
                   records.clips.isEmpty, !records.downloadsPending,
                   !FileManager.default.fileExists(atPath: vault.vaultURL.appendingPathComponent("ink").path),
                   !FileManager.default.fileExists(atPath: vault.vaultURL.appendingPathComponent("canvas.enc").path),
+                  !FileManager.default.fileExists(atPath: vault.vaultURL.appendingPathComponent("collection-layouts.enc").path),
                   CloudLibraryFolder.hasManifest(destination), self.vault === vault,
                   !isBusy, pendingArchives == 0 else { return }
             try? openVault(at: nil, locationKind: .iCloudDrive)

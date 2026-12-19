@@ -246,7 +246,7 @@ Enter a six-digit color such as `#5484EA` in search. Combine it with text or a c
 
 Open a single collection and switch to Canvas to arrange its pins. Changes to position, rotation and size stay in that collection. The library and multi-collection selections use the main canvas. A pin without a custom position inherits its main placement. Duplicate a collection to copy its layout and nested layouts while keeping the same pins. Edits to a shared pin’s content appear in both collections. Ink remains library-wide.
 
-Update all devices before editing layouts. Older versions can discard collection positions when writing the canvas.
+Collection layouts sync in a separate encrypted file. Older builds show only the main layout. Update all devices before renaming or moving collections.
 
 ## Collection views
 
