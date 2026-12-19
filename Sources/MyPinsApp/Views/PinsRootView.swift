@@ -521,6 +521,7 @@ struct PinsRootView: View {
                         } else {
                             VStack(spacing: 0) {
                                 thumbnail
+                                    .modifier(HoverMovie(store: store, video: clip.media.first { $0.kind == .video }))
                                 if captions { HStack(spacing: 6) {
                                     Text(clip.displayTitle).font(.callout).lineLimit(1)
                                     Spacer(minLength: 0)

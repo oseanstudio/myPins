@@ -173,6 +173,14 @@ final class CanvasSession {
         board = result
     }
 
+    func arrange(_ layout: PinBoard.Arrangement) {
+        guard operation == nil, selection.count > 1 else { return }
+        initial = board
+        board.arrange(ids.filter(selection.contains), as: layout)
+        finish(cancel: false)
+        frameSelection()
+    }
+
     func finish(cancel: Bool) {
         if let initial {
             if cancel { board = initial }

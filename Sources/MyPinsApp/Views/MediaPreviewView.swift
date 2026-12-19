@@ -178,6 +178,39 @@ struct AnimatedGIFView: NSViewRepresentable {
     }
 }
 
+struct HoverMovie: ViewModifier {
+    let store: ClipStore
+    let video: ArchivedMedia?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var phase
+    @State private var hovered = false
+    @State private var file: URL?
+
+    func body(content: Content) -> some View {
+        if let video, !reduceMotion, phase == .active, store.isUnlocked {
+            content
+                .overlay {
+                    if let file, hovered {
+                        VideoPlayerContainer(url: file, showControls: false, isMuted: true, displayMode: .fit)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .onHover { hovered = $0 }
+                .task(id: hovered ? video.sha256 : nil) {
+                    file = nil
+                    guard hovered else { return }
+                    do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
+                    guard let url = await store.decryptedMediaTempURL(for: video),
+                          !Task.isCancelled, store.isUnlocked else { return }
+                    file = url
+                }
+                .onDisappear { hovered = false; file = nil }
+        } else {
+            content
+        }
+    }
+}
+
 private struct VideoPlayerContainer: NSViewRepresentable {
     let url: URL
     let showControls: Bool

@@ -60,6 +60,13 @@ struct PinCanvasView: View {
                     Text(operation.rawValue + "   ·   Click to apply   ·   Esc to cancel")
                 } else if !canvas.selection.isEmpty {
                     Text("\(canvas.selection.count) selected")
+                    if canvas.selection.count > 1 {
+                        Menu("Arrange Selection", systemImage: "rectangle.3.group") {
+                            ForEach(PinBoard.Arrangement.allCases, id: \.self) { layout in
+                                Button(layout.rawValue) { canvas.arrange(layout) }
+                            }
+                        }.help("Arrange Selection")
+                    }
                     FolderButton(folders: store.folders, current: selectedFolder, compact: true) { name in
                         let selected = store.clips.filter { canvas.selection.contains($0.id) }
                         Task {

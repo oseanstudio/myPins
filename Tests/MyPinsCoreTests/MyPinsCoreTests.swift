@@ -773,6 +773,26 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(LinkBatch.links("https://example.org/a\nfile:///private\nhttps://example.org/a https://user:pw@example.org http://example.org/b"), ["https://example.org/a","http://example.org/b"])
     }
 
+    func testArrangeCanvasPreservesOtherPinsAndTransforms() throws {
+        let ids = (0..<6).map { _ in UUID() }
+        var board = PinBoard()
+        board.arrangeNew(ids)
+        board.placements[ids[0]]?.scale = 2
+        board.placements[ids[0]]?.angle = 0.35
+        let original = board
+        for layout in PinBoard.Arrangement.allCases {
+            board.arrange(Array(ids.prefix(5)) + [ids[0], UUID()], as: layout)
+            XCTAssertEqual(board.placements.count, 6)
+            XCTAssertEqual(board.placements[ids[5]], original.placements[ids[5]])
+            XCTAssertEqual(board.placements[ids[0]]?.scale, 2)
+            XCTAssertEqual(board.placements[ids[0]]?.angle, 0.35)
+            let a = try XCTUnwrap(board.placements[ids[0]])
+            let b = try XCTUnwrap(board.placements[ids[1]])
+            XCTAssertEqual(a.bounds.intersects(b.bounds), layout == .stack)
+            XCTAssertEqual(board.origin, original.origin)
+        }
+    }
+
     func testConnectedNoteRefusesConcurrentChanges() throws {
         let dir = try makeTempDir()
         let url = dir.appendingPathComponent("Note.md")

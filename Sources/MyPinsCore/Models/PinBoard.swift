@@ -46,6 +46,33 @@ public struct PinBoard: Codable, Equatable, Sendable {
         }
     }
 
+    public enum Arrangement: String, CaseIterable, Sendable {
+        case grid = "Grid", row = "Row", column = "Column", stack = "Stack"
+    }
+
+    /// Reposition only the requested cards. Keep rotation, scale and viewport intact.
+    public mutating func arrange(_ ids: [UUID], as layout: Arrangement) {
+        var seen = Set<UUID>()
+        let keys = ids.filter { placements[$0] != nil && seen.insert($0).inserted }
+        guard keys.count > 1 else { return }
+        let bounds = keys.compactMap { placements[$0]?.bounds }
+        let area = bounds.reduce(CGRect.null) { $0.union($1) }
+        let cols: Int
+        switch layout {
+        case .grid: cols = Int(ceil(sqrt(Double(keys.count))))
+        case .row, .stack: cols = keys.count
+        case .column: cols = 1
+        }
+        let rows = (keys.count + cols - 1) / cols
+        let dx: CGFloat = layout == .stack ? 16 : (bounds.map(\.width).max() ?? 0) + 24
+        let dy: CGFloat = layout == .stack ? 12 : (bounds.map(\.height).max() ?? 0) + 24
+        for (i, id) in keys.enumerated() {
+            let x = CGFloat(i % cols) - CGFloat(cols - 1) / 2
+            let y = layout == .stack ? x : CGFloat(i / cols) - CGFloat(rows - 1) / 2
+            placements[id]?.center = CGPoint(x: area.midX + x * dx, y: area.midY + y * dy)
+        }
+    }
+
     public mutating func applyLayout(_ layout: PinBoard) {
         placements = layout.placements
         columns = layout.columns

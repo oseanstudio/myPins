@@ -9,8 +9,8 @@ struct MobileCanvas: View {
     @State private var selected: UUID?
     @State private var fingerPan = false
     @State private var gesture: Stroke?
-    @State private var undo: [Change] = []
-    @State private var redo: [Change] = []
+    @State private var undo: [[Change]] = []
+    @State private var redo: [[Change]] = []
 
     private struct Stroke {
         let initial: PinBoard
@@ -123,6 +123,15 @@ struct MobileCanvas: View {
                 .keyboardShortcut("z", modifiers: [.command, .shift])
                 .frame(minWidth: 44, minHeight: 44).disabled(redo.isEmpty)
             Spacer()
+            if selected == nil && ids.count > 1 {
+                Menu("Arrange Visible Pins", systemImage: "rectangle.3.group") {
+                    Section("Arrange all \(ids.count) filtered pins") {
+                        ForEach(PinBoard.Arrangement.allCases, id: \.self) { layout in
+                            Button(layout.rawValue) { arrange(layout, size: size) }
+                        }
+                    }
+                }.frame(minWidth: 44, minHeight: 44)
+            }
             if let selected {
                 NavigationLink(value: selected) {
                     Label("Open Pin", systemImage: "arrow.up.forward.square").frame(width: 44, height: 44)
@@ -199,20 +208,37 @@ struct MobileCanvas: View {
         refresh()
         guard commit, let id = stroke.id, ids.contains(id), let before = board.placements[id],
               let after = result.placements[id], before != after else { return }
-        undo.append(Change(id: id, before: before, after: after))
+        undo.append([Change(id: id, before: before, after: after)])
         if undo.count > 50 { undo.removeFirst() }
         redo.removeAll()
         board.placements[id] = after
         store.commitBoard(board, changed: [id])
     }
 
+    private func arrange(_ layout: PinBoard.Arrangement, size: CGSize) {
+        guard gesture == nil else { return }
+        refresh()
+        let old = board
+        board.arrange(ids, as: layout)
+        let changes = ids.compactMap { id -> Change? in
+            guard let before = old.placements[id], let after = board.placements[id], before != after else { return nil }
+            return Change(id: id, before: before, after: after)
+        }
+        guard !changes.isEmpty else { return }
+        undo.append(changes)
+        if undo.count > 50 { undo.removeFirst() }
+        redo.removeAll()
+        store.commitBoard(board, changed: Set(changes.map(\.id)))
+        board.frame(Set(ids), in: size)
+    }
+
     private func replay(_ forward: Bool) {
-        guard let change = forward ? redo.popLast() : undo.popLast() else { return }
-        guard board.placements[change.id] == (forward ? change.before : change.after) else { return }
-        board.placements[change.id] = forward ? change.after : change.before
-        if forward { undo.append(change) } else { redo.append(change) }
-        selected = change.id
-        store.commitBoard(board, changed: [change.id])
+        guard let changes = forward ? redo.popLast() : undo.popLast() else { return }
+        guard changes.allSatisfy({ board.placements[$0.id] == (forward ? $0.before : $0.after) }) else { return }
+        for change in changes { board.placements[change.id] = forward ? change.after : change.before }
+        if forward { undo.append(changes) } else { redo.append(changes) }
+        selected = changes.count == 1 ? changes.first?.id : nil
+        store.commitBoard(board, changed: Set(changes.map(\.id)))
     }
 
     private func visible(_ item: PinBoard.Placement, in size: CGSize) -> Bool {
