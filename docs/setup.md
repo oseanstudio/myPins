@@ -20,6 +20,8 @@ Open **Library Tools → Tags → Manage Tag Folders**. Drag tags to a folder he
 
 Press Space on a selected pin or hover over a gallery thumbnail and press Space to preview its first attachment. On the Mac canvas, click a pin and press Space. Pins without attachments open a text preview.
 
+On Mac the layout menu includes **Play Videos and GIFs on Hover**. Open a GIF on iPhone or iPad for inline playback and tap Pause to freeze it. Automatic previews respect Reduce Motion.
+
 Choose **Caption Detail** in the gallery layout menu to display dimensions, file type and size, source, tags or filename. Missing metadata leaves just the title. Each library remembers its choice on this device.
 
 The gallery remembers the last visible pin for each search, stack and collection during the session. Drag selected pins to a sidebar collection together, or use **Remove from Current Collections** to keep other memberships. Drag a selection box near the top or bottom of the Mac gallery to scroll.

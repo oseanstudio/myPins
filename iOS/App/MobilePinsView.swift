@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import AVKit
+import ImageIO
 import MyPinsCore
 import QuickLook
 import SwiftUI
@@ -319,7 +320,38 @@ private struct MobilePinDetail: View {
     }
 }
 
+/// Keep a single decoded frame in the view instead of retaining a full animation.
+private actor GIFFrames {
+    private let source: CGImageSource
+    private let count: Int
+    private var index = 0
+
+    init?(_ bytes: Data) {
+        guard let source = CGImageSourceCreateWithData(bytes as CFData, nil),
+              CGImageSourceGetCount(source) > 1 else { return nil }
+        self.source = source
+        count = CGImageSourceGetCount(source)
+    }
+
+    func next() -> (CGImage, Double)? {
+        let options = [kCGImageSourceShouldCache: false,
+                       kCGImageSourceCreateThumbnailFromImageAlways: true,
+                       kCGImageSourceThumbnailMaxPixelSize: 2048] as CFDictionary
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, index, options) else { return nil }
+        let metadata = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString:Any]
+        let gif = metadata?[kCGImagePropertyGIFDictionary] as? [CFString:Any]
+        let delay = (gif?[kCGImagePropertyGIFUnclampedDelayTime] as? Double)
+            ?? (gif?[kCGImagePropertyGIFDelayTime] as? Double) ?? 0.1
+        index = (index + 1) % count
+        return (image, delay.isFinite && delay >= 0.02 ? min(delay, 3600) : 0.1)
+    }
+}
+
 private struct MobileMediaView: View {
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var frames: GIFFrames?
+    @State private var paused = false
     let media: ArchivedMedia
     let pinID: UUID
     let store: ClipStore
@@ -334,7 +366,14 @@ private struct MobileMediaView: View {
             if let image {
                 Image(uiImage: image).resizable().scaledToFit()
                     .accessibilityLabel(media.altText ?? media.filename ?? "Saved image")
-                ImageTools(store: store, pinID: pinID, media: media)
+                HStack {
+                    ImageTools(store: store, pinID: pinID, media: media)
+                    if frames != nil && !reduceMotion {
+                        Button(paused ? "Play GIF" : "Pause GIF", systemImage: paused ? "play.fill" : "pause.fill") {
+                            paused.toggle()
+                        }.labelStyle(.iconOnly)
+                    }
+                }
             } else if let file {
                 if media.kind == .audio || media.kind == .video {
                     PinPlayer(store: store, pinID: pinID, media: media, url: file)
@@ -358,11 +397,21 @@ private struct MobileMediaView: View {
             if media.kind == .image,
                let data = try? await store.loadDecryptedMediaBytes(for: media),
                let decoded = UIImage(data: data) {
+                guard !Task.isCancelled, store.isUnlocked else { return }
                 image = decoded
+                if media.mimeType.lowercased() == "image/gif" { frames = GIFFrames(data) }
             } else if let url = await store.decryptedMediaTempURL(for: media) {
                 file = url
             } else {
                 unavailable = true
+            }
+        }
+        .task(id: frames != nil && !paused && !reduceMotion && phase == .active) {
+            guard let frames, !paused, !reduceMotion, phase == .active else { return }
+            while !Task.isCancelled, store.isUnlocked, let (frame, delay) = await frames.next() {
+                guard !Task.isCancelled, store.isUnlocked else { return }
+                image = UIImage(cgImage: frame)
+                do { try await Task.sleep(for: .seconds(delay)) } catch { return }
             }
         }
         .quickLookPreview($preview)

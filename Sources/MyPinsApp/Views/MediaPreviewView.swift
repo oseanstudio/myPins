@@ -183,14 +183,18 @@ struct HoverMovie: ViewModifier {
     let video: ArchivedMedia?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var phase
+    @AppStorage("previewOnHover") private var previews = true
+    @State private var animation: Data?
     @State private var hovered = false
     @State private var file: URL?
 
     func body(content: Content) -> some View {
-        if let video, !reduceMotion, phase == .active, store.isUnlocked {
+        if let video, previews, !reduceMotion, phase == .active, store.isUnlocked {
             content
                 .overlay {
-                    if let file, hovered {
+                    if let animation, hovered {
+                        AnimatedGIFView(data: animation).allowsHitTesting(false)
+                    } else if let file, hovered {
                         VideoPlayerContainer(url: file, showControls: false, isMuted: true, displayMode: .fit)
                             .allowsHitTesting(false)
                     }
@@ -198,13 +202,20 @@ struct HoverMovie: ViewModifier {
                 .onHover { hovered = $0 }
                 .task(id: hovered ? video.sha256 : nil) {
                     file = nil
+                    animation = nil
                     guard hovered else { return }
                     do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
+                    if video.kind == .image {
+                        guard let data = try? await store.loadDecryptedMediaBytes(for: video),
+                              !Task.isCancelled, store.isUnlocked else { return }
+                        animation = data
+                        return
+                    }
                     guard let url = await store.decryptedMediaTempURL(for: video),
                           !Task.isCancelled, store.isUnlocked else { return }
                     file = url
                 }
-                .onDisappear { hovered = false; file = nil }
+                .onDisappear { hovered = false; file = nil; animation = nil }
         } else {
             content
         }

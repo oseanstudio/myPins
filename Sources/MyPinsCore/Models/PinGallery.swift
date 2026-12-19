@@ -550,6 +550,7 @@ public struct PinCaption: View {
 }
 
 public struct GalleryControls: View {
+    @AppStorage("previewOnHover") private var previews = true
     @AppStorage("galleryDetail") private var detail: CaptionDetail = .none
     @AppStorage("galleryCaptions") private var captions = true
     @AppStorage("galleryGap") private var gap = 10.0
@@ -571,6 +572,9 @@ public struct GalleryControls: View {
                     }
                 }
                 Divider()
+                #if os(macOS)
+                Toggle("Play Videos and GIFs on Hover", isOn: $previews)
+                #endif
                 Toggle("Show Captions", isOn: $captions)
                 if captions {
                     Picker("Caption Detail", selection: $detail) {
