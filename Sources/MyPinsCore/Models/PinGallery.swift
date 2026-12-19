@@ -444,7 +444,45 @@ private struct GalleryMarquee: ViewModifier {
 }
 #endif
 
+enum CaptionDetail: String, CaseIterable {
+    case none = "Title Only", dimensions = "Dimensions", size = "File Type and Size", source = "Source", tags = "Tags", filename = "Filename"
+    func text(for pin: Clip) -> String? {
+        switch self {
+        case .none: return nil
+        case .dimensions:
+            guard let info = pin.visual, info.width > 0, info.height > 0 else { return nil }
+            return "\(info.width) × \(info.height)"
+        case .size:
+            guard let file = pin.media.first else { return nil }
+            let kind = pin.media.count == 1 ? String(file.mimeType.split(separator: "/").last ?? "").uppercased() : "\(pin.media.count) files"
+            return kind + " · " + ByteCountFormatter.string(fromByteCount: Int64(pin.bytes), countStyle: .file)
+        case .source:
+            if let source = PinSource.identify(pin) { return source.rawValue }
+            guard let host = URL(string: pin.url)?.host, host != "clipboard.local" else { return nil }
+            return host
+        case .tags: return pin.tags.isEmpty ? nil : pin.tags.joined(separator: " · ")
+        case .filename: return pin.media.first?.filename
+        }
+    }
+}
+
+public struct PinCaption: View {
+    let clip: Clip
+    @AppStorage("galleryDetail") private var detail: CaptionDetail = .none
+
+    public init(_ clip: Clip) { self.clip = clip }
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(clip.displayTitle).font(.callout)
+            if let value = detail.text(for: clip) {
+                Text(value).font(.caption2).foregroundStyle(.secondary)
+            }
+        }.lineLimit(1).allowsTightening(true)
+    }
+}
+
 public struct GalleryControls: View {
+    @AppStorage("galleryDetail") private var detail: CaptionDetail = .none
     @AppStorage("galleryCaptions") private var captions = true
     @AppStorage("galleryGap") private var gap = 10.0
     @AppStorage("galleryRadius") private var radius = 10.0
@@ -466,6 +504,11 @@ public struct GalleryControls: View {
                 }
                 Divider()
                 Toggle("Show Captions", isOn: $captions)
+                if captions {
+                    Picker("Caption Detail", selection: $detail) {
+                        ForEach(CaptionDetail.allCases, id: \.self) { option in Text(option.rawValue).tag(option) }
+                    }.pickerStyle(.menu)
+                }
                 Picker("Spacing", selection: $gap) {
                     ForEach([0.0, 4, 10, 18], id: \.self) { Text("\(Int($0)) pt").tag($0) }
                 }.pickerStyle(.menu)

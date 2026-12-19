@@ -529,7 +529,7 @@ struct PinsRootView: View {
                                 thumbnail
                                     .modifier(HoverMovie(store: store, video: clip.media.first { $0.kind == .video }))
                                 if captions { HStack(spacing: 6) {
-                                    Text(clip.displayTitle).font(.callout).lineLimit(1)
+                                    PinCaption(clip)
                                     Spacer(minLength: 0)
                                     if clip.isFavorite { Image(systemName: "heart.fill").foregroundStyle(.pink) }
                                     FolderButton(folders: store.folders, current: clip.folder, compact: true) { folder in

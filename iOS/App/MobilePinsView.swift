@@ -50,7 +50,7 @@ struct MobilePinsView: View {
                                     VStack(spacing: 0) {
                                         thumbnail
                                         if captions { HStack {
-                                            Text(clip.displayTitle).font(.subheadline).lineLimit(1)
+                                            PinCaption(clip)
                                             Spacer(minLength: 0)
                                             if clip.isFavorite { Image(systemName: "heart.fill").foregroundStyle(.pink) }
                                         }

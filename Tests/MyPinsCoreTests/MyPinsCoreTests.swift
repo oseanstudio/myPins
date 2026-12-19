@@ -647,6 +647,19 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(GalleryNavigation.edgeStep(1000, height: 500), 32)
     }
 
+    func testGalleryDetailsUseAvailableMetadata() {
+        var pin = Clip(url: Clip.clipboardTextURL)
+        XCTAssertNil(CaptionDetail.dimensions.text(for: pin))
+        XCTAssertNil(CaptionDetail.source.text(for: pin))
+        XCTAssertNil(CaptionDetail.size.text(for: pin))
+        pin.tags = ["Art","Photo"]
+        XCTAssertEqual(CaptionDetail.tags.text(for: pin), "Art · Photo")
+        pin.sourceLinks = ["https://instagram.com/p/123"]
+        XCTAssertEqual(CaptionDetail.source.text(for: pin), "Instagram")
+        pin.visual = VisualInfo(text: "", labels: [], colors: [], width: 320, height: 180)
+        XCTAssertEqual(CaptionDetail.dimensions.text(for: pin), "320 × 180")
+    }
+
     func testSidebarCountsDistinctPinsAndRecognizesOriginalSources() {
         var post = Clip(url: "https://cdn.example.org/picture.jpg")
         post.sourceLinks = ["https://mobile.twitter.com/person/status/123"]
