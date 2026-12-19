@@ -4,6 +4,7 @@ import SwiftUI
 struct LibraryTools: View {
     @ObservedObject var store: ClipStore
     @State private var keys = false
+    @State private var tagBrowser = false
     @State private var cleanup = false
     @State private var rebuilding = false
     @State private var filtering = false
@@ -79,6 +80,8 @@ struct LibraryTools: View {
                 }
             }
             Menu("Tags", systemImage: "tag") {
+                Button("Manage Tag Folders") { tagBrowser = true }
+                Divider()
                 let paths = CollectionTree.ordered(Array(Set(store.clips.flatMap(\.tags))).sorted())
                 ForEach(paths, id: \.self) { tag in
                     let parts = tag.split(separator: "/")
@@ -125,6 +128,7 @@ struct LibraryTools: View {
                 .frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
         }
         .sheet(isPresented: $keys) { GalleryKeySettings() }
+        .sheet(isPresented: $tagBrowser) { TagBrowser(store: store) }
         .sheet(isPresented: $cleanup) { LibraryCleanup(store: store) }
         .sheet(isPresented: $filtering) { SmartFilters(store: store) }
         .sheet(isPresented: $reviewNotes) { NoteReview(store: store) }
@@ -439,6 +443,7 @@ private struct LibraryCommands: View {
     @AppStorage("galleryCaptions") private var captions = true
     @AppStorage("showCollectionBar") private var collections = true
     @State private var highlighted = 0
+    @State private var tagNames = [String]()
 
     struct Action: Identifiable {
         let title: String
@@ -480,6 +485,12 @@ private struct LibraryCommands: View {
             result.append(Action(folder, "folder") { browse(.all, folder: folder) })
         }
         if !query.isEmpty {
+            for name in store.tagFolders.groups.keys.sorted() {
+                result.append(Action(name, "folder.badge.plus") { browse(.all, search: TagFolders.query(name, group: true)) })
+            }
+            for tag in tagNames.lazy.filter({ $0.localizedCaseInsensitiveContains(self.query) }).prefix(80) {
+                result.append(Action(tag, "tag") { browse(.all, search: TagFolders.query(tag, group: false)) })
+            }
             result = result.filter { $0.title.localizedCaseInsensitiveContains(query) }
             result.append(Action("Search for “" + query + "”", "magnifyingglass") { browse(.all, search: query) })
         }
@@ -512,6 +523,7 @@ private struct LibraryCommands: View {
             }
         }
         .onAppear { focused = true }
+        .task { tagNames = (await store.tagCounts()).labels.values.sorted() }
         .onChange(of: query) { _, _ in highlighted = 0 }
         .onKeyPress(.downArrow) { highlighted = min(items.count - 1, highlighted + 1); return .handled }
         .onKeyPress(.upArrow) { highlighted = max(0, highlighted - 1); return .handled }

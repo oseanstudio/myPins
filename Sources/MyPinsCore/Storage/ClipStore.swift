@@ -104,6 +104,7 @@ public final class ClipStore: ObservableObject {
 
     @Published public var searchQuery: String = ""
     @Published public var selectedFilter: ClipFilter = .all
+    @Published private(set) var tagFolders = TagFolders()
     @Published public var showsSidebar = false
     @Published var folderSelection = Set<String>()
     @Published public var selectedFolder: String? {
@@ -266,6 +267,7 @@ public final class ClipStore: ObservableObject {
         folders = []
         searches = [:]
         selectedFolder = nil
+        tagFolders = TagFolders()
         galleryMemory.clear()
         vaultStatus = nil
         lastError = nil
@@ -333,6 +335,7 @@ public final class ClipStore: ObservableObject {
             try? await searchIndex.replaceAll(with: [])
             guard self.vault === vault, revision == vaultRevision, !self.isUnlocked else { return }
             self.selecting = false
+            tagFolders = TagFolders()
             galleryMemory.clear()
             self.clips = []
             self.stackPath = []; self.stackChildren = []; self.similarPin = nil
@@ -502,7 +505,7 @@ public final class ClipStore: ObservableObject {
             limit: searchResultLimit,
             sort: sortMode,
             folder: folderSelection.count > 1 ? nil : selectedFolder,
-            folders: folderSelection.count > 1 ? folderSelection : []
+            folders: folderSelection.count > 1 ? folderSelection : [], tagGroups: tagFolders.groups
         )
         if revision == searchRevision {
             let scope = StackGroup.scope(results, path: stackPath)
@@ -526,10 +529,12 @@ public final class ClipStore: ObservableObject {
     private func reloadLibrary(for vault: EncryptedVault) async throws {
         let revision = vaultRevision
         let saved = try? await vault.savedSearches()
+        let groups = try? await vault.tagFolders()
         let paths = try await searchIndex.folderNames()
         let names = CollectionTree.ordered(((try? await vault.collectionOrder()) ?? []) + paths)
         guard self.vault === vault, revision == vaultRevision else { return }
         if let saved { searches = saved }
+        if let groups, groups != tagFolders { tagFolders = groups }
         folders = names
         folderSelection.formIntersection(names)
         if let selectedFolder, !names.contains(selectedFolder) {
@@ -971,6 +976,20 @@ public final class ClipStore: ObservableObject {
 
     public func toggleFavorite(_ clip: Clip) async {
         await editClip(id: clip.id) { $0.isFavorite.toggle() }
+    }
+
+    func tagCounts() async -> TagCounts {
+        guard isUnlocked, let vault, let pins = try? await searchIndex.search(query: "", limit: -1) else { return TagCounts() }
+        let result = await Task.detached { TagCounts(pins) }.value
+        return self.vault === vault && isUnlocked ? result : TagCounts()
+    }
+
+    func editTagFolders(_ change: TagFolders.Change) async throws {
+        guard isUnlocked, let vault else { throw EncryptedVaultError.vaultLocked }
+        let result = try await vault.editTagFolders(change)
+        guard self.vault === vault, isUnlocked else { return }
+        tagFolders = result
+        try await reloadSearchResults()
     }
 
     func copyCollectionReferences(_ paths: Set<String>) async {

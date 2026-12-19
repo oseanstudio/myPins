@@ -23,12 +23,13 @@ extension Clip {
 
 struct LibraryQuery {
     var text = ""
+    var groups = [String:Set<String>]()
     var terms: [(String,String)] = []
     init(_ raw: String) {
         var words = [String]()
         for token in raw.split(whereSeparator: \.isWhitespace) {
             let parts = token.lowercased().split(separator: ":", maxSplits: 1).map(String.init)
-            if parts.count == 2, ["tag","author","by","site","type","color","shape","has","is","before","after","location","stack","larger","smaller","longer","shorter","width","height"].contains(parts[0]) {
+            if parts.count == 2, ["tag","taggroup","author","by","site","type","color","shape","has","is","before","after","location","stack","larger","smaller","longer","shorter","width","height"].contains(parts[0]) {
                 terms.append((parts[0],parts[1].removingPercentEncoding ?? parts[1]))
             } else { words.append(String(token)) }
         }
@@ -42,6 +43,9 @@ struct LibraryQuery {
             if let folder, !clip.paths.contains(where: { $0 == folder || $0.hasPrefix(folder + "/") }) { return false }
             return terms.allSatisfy { key, value in
                 switch key {
+                case "taggroup":
+                    guard let names = groups[value] else { return false }
+                    return clip.tags.contains { names.contains($0.lowercased()) }
                 case "tag": return clip.tags.contains { $0.lowercased() == value || $0.lowercased().hasPrefix(value + "/") }
                 case "location":
                     return clip.paths.contains { $0.localizedCaseInsensitiveContains(value) }

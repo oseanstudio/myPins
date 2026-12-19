@@ -635,6 +635,33 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(GalleryNavigation.edgeStep(1000, height: 500), 32)
     }
 
+    func testEncryptedTagFoldersGroupWithoutRenaming() async throws {
+        let dir = try makeTempDir()
+        let vault = try EncryptedVault(vaultURL: dir, keyStore: MemoryKeyStore())
+        let name = "Summer mood"
+        _ = try await vault.editTagFolders(.create(name))
+        _ = try await vault.editTagFolders(.move("Blue",name))
+        _ = try await vault.editTagFolders(.move("Sky",name))
+        let saved = try await vault.tagFolders()
+        let data = try Data(contentsOf: dir.appendingPathComponent("tag-folders.enc"))
+        XCTAssertNil(data.range(of: Data(name.utf8)))
+        var a = Clip(url: "https://example.org/a")
+        a.tags = ["blue","Sky"]
+        var b = Clip(url: "https://example.org/b")
+        b.tags = ["BLUE"]
+        let pins = [a,b,Clip(url: "https://example.org/c")]
+        let counts = TagCounts(pins)
+        XCTAssertEqual(counts.count(saved.groups[name] ?? []), 2)
+        let index = try SearchIndex(databaseURL: dir.appendingPathComponent("index.sqlite"))
+        try await index.replaceAll(with: pins)
+        let hits = try await index.search(query: TagFolders.query(name, group: true), tagGroups: saved.groups)
+        XCTAssertEqual(Set(hits.map(\.id)), [a.id,b.id])
+        let dissolved = try await vault.editTagFolders(.dissolve(name))
+        XCTAssertTrue(dissolved.groups.isEmpty)
+        let unchanged = try await index.search(query: "tag:Blue")
+        XCTAssertEqual(unchanged.count, 2)
+    }
+
     func testRemoveMembershipAndRestoreToFolder() {
         var pin = Clip(url: "https://example.org", folder: "Art/Ink")
         pin.additionalFolders = ["Artist", "Design", "Art/Sketch"]

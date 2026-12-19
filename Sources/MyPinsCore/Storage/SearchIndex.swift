@@ -474,11 +474,12 @@ public actor SearchIndex {
     }
 
     public func search(
-        query: String, filter: ClipFilter = .all, limit: Int = 200, sort: SortMode = .smart, folder: String? = nil, folders: Set<String> = []
+        query: String, filter: ClipFilter = .all, limit: Int = 200, sort: SortMode = .smart, folder: String? = nil, folders: Set<String> = [], tagGroups: [String:Set<String>] = [:]
     ) throws -> [Clip] {
         guard let db else { return [] }
         let similar = query.lowercased().hasPrefix("similar:") ? String(query.dropFirst(8)).trimmingCharacters(in: .whitespaces) : ""
-        let request = LibraryQuery(similar.isEmpty ? query : "")
+        var request = LibraryQuery(similar.isEmpty ? query : "")
+        for (name, tags) in tagGroups { request.groups[name.lowercased()] = tags }
         let ftsQuery = Self.buildFTSQuery(from: request.text)
 
         var conditions: [String] = []

@@ -328,6 +328,9 @@ public actor EncryptedVault {
         if !(try collectionOrder()).isEmpty {
             try files.data(at: collectionURL).write(to: stage.appendingPathComponent("collections.enc"), options: .atomic)
         }
+        if !(try tagFolders()).groups.isEmpty {
+            try files.data(at: tagsURL).write(to: stage.appendingPathComponent("tag-folders.enc"), options: .atomic)
+        }
         if !(try savedSearches()).isEmpty {
             try files.data(at: searchesURL).write(to: stage.appendingPathComponent("searches.enc"), options: .atomic)
         }
@@ -564,6 +567,27 @@ public actor EncryptedVault {
         result[name] = query
         try files.write(VaultCrypto.seal(encoder.encode(result), using: masterKey), to: searchesURL)
         return result
+    }
+
+    private var tagsURL: URL { vaultURL.appendingPathComponent("tag-folders.enc") }
+
+    func tagFolders() throws -> TagFolders {
+        guard let masterKey else { throw EncryptedVaultError.vaultLocked }
+        if fileManager.fileExists(atPath: vaultURL.appendingPathComponent(".tag-folders.enc.icloud").path)
+            || (try? tagsURL.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey]).ubiquitousItemDownloadingStatus) == .notDownloaded {
+            try? fileManager.startDownloadingUbiquitousItem(at: tagsURL)
+            throw CollectionChange.Failure.pending
+        }
+        guard fileManager.fileExists(atPath: tagsURL.path) else { return TagFolders() }
+        return try decoder.decode(TagFolders.self, from: VaultCrypto.open(files.data(at: tagsURL), using: masterKey))
+    }
+
+    func editTagFolders(_ change: TagFolders.Change) throws -> TagFolders {
+        guard let masterKey else { throw EncryptedVaultError.vaultLocked }
+        var current = try tagFolders()
+        try current.apply(change)
+        try files.write(VaultCrypto.seal(encoder.encode(current), using: masterKey), to: tagsURL)
+        return current
     }
 
     private var collectionURL: URL { vaultURL.appendingPathComponent("collections.enc") }
