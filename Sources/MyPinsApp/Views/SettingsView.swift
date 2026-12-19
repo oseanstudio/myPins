@@ -336,8 +336,24 @@ private struct AssistantSessionView: View {
                             message = copy(key) ? "Copied" : "Copy failed"
                         }
                     }
-                    Button("Stop Live Editing", role: .destructive) { session.stop(); message = "" }
+                    Button("Stop Live Session", role: .destructive) { session.stop(); message = "" }
                     Text(message).font(.caption)
+                }
+                if let folder = session.importFolder {
+                    HStack {
+                        Text("Imports from \(folder.lastPathComponent)").lineLimit(1).help(folder.path)
+                        Button("Remove Access") { try? session.allowImports(from: nil) }
+                    }
+                } else {
+                    Button("Allow Imports from Folder…") {
+                        let panel = NSOpenPanel()
+                        panel.canChooseFiles = false
+                        panel.canChooseDirectories = true
+                        panel.message = "Allow this session to import files directly in this folder. Subfolders are excluded."
+                        if panel.runModal() == .OK, let url = panel.url {
+                            do { try session.allowImports(from: url) } catch { NSAlert(error: error).runModal() }
+                        }
+                    }
                 }
             }
         } else {

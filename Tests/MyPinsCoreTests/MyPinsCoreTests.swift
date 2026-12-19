@@ -902,6 +902,21 @@ final class MyPinsCoreTests: XCTestCase {
         _ = try await call("create_tag_folder", ["folder":"Work"])
         _ = try await call("move_tag", ["tag":"Art","parent":"Work"])
         XCTAssertEqual(store.tagFolders.groups["Work"], ["art"])
+        let directory = try makeTempDir()
+        let file = directory.appendingPathComponent("one.txt")
+        try Data("Example".utf8).write(to: file)
+        try FileManager.default.createSymbolicLink(at: directory.appendingPathComponent("alias.txt"),
+                                                  withDestinationURL: file)
+        try store.assistant.allowImports(from: directory)
+        let arguments = try JSONEncoder().encode(["files":["one.txt","one.txt","../one.txt","alias.txt"]])
+        let imports = try await Task.detached {
+            try LiveAssistant.call(credential: key, tool: "import_files", arguments: arguments)
+        }.value
+        let rows = try JSONDecoder().decode([[String:String]].self, from: imports)
+        XCTAssertEqual(rows.compactMap { $0["status"] }, ["saved","duplicate","unavailable","unavailable"])
+        XCTAssertEqual(rows.first?["id"], rows.dropFirst().first?["id"])
+        try store.assistant.allowImports(from: nil)
+        do { _ = try await store.assistant.attachment(named: "one.txt"); XCTFail() } catch {}
         store.assistant.stop()
         do { _ = try await call("read_note", ["id":id]); XCTFail() } catch {}
     }

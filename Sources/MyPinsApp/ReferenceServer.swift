@@ -157,6 +157,7 @@ enum ReferenceServer {
             ("list_collections","List nested collection paths.",[],[]),
             ("list_tags","List tags on active pins.",[],[]),
             ("list_tag_folders","List tag groups and their members.",[],[]),
+            ("import_files","Import up to 100 filenames directly inside the authorized import folder. Returns saved or duplicate pin IDs.",["files"],["folder","tags"]),
             ("create_note","Save a standalone note in the current view.",["body"],["title"]),
             ("update_note","Replace a note title or body.",["id"],["title","body"]),
             ("replace_note_text","Replace a unique literal occurrence in a note.",["id","find","replacement"],[]),
@@ -180,7 +181,7 @@ enum ReferenceServer {
         return tools.map { name, description, required, optional in
             var properties = Object()
             for key in required + optional {
-                if ["ids","tags","collections","sourceLinks"].contains(key) {
+                if ["ids","tags","collections","sourceLinks","files"].contains(key) {
                     properties[key] = ["type":"array","items":["type":"string"],"maxItems":100] as Object
                 } else if ["zoom","ratio","x","y"].contains(key) {
                     properties[key] = ["type":"number"]

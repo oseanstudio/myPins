@@ -1459,6 +1459,30 @@ extension ClipStore {
             try check()
             return try json(Set(pins.flatMap(\.tags)).sorted())
         case "list_tag_folders": return try JSONEncoder().encode(tagFolders.groups)
+        case "import_files":
+            guard let files = input.files, (1...100).contains(files.count), assistant.importFolder != nil else {
+                throw LiveIssue.message("Choose an import folder for this session and pass 1–100 filenames.")
+            }
+            var results = [[String:String]]()
+            for name in files {
+                try check()
+                do {
+                    let attachment = try await assistant.attachment(named: name)
+                    let hash = await Task.detached { VaultCrypto.sha256Hex(attachment.data) }.value
+                    let duplicate = await searchIndex.matchingFile(hash)
+                    try check()
+                    if let duplicate {
+                        results.append(["file":name, "id":duplicate.uuidString, "status":"duplicate"])
+                    } else if let saved = await savePost(rawURL: Clip.clipboardFileURL, tags: input.tags ?? [],
+                                                          folder: input.folder, attachedFile: attachment) {
+                        results.append(["file":name, "id":saved.id.uuidString, "status":"saved"])
+                    } else { results.append(["file":name, "status":"failed"]) }
+                } catch {
+                    try check()
+                    results.append(["file":name, "status":"unavailable"])
+                }
+            }
+            return try json(results)
         case "create_note":
             guard let body = input.body else { throw invalid }
             var note = LibraryNote()

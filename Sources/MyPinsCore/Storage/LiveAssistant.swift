@@ -3,6 +3,7 @@
 import Foundation
 import Combine
 import Darwin
+import UniformTypeIdentifiers
 
 // The socket name and the bearer secret are independent. No pin contents,
 // credentials or requests are persisted by the transport.
@@ -89,6 +90,42 @@ enum LocalBridge {
 @MainActor public final class LiveAssistant: ObservableObject {
     @Published public private(set) var expires: Date?
     public private(set) var credential: String?
+    @Published public private(set) var importFolder: URL?
+    private var directory: FileHandle?
+
+    public func allowImports(from url: URL?) throws {
+        directory = nil
+        importFolder = nil
+        guard let url else { return }
+        guard expires != nil, url.isFileURL else { throw NoteIssue.unavailable }
+        let fd = open(url.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard fd >= 0 else { throw CocoaError(.fileReadNoPermission) }
+        directory = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        importFolder = url
+    }
+
+    func attachment(named name: String) async throws -> PinAttachment {
+        guard let directory, !name.isEmpty, !name.hasPrefix("."), !name.contains("/"),
+              !name.contains("\0"), name.utf8.count <= 255 else { throw CocoaError(.fileReadNoPermission) }
+        let item = try await Task.detached(priority: .utility) {
+            let fd = openat(directory.fileDescriptor, name, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
+            guard fd >= 0 else { throw CocoaError(.fileReadNoSuchFile) }
+            let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+            defer { try? handle.close() }
+            var info = stat()
+            guard fstat(fd, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG, info.st_nlink == 1,
+                  info.st_size > 0, let data = try handle.readToEnd(), data.count == info.st_size
+                else { throw CocoaError(.fileReadUnknown) }
+            let type = UTType(filenameExtension: (name as NSString).pathExtension) ?? .data
+            let kind: MediaKind = type.conforms(to: .image) ? .image :
+                type.conforms(to: .movie) ? .video : type.conforms(to: .audio) ? .audio : .document
+            return PinAttachment(data: data, mimeType: type.preferredMIMEType ?? "application/octet-stream",
+                                 kind: kind, filename: name)
+        }.value
+        guard self.directory === directory else { throw NoteIssue.unavailable }
+        return item
+    }
+
     private var secret: UUID?
     private var listener: DispatchSourceRead?
     private var expiry: Task<Void,Never>?
@@ -97,6 +134,8 @@ enum LocalBridge {
     var edits = Set<UUID>()
 
     public func stop() {
+        directory = nil
+        importFolder = nil
         listener?.cancel()
         listener = nil
         expiry?.cancel()
@@ -185,7 +224,7 @@ struct LiveArguments: Decodable {
     let id: UUID?
     let ids: [UUID]?
     let title, body, context, notes, author, find, replacement, query, folder, parent, name, tag: String?
-    let tags, collections, sourceLinks: [String]?
+    let tags, collections, sourceLinks, files: [String]?
     let favorite: Bool?
     let offset, turns, index: Int?
     let zoom, ratio, x, y: Double?
