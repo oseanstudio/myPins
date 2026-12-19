@@ -42,6 +42,7 @@ jobs:
             export MYPINS_VERSION="${version%%-*}"
           fi
           bash scripts/build-release.sh
+          node scripts/package-browser.cjs
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -49,6 +50,8 @@ jobs:
           path: |
             dist/myPins-macOS-Universal.dmg
             dist/myPins-macOS-Universal.dmg.sha256
+            dist/myPins-Chrome.zip
+            dist/myPins-Firefox.zip
           if-no-files-found: error
 
   release:
@@ -78,13 +81,13 @@ jobs:
           expected="sha256:$(cut -d ' ' -f 1 "$asset.sha256")"
           if draft=$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null); then
             if [[ "$draft" == false ]]; then exit 0; fi
-            gh release upload "$tag" "$asset" "$asset.sha256" --clobber
+            gh release upload "$tag" "$asset" "$asset.sha256" myPins-Chrome.zip myPins-Firefox.zip --clobber
           else
             release_flags=()
             if [[ "$tag" == *-* ]]; then
               release_flags+=(--prerelease)
             fi
-            gh release create "$tag" "$asset" "$asset.sha256" --verify-tag --draft \
+            gh release create "$tag" "$asset" "$asset.sha256" myPins-Chrome.zip myPins-Firefox.zip --verify-tag --draft \
               --title "myPins ${tag#v}" --generate-notes "${release_flags[@]}" \
               --notes "Open the universal DMG and drag myPins to Applications. It supports both Apple Silicon and Intel Macs running macOS 14 or later. In myPins Settings, use Check for Updates or install a newer version when one is available."
           fi

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import SwiftUI
 import QuickLook
+import NaturalLanguage
 import QuickLookThumbnailing
 import UniformTypeIdentifiers
 
@@ -20,6 +21,27 @@ public struct ReferenceItem: Identifiable, Sendable {
         let folders, tags: [String]?
         let isDeleted: Bool?
     }
+    public static func matches(_ items: [Self], query: String, byMeaning: Bool) throws -> [Self] {
+        let phrase = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !phrase.isEmpty else { return items }
+        let model = byMeaning ? NLEmbedding.sentenceEmbedding(for: .english) : nil
+        let target = model?.vector(for: phrase)
+        var direct = [Self]()
+        var scores = [(Self, Double)]()
+        for item in items {
+            try Task.checkCancellation()
+            let text = ([item.title] + item.tags + item.folders).joined(separator: " ")
+            if text.localizedCaseInsensitiveContains(phrase) { direct.append(item); continue }
+            guard let target, let vector = model?.vector(for: String(text.prefix(768))) else { continue }
+            var dot = 0.0, left = 0.0, right = 0.0
+            for (a,b) in zip(target, vector) {
+                dot += a*b; left += a*a; right += b*b
+            }
+            scores.append((item, dot / max(sqrt(left*right), 0.000001)))
+        }
+        return direct + scores.sorted { $0.1 > $1.1 }.prefix(50).map(\.0)
+    }
+
     static func acceptsCopies(_ folder: URL) -> Bool {
         let path = folder.resolvingSymlinksInPath()
         return folder.isFileURL && !path.pathComponents.contains { $0.lowercased().hasSuffix(".library") || $0.lowercased().hasSuffix(".info") }
@@ -124,6 +146,17 @@ public struct ReferenceBrowser<PickerView: View>: View {
     @State private var scoped = false
     @State private var items: [ReferenceItem] = []
     @State private var search = ""
+    @State private var byMeaning = false
+    @State private var results: [ReferenceItem] = []
+    @State private var searching = false
+    @State private var scanID = UUID()
+    private struct Request: Equatable {
+        let id: UUID
+        let search: String
+        let meaning: Bool
+        let collection: String?
+    }
+    private var request: Request { Request(id: scanID, search: search, meaning: byMeaning, collection: collection) }
     @State private var collection: String?
     @State private var preview: URL?
     @State private var editingNote: ReferenceItem?
@@ -146,6 +179,8 @@ public struct ReferenceBrowser<PickerView: View>: View {
         scoped = false
         folder = nil
         items = []
+        results = []
+        scanID = UUID()
         search = ""
         collection = nil
         status = ""
@@ -227,12 +262,7 @@ public struct ReferenceBrowser<PickerView: View>: View {
         }
     }
 
-    private var filtered: [ReferenceItem] {
-        items.filter { item in
-            (collection.map { item.folders.contains($0) } ?? true) &&
-            (search.isEmpty || ([item.title] + item.tags + item.folders).joined(separator: " ").localizedCaseInsensitiveContains(search))
-        }
-    }
+    private var filtered: [ReferenceItem] { results }
     public var body: some View {
         NavigationStack {
             VStack {
@@ -246,6 +276,7 @@ public struct ReferenceBrowser<PickerView: View>: View {
                             if let folder, ReferenceItem.acceptsCopies(folder) {
                                 Button("Copy Files Here…", systemImage: "doc.on.doc") { copying = true }
                             }
+                            Toggle("Search by Meaning", isOn: $byMeaning)
                             Button("Refresh") { refresh = UUID() }
                             Button("Disconnect", role: .destructive) {
                                 bookmarks.removeAll { resolve($0) == folder }
@@ -258,7 +289,8 @@ public struct ReferenceBrowser<PickerView: View>: View {
                     Spacer()
                     if importing != nil {
                         Button("Stop") { importing?.cancel() }
-                    } else if !filtered.isEmpty {
+                    } else if searching { ProgressView().controlSize(.small) }
+                    else if !filtered.isEmpty {
                         Button("Import All") { confirming = true }
                             .disabled(store.isBusy)
                             .confirmationDialog("Import \(filtered.count) matching files? Duplicate files will be skipped.", isPresented: $confirming, titleVisibility: .visible) {
@@ -322,6 +354,21 @@ public struct ReferenceBrowser<PickerView: View>: View {
                 if folder == nil, let data = bookmarks.first, let url = resolve(data) { open([url]) }
             }
             .onDisappear { importing?.cancel(); close() }
+            .task(id: request) {
+                let input = request
+                searching = true
+                results = []
+                defer { if input == request { searching = false } }
+                if !input.search.isEmpty { try? await Task.sleep(for: .milliseconds(240)) }
+                guard !Task.isCancelled else { return }
+                let snapshot = items
+                let work = Task.detached(priority: .userInitiated) {
+                    let scope = snapshot.filter { item in input.collection.map { item.folders.contains($0) } ?? true }
+                    return try ReferenceItem.matches(scope, query: input.search, byMeaning: input.meaning)
+                }
+                let matches = try? await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
+                if !Task.isCancelled && request == input { results = matches ?? [] }
+            }
             .task(id: refresh) {
                 guard let folder else { return }
                 status = "Reading folder…"
@@ -330,6 +377,7 @@ public struct ReferenceBrowser<PickerView: View>: View {
                     let result = try await withTaskCancellationHandler { try await scan.value } onCancel: { scan.cancel() }
                     guard !Task.isCancelled, folder == self.folder else { return }
                     items = result
+                    scanID = UUID()
                     status = copyMessage.isEmpty ? "\(items.count) items" : copyMessage
                     copyMessage = ""
                 } catch { if !Task.isCancelled { status = error.localizedDescription } }

@@ -6,6 +6,42 @@ import UniformTypeIdentifiers
 /// A file-scoped MCP stdio process. It only sees the exported file selected
 /// by the user. No access to the key store, the live vault or the network.
 enum ReferenceServer {
+    static func command(_ args: [String]) -> Int32 {
+        let usage = """
+        myPins --files FOLDER [TEXT]     List matching files as JSON
+        myPins --related FOLDER TEXT    Rank connected files by meaning
+        myPins --search EXPORT [TEXT]   Search a references JSON export
+        myPins --mcp EXPORT             Serve read-only references over stdio
+        myPins --mcp-notes WORKSPACE    Serve editable drafts over stdio
+        """
+        if args.first == "--help" { print(usage); return 0 }
+        guard args.count >= 2, args[0] != "--related" || args.count > 2 else {
+            FileHandle.standardError.write(Data((usage + "\n").utf8)); return 64
+        }
+        let file = URL(fileURLWithPath: args[1])
+        let query = args.dropFirst(2).joined(separator: " ")
+        do {
+            let data: Data
+            if args[0] == "--search" {
+                let all = try JSONDecoder().decode([Reference].self, from: Data(contentsOf: file))
+                let matches = all.filter { item in
+                    let names = [item.title, item.link ?? "", item.context ?? "", item.collection ?? ""]
+                    let fields = names + item.tags + (item.additionalCollections ?? []) + (item.sourceLinks ?? [])
+                    return query.isEmpty || fields.joined(separator: " ").localizedCaseInsensitiveContains(query)
+                }
+                data = try JSONEncoder().encode(matches)
+            } else {
+                let matches = try ReferenceItem.matches(ReferenceItem.scan(file), query: query, byMeaning: args[0] == "--related")
+                data = try JSONEncoder().encode(matches.map { $0.id.path })
+            }
+            FileHandle.standardOutput.write(data + Data([10]))
+            return 0
+        } catch {
+            FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8))
+            return 1
+        }
+    }
+
     struct Reference: Codable {
         let title: String
         let link: String?

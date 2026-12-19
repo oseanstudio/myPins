@@ -28,6 +28,16 @@ try {
   fs.writeFileSync(file,'[]');
   assert(rpc('--mcp-notes','create_note',draft).result.isError);
   assert.equal(fs.readFileSync(file,'utf8'),'[]');
+  function command(...args) {
+    const output = spawnSync(process.argv[2], args, {encoding:'utf8',timeout:10000});
+    assert.equal(output.status,0,output.stderr);
+    return JSON.parse(output.stdout);
+  }
+  fs.writeFileSync(file,JSON.stringify([{title:"Sample",tags:["blue"]},{title:"Missing",tags:[]}]));
+  assert.equal(command("--search",file,"BLUE").length,1);
+  fs.writeFileSync(path.join(dir,"Sample Note.txt"),"local content");
+  assert.equal(path.basename(command("--files",dir,"sample")[0]),"Sample Note.txt");
+  assert.equal(command("--files",dir,"other").length,0);
   console.log('Note tools and read-only export isolation passed');
 } finally {
   fs.rmSync(dir,{recursive:true,force:true});

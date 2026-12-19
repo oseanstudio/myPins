@@ -17,6 +17,9 @@ enum MyPinsEntryPoint {
             ReferenceServer.run(file: URL(fileURLWithPath: path), notes: args.first == "--mcp-notes")
             return
         }
+        if let command = args.first, ["--files","--related","--search","--help"].contains(command) {
+            exit(ReferenceServer.command(Array(args)))
+        }
         if args.first == "--version" {
             print(Bundle.main.infoDictionary?["CFBundleShortVersionString"] ?? "development")
             return
