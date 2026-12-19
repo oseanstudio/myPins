@@ -216,12 +216,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
               raw.utf8.count < 16384, let link = URL(string: raw), ["http", "https"].contains(link.scheme?.lowercased()),
               let host = link.host, !host.isEmpty, link.user == nil, link.password == nil else { return }
         let values = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.filter { $0.name == "url" }.compactMap(\.value) ?? []
-        guard (1...20).contains(values.count), url.absoluteString.utf8.count < 32000 else { return }
-        let links = values.compactMap { URL(string: $0) }
-        guard links.count == values.count, links.allSatisfy({
-            ["http","https"].contains($0.scheme?.lowercased()) && $0.host?.isEmpty == false && $0.user == nil && $0.password == nil
-        }) else { return }
+        guard url.absoluteString.utf8.count < 32000 else { return }
         guard let store else { pendingBrowserURL = url; return }
+        let digest = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "batchDigest" })?.value
+        let links: [URL]
+        do {
+            links = try ImportArguments.webBatch(values, digest: digest, clipboard: digest == nil ? nil : NSPasteboard.general.string(forType: .string))
+        } catch {
+            if digest != nil {
+                let error = NSAlert()
+                error.messageText = "The copied links changed or could not be read."
+                error.informativeText = "Select the media in your browser again and choose Copy & Save."
+                error.runModal()
+            }
+            return
+        }
         pendingBrowserURL = nil
         Task {
             if !store.isUnlocked { await store.refreshStateFromVault() }
@@ -255,7 +264,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             let folders = store.folders
             choices.addItems(withTitles: ["Inbox"] + folders)
             alert.accessoryView = choices
-            alert.addButton(withTitle: selectedText == nil ? "Save Pin" : "Save Note")
+            alert.addButton(withTitle: selectedText == nil ? (links.count > 1 ? "Save Pins" : "Save Pin") : "Save Note")
             alert.addButton(withTitle: "Cancel")
             NSApp.activate()
             guard alert.runModal() == .alertFirstButtonReturn, store.isUnlocked, store.vaultStatus?.vaultURL == folder else { return }
@@ -268,10 +277,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 catch { NSAlert(error: error).runModal() }
                 return
             }
-            for item in links {
-                guard store.isUnlocked, store.vaultStatus?.vaultURL == folder else { break }
-                let saved = await store.savePost(rawURL: item.absoluteString, folder: index > 0 ? folders[index - 1] : nil, archiveInBackground: links.count == 1, sourcePage: sourcePage)
-                if saved == nil { showCapture(); break }
+            let destination = index > 0 ? folders[index - 1] : nil
+            if links.count > 1 {
+                await BrowserImport(links.count).run(links, into: destination, store: store)
+            } else if await store.savePost(rawURL: link.absoluteString, folder: destination, archiveInBackground: true, sourcePage: sourcePage) == nil {
+                showCapture()
             }
         }
     }

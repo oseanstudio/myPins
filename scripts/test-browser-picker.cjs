@@ -27,7 +27,7 @@ async function run() {
   assert.equal(buttons.length,27);
   controls.pick.onclick();
   await controls.save.onclick();
-  assert.equal(sent[0].searchParams.getAll("url").length,20);
+  assert.equal(sent[0].searchParams.getAll("url").length,27);
   controls.filter.value = "video";
   controls.filter.onchange();
   assert.equal(controls.save.disabled,true);
@@ -52,6 +52,11 @@ async function run() {
   assert.equal(sent[3].searchParams.get("url"),"https://example.org/");
   assert.equal(sent[3].searchParams.get("noteDigest"),require("node:crypto").createHash("sha256").update(sample).digest("hex"));
   assert(!sent[3].href.includes("selected"));
+  const batch=Array.from({length:90},(_,i)=>"https://example.org/"+i+"?data="+"a".repeat(410));
+  await env.send(batch);
+  assert.deepEqual(JSON.parse(copied),batch);
+  assert.equal(sent.at(-1).searchParams.get("batchDigest"),require("node:crypto").createHash("sha256").update(copied).digest("hex"));
+  assert.equal(sent.at(-1).searchParams.getAll("url").length,1);
   const frames=[];
   controls.image.getContext=()=>({drawImage(){}});
   document.createElement=()=>({getContext:()=>({drawImage:(_,x,y,w,h,dx,dy)=>frames.push([y,h,dy])})});

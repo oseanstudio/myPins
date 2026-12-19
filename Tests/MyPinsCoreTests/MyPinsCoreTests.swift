@@ -527,6 +527,18 @@ final class MyPinsCoreTests: XCTestCase {
         }
     }
 
+    func testBrowserBatchRequiresMatchingClipboardAndValidURLs() throws {
+        let links = (0..<180).map { "https://example.org/\($0)" }
+        let bytes = try JSONEncoder().encode(links)
+        let text = String(decoding: bytes, as: UTF8.self)
+        let digest = VaultCrypto.sha256Hex(bytes)
+        XCTAssertEqual(try ImportArguments.webBatch([links[0]], digest: digest, clipboard: text).count, 180)
+        XCTAssertThrowsError(try ImportArguments.webBatch([links[1]], digest: digest, clipboard: text))
+        XCTAssertThrowsError(try ImportArguments.webBatch([links[0]], digest: digest, clipboard: text + " "))
+        XCTAssertThrowsError(try ImportArguments.webBatch(links + [links[0]], digest: nil, clipboard: nil))
+        XCTAssertThrowsError(try ImportArguments.webBatch([links[0],"file:///tmp/a"], digest: nil, clipboard: nil))
+    }
+
     func testImportArgumentsKeepFileAndWebRequestsSeparate() throws {
         let dir = try makeTempDir()
         let paths = ["first pin", "second"].map { dir.appendingPathComponent($0).path }

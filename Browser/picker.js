@@ -9,11 +9,23 @@ function safe(value) {
     return /^https?:$/.test(url.protocol) && !url.username && !url.password;
   } catch { return false; }
 }
+function captureURL(links) {
+  return "mypins://capture?" + links.map(v => "url=" + encodeURIComponent(v)).join("&");
+}
 async function send(links) {
   if (!links.length || !links.every(safe)) return message("Select a web page or image.");
-  const url = "mypins://capture?" + links.map(v => "url=" + encodeURIComponent(v)).join("&");
-  if (url.length >= 32000 || links.length > 20) return message("Select fewer images and try again.");
+  let url = captureURL(links);
+  if (links.length > 180 || links.some(v=>v.length>=16384)) return message("Select fewer or shorter links.");
   try {
+    if (url.length >= 32000) {
+      const text = JSON.stringify(links);
+      const bytes = new TextEncoder().encode(text);
+      if (bytes.length > 1048576) return message("Select fewer images and try again.");
+      await navigator.clipboard.writeText(text);
+      const hash = new Uint8Array(await crypto.subtle.digest("SHA-256",bytes));
+      const digest = Array.from(hash,b=>b.toString(16).padStart(2,"0")).join("");
+      url = captureURL([links[0]]) + "&batchDigest=" + digest;
+    }
     await api.tabs.create({url});
     message("Choose a collection in myPins to finish saving.");
   } catch { message("Open myPins on your Mac and try again."); }
@@ -91,8 +103,7 @@ async function start() {
     } else { button.textContent = label; }
     button.onclick = () => {
       if (selected.has(url)) selected.delete(url);
-      else if (selected.size < 20) selected.add(url);
-      else return message("Choose up to 20 items at once.");
+      else selected.add(url);
       refresh();
     };
     get("grid").append(button);
@@ -111,15 +122,16 @@ async function start() {
     }
     const count = selected.size;
     get("save").disabled = get("clear").disabled = !count;
-    get("pick").disabled = !available || count === 20;
-    get("save").textContent = count ? "Save Selected (" + count + ")" : "Save Selected";
-    message(visible ? visible + " items shown. Choose up to 20." : "No matching media on this page.");
+    get("pick").disabled = !available;
+    const copy = captureURL([...selected]).length >= 32000;
+    get("save").textContent = count ? (copy ? "Copy & Save (" : "Save Selected (") + count + ")" : "Save Selected";
+    message(copy ? "Large selection. Copy & Save replaces your clipboard with these links." :
+      visible ? visible + " items shown." : "No matching media on this page.");
   }
   get("clear").onclick = () => { selected.clear(); refresh(); };
   get("filter").onchange = () => { selected.clear(); refresh(); };
   get("pick").onclick = () => {
     for (const {url,button} of cards) {
-      if (selected.size >= 20) break;
       if (!button.hidden) selected.add(url);
     }
     refresh();

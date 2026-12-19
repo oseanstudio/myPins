@@ -6,6 +6,12 @@ Use the sidebar button beside the collection bar to see nested collections. On i
 
 Drop folders on another folder to nest them, or at the top edge of a row to insert before it. The menu can also return folders to the top level. Removing collections leaves pins in the library and preserves other memberships. **Archive Pins** archives the matching pins across all their collections. **Copy References for Agent** places titles, source URLs and myPins links for active pins on the clipboard. Review the text before sharing.
 
+## Tags and gallery navigation
+
+Open **Library Tools → Tags → Manage Tag Folders**. Drag tags to a folder header or choose a destination beside a tag. Folder counts exclude archived and trashed pins and count each matching pin once. Dissolving a tag folder keeps all pin tags. Tag folders are encrypted in the vault. Search with `taggroup:summer` or find tags and folders in Quick Actions.
+
+The gallery remembers the last visible pin for each search, stack and collection during the session. Drag selected pins to a sidebar collection together, or use **Remove from Current Collections** to keep other memberships. Drag a selection box near the top or bottom of the Mac gallery to scroll.
+
 ## Streaming video
 
 Save a direct HLS link or a page with an exposed on-demand playlist. myPins downloads supported unencrypted presentations when saving, including MPEG-TS and fragmented MP4 with separate audio. It stores the resulting MP4 in the encrypted library. Live broadcasts, protected streams, discontinuities and oversized media are skipped. A saved source link is not proof that a video was archived.
@@ -92,7 +98,7 @@ Image indexing uses Apple Vision locally. Automatic analysis skips cloud-only fi
 
 ## Browser and assistants on Mac
 
-**Settings → Integrations → Show Browser Extension** reveals the Chrome extension folder. In Chrome's extensions manager, use **Load unpacked** in developer mode and select that folder. Right-click a link, image, video or page, or use the toolbar button. Filter images, large images or direct video URLs and select up to 20 items. Changing the filter clears the selection. Some sites prevent image previews. **Drag to Save** opens a drop target for this tab. Press Escape to hide it. **Copy & Save Note** places highlighted text on the system clipboard. Choose a collection and confirm the preview in myPins. The page URL is attached as a source. If the clipboard has changed, myPins asks you to copy again.
+**Settings → Integrations → Show Browser Extension** reveals the Chrome extension folder. In Chrome's extensions manager, use **Load unpacked** in developer mode and select that folder. Right-click a link, image, video or page, or use the toolbar button. Filter images, large images or direct video URLs and select up to 180 items. Large batches that exceed the app link size show **Copy & Save** and replace the clipboard with the URL list. The Mac checks the list before asking where to save it. Stop finishes the active item and leaves completed pins in place. Changing the filter clears the selection. Some sites prevent image previews. **Drag to Save** opens a drop target for this tab. Press Escape to hide it. **Copy & Save Note** places highlighted text on the system clipboard. Choose a collection and confirm the preview in myPins. The page URL is attached as a source. If the clipboard has changed, myPins asks you to copy again.
 
 **Screenshot** captures the visible tab. **Full Page** scrolls vertically through up to 24 screens, subject to a limit of 32 megapixels and 32,000 pixels in height. Keep the popup open until it finishes. Sticky headers may repeat. Drag on the preview to crop it, then choose **Copy Image** and save from myPins.
 
