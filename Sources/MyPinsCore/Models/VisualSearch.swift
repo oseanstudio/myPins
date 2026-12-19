@@ -115,3 +115,49 @@ public struct PinInfo: View {
         }.sheet(isPresented: $editing) { PinEditor(store: store, pins: [clip]) }
     }
 }
+
+// Rank the current results without opening originals or fetching cloud media.
+enum VisualRank {
+    private struct Features {
+        let colors: [Int]
+        let labels: Set<String>
+        let aspect: Double
+        init(_ info: VisualInfo) {
+            colors = info.colors.prefix(6).compactMap { $0.count == 6 ? Int($0, radix: 16) : nil }
+            labels = Set(info.labels)
+            aspect = log(Double(max(1, info.width)) / Double(max(1, info.height)))
+        }
+
+        func score(_ other: Features) -> Double {
+            var palette = 0.0
+            var weight = 0.0
+            for (index, color) in colors.enumerated() {
+                var closest = 0.0
+                for candidate in other.colors {
+                    var distance = 0
+                    for shift in [0, 8, 16] {
+                        let delta = ((color >> shift) & 255) - ((candidate >> shift) & 255)
+                        distance += delta * delta
+                    }
+                    closest = max(closest, 1 / (1 + Double(distance) / 6400))
+                }
+                let importance = 1 / Double(index + 1)
+                palette += importance * closest
+                weight += importance
+            }
+            let overlap = Double(labels.intersection(other.labels).count) / Double(max(1, labels.union(other.labels).count))
+            return 0.5 * overlap + 0.4 * palette / max(weight, 1) + 0.1 / (1 + abs(aspect - other.aspect))
+        }
+    }
+
+    static func ordered(_ pins: [Clip], around id: UUID) -> [Clip] {
+        guard let base = pins.first(where: { $0.id == id })?.visual else { return pins }
+        let seed = Features(base)
+        let scores = pins.map { pin -> Double in
+            if pin.id == id { return 2 }
+            guard let info = pin.visual else { return -1 }
+            return seed.score(Features(info))
+        }
+        return pins.indices.sorted { scores[$0] == scores[$1] ? $0 < $1 : scores[$0] > scores[$1] }.map { pins[$0] }
+    }
+}

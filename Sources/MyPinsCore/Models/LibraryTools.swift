@@ -128,6 +128,9 @@ struct LibraryTools: View {
 struct BatchBar: View {
     @ObservedObject var store: ClipStore
     @State private var editing = false
+    @State private var sharingFiles = false
+    @State private var namingStack = false
+    @State private var stackName = ""
     @State private var deleting = false
 
     private var selected: [Clip] { store.clips.filter { store.selection.contains($0.id) } }
@@ -146,6 +149,18 @@ struct BatchBar: View {
                     Button("Delete Permanently", role: .destructive) { deleting = true }
                 } else {
                     Button("Edit Pins", systemImage: "pencil") { editing = true }
+                    Menu("Stack", systemImage: "square.stack.3d.up") {
+                        Button("New Stack…") { stackName = ""; namingStack = true }
+                        ForEach(store.stackChildren) { child in
+                            Button("Add to " + child.id) { group(ids, name: child.id) }
+                        }
+                        if pins.contains(where: { ($0.stackPath?.count ?? 0) > store.stackPath.count }) {
+                            Button("Remove One Level") { group(ids, name: nil) }
+                        }
+                        if !store.stackPath.isEmpty {
+                            Button("Remove from Current Stack") { group(ids, name: nil, current: true) }
+                        }
+                    }
                     Menu("Move to Collection") {
                         Button("Inbox") { move(ids, nil) }
                         ForEach(store.folders, id: \.self) { name in Button(name) { move(ids, name) } }
@@ -170,12 +185,22 @@ struct BatchBar: View {
                     Button(archive ? "Archive" : "Unarchive") {
                         Task { _ = await store.batch(ids) { _, pin in pin.isArchived = archive } }
                     }
+                    if pins.contains(where: { !$0.media.isEmpty }) {
+                        Button("Share Original Files…", systemImage: "square.and.arrow.up") { sharingFiles = true }
+                    }
                     ShareLink(item: pins.map(\.reference).joined(separator: "\n\n")) { Text("Share References") }
                     Button("Move to Trash", role: .destructive) {
                         Task { _ = await store.batch(ids) { _, pin in pin.trashedAt = Date() } }
                     }
                 }
             }.disabled(ids.isEmpty).fixedSize()
+        }
+        .sheet(isPresented: $sharingFiles) { ShareOriginals(store: store, pins: pins) }
+        .alert("New Stack", isPresented: $namingStack) {
+            TextField("Stack name", text: $stackName)
+            Button("Cancel", role: .cancel) {}
+            Button("Create") { group(ids, name: stackName.trimmingCharacters(in: .whitespacesAndNewlines)) }
+                .disabled(stackName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || stackName.count > 80)
         }
         .sheet(isPresented: $editing) { PinEditor(store: store, pins: pins) }
         .confirmationDialog("Permanently delete \(ids.count) pins?", isPresented: $deleting, titleVisibility: .visible) {
@@ -187,8 +212,76 @@ struct BatchBar: View {
             }
         }
     }
+    func group(_ ids: [UUID], name: String?, current: Bool = false) {
+        let parent = current ? Array(store.stackPath.dropLast()) : store.stackPath
+        Task {
+            _ = await store.batch(ids) { _, pin in
+                pin.stackPath = StackGroup.change(pin.stackPath, under: parent, to: name)
+            }
+        }
+    }
+
     func move(_ ids: [UUID], _ folder: String?) {
         Task { _ = await store.batch(ids) { _, pin in pin.folder = folder; pin.additionalFolders = nil } }
+    }
+}
+
+struct ShareOriginals: View {
+    @ObservedObject var store: ClipStore
+    let pins: [Clip]
+    @Environment(\.dismiss) private var dismiss
+    @State private var files: [URL] = []
+    @State private var processed = 0
+    @State private var attempt = 0
+
+    static func originals(_ pins: [Clip]) -> [ArchivedMedia] {
+        var seen = Set<String>()
+        return pins.filter { $0.trashedAt == nil }.flatMap(\.media)
+            .filter { seen.insert($0.sha256).inserted }
+    }
+
+    var body: some View {
+        let media = Self.originals(pins)
+        let ready = processed == media.count
+        VStack(spacing: 16) {
+            Text("Share Original Files").font(.headline)
+            Text("Files you share leave the encrypted library. Duplicate files are included once.")
+                .foregroundStyle(.secondary).multilineTextAlignment(.center)
+            if ready && store.isUnlocked {
+                if files.count < media.count {
+                    Text("\(media.count - files.count) files unavailable. Check iCloud and try again.")
+                    Button("Retry") { attempt += 1 }
+                }
+                if !files.isEmpty {
+                    ShareLink(items: files) {
+                        Label("Share \(files.count) Files", systemImage: "square.and.arrow.up")
+                    }.buttonStyle(.borderedProminent)
+                }
+            } else {
+                ProgressView(value: Double(processed), total: Double(max(1, media.count))) {
+                    Text("Preparing \(processed) of \(media.count)")
+                }
+            }
+            Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
+        }
+        .padding(24).frame(maxWidth: 420)
+        #if os(macOS)
+        .frame(width: 420, height: 300)
+        #else
+        .presentationDetents([.medium, .large])
+        #endif
+        .onChange(of: store.isUnlocked) { _, unlocked in if !unlocked { dismiss() } }
+        .task(id: "\(attempt)-" + media.map(\.sha256).joined(separator: ",")) {
+            processed = 0
+            files = []
+            for item in media {
+                guard !Task.isCancelled, store.isUnlocked else { return }
+                let file = await store.decryptedMediaTempURL(for: item)
+                guard !Task.isCancelled, store.isUnlocked else { return }
+                if let file { files.append(file) }
+                processed += 1
+            }
+        }
     }
 }
 

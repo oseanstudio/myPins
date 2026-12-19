@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 import ImageIO
 import AVFoundation
 import QuickLookThumbnailing
@@ -92,6 +95,7 @@ public struct PinGallery<Card: View>: View {
     @AppStorage("galleryGap") private var gap = 10.0
     @AppStorage("gallerySurface") private var surface = 0
     @AppStorage("galleryCaptions") private var captions = true
+    @State private var anchor: UUID?
     @State private var ratios: [UUID: CGFloat] = [:]
 
     public init(store: ClipStore, mode: GalleryViewMode, size: Double,
@@ -108,6 +112,7 @@ public struct PinGallery<Card: View>: View {
                 EndlessGallery(store: store, size: size, gap: gap, card: card)
             } else { standard }
         }
+        .onChange(of: store.selecting) { _, _ in anchor = nil }
         .background(surface == 1 ? Color.white : surface == 2 ? Color(white: 0.09) : Color.clear)
         .transformEnvironment(\.colorScheme) { scheme in
             if surface != 0 { scheme = surface == 1 ? .light : .dark }
@@ -162,7 +167,20 @@ public struct PinGallery<Card: View>: View {
                 if store.selecting {
                     let selected = store.selection.contains(clip.id)
                     Button {
-                        if selected { store.selection.remove(clip.id) } else { store.selection.insert(clip.id) }
+                        #if os(macOS)
+                        if NSEvent.modifierFlags.contains(.shift), let anchor, store.selection.contains(anchor),
+                           let start = clips.firstIndex(where: { $0.id == anchor }) {
+                            store.selection.formUnion(clips[min(start, index)...max(start, index)].map(\.id))
+                            return
+                        }
+                        #endif
+                        if selected {
+                            store.selection.remove(clip.id)
+                            if anchor == clip.id { anchor = nil }
+                        } else {
+                            store.selection.insert(clip.id)
+                            anchor = clip.id
+                        }
                     } label: {
                         RoundedRectangle(cornerRadius: 10)
                             .strokeBorder(selected ? Color.accentColor : .clear, lineWidth: 3)

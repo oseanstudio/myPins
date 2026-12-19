@@ -54,6 +54,7 @@ public struct CollectionBar: View {
     public init(store: ClipStore) { self.store = store }
 
     private func select(_ folder: String?, inbox: Bool = false) {
+        if !store.stackPath.isEmpty { store.showStack([]) }
         store.selectedFolder = folder
         store.selectedFilter = inbox ? .inbox : .all
         Task { try? await store.reloadSearchResults() }
@@ -93,6 +94,11 @@ public struct CollectionBar: View {
             } else {
             Button("Collections", systemImage: expanded ? "sidebar.left" : "folder") { expanded.toggle() }
                 .labelStyle(.iconOnly).buttonStyle(.borderless)
+            if store.similarPin != nil {
+                Button("Clear Similarity Sort", systemImage: "xmark.circle.fill") { store.rankSimilar(to: nil) }
+                    .labelStyle(.iconOnly).help("Clear Similarity Sort")
+            }
+            StackPicker(store: store)
             if expanded {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
@@ -132,6 +138,9 @@ public struct CollectionBar: View {
 public extension View {
     func mobileCollectionActions(_ clip: Clip, store: ClipStore) -> some View {
         self.contextMenu {
+            if clip.visual != nil {
+                Button("Show Similar Images First", systemImage: "photo.stack") { store.rankSimilar(to: clip) }
+            }
             Button(clip.isFavorite ? "Remove Favorite" : "Favorite", systemImage: "heart") {
                 Task { await store.toggleFavorite(clip) }
             }

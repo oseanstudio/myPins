@@ -773,6 +773,44 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(LinkBatch.links("https://example.org/a\nfile:///private\nhttps://example.org/a https://user:pw@example.org http://example.org/b"), ["https://example.org/a","http://example.org/b"])
     }
 
+    @MainActor
+    func testBatchSharingSkipsTrashAndDuplicates() {
+        let media = ArchivedMedia(originalURL: "https://example.org/a", encryptedFilename: "a.media.enc",
+                                  mimeType: "image/png", byteSize: 1, sha256: "a")
+        let pin = Clip(url: media.originalURL, media: [media])
+        var trashed = pin
+        trashed.trashedAt = Date()
+        trashed.media[0].sha256 = "b"
+        XCTAssertEqual(ShareOriginals.originals([trashed, pin, pin]), [media])
+    }
+
+    func testVisualRankingUsesLabelsAndPaletteAndKeepsTiesStable() {
+        var red = Clip(url: "red"), blue = Clip(url: "blue"), close = Clip(url: "close")
+        red.visual = VisualInfo(text: "", labels: ["fabric"], colors: ["FF0000"], width: 10, height: 10)
+        blue.visual = VisualInfo(text: "", labels: ["ocean"], colors: ["0000FF"], width: 10, height: 10)
+        close.visual = VisualInfo(text: "", labels: ["fabric"], colors: ["EE1111"], width: 9, height: 10)
+        let input = [Clip(url: "a"), blue, Clip(url: "b"), red, close]
+        XCTAssertEqual(VisualRank.ordered(input, around: red.id).map(\.url), ["red", "close", "blue", "a", "b"])
+        XCTAssertEqual(VisualRank.ordered(input, around: UUID()), input)
+    }
+
+    func testStackNavigationAndEncryptedRecordCompatibility() throws {
+        var a = Clip(url: "https://example.org/a")
+        var b = Clip(url: "https://example.org/b")
+        let legacy = try JSONEncoder().encode(a)
+        XCTAssertNil(try JSONDecoder().decode(Clip.self, from: legacy).stackPath)
+        a.stackPath = StackGroup.change(["Ink"], under: [], to: "Art")
+        b.stackPath = ["Art", "Paper"]
+        XCTAssertEqual(try JSONDecoder().decode(Clip.self, from: JSONEncoder().encode(a)).stackPath, ["Art", "Ink"])
+        let result = StackGroup.scope([a, b], path: ["Art", "Missing"])
+        XCTAssertEqual(result.path, ["Art"])
+        XCTAssertEqual(result.groups.map(\.id), ["Ink", "Paper"])
+        XCTAssertEqual(StackGroup.scope([a, b], path: ["Art", "Ink"]).pins.map(\.id), [a.id])
+        XCTAssertEqual(StackGroup.change(a.stackPath, under: [], to: nil), ["Ink"])
+        XCTAssertEqual(StackGroup.change(a.stackPath, under: ["Art"], to: "Ink"), a.stackPath)
+        XCTAssertEqual(StackGroup.change(a.stackPath, under: ["Other"], to: nil), a.stackPath)
+    }
+
     func testArrangeCanvasPreservesOtherPinsAndTransforms() throws {
         let ids = (0..<6).map { _ in UUID() }
         var board = PinBoard()

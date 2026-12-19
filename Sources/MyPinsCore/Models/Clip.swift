@@ -71,6 +71,7 @@ public struct Clip: Codable, Identifiable, Hashable, Sendable {
     public var media: [ArchivedMedia]
     public var tags: [String]
     public var folder: String?
+    public var stackPath: [String]?
     public var additionalFolders: [String]?
     public var context: String?
     public var sourceLinks: [String]?

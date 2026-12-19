@@ -87,6 +87,19 @@ public final class ClipStore: ObservableObject {
     @Published public private(set) var statusMessage: String?
     @Published public internal(set) var lastError: String?
 
+    @Published private(set) var similarPin: UUID?
+    public func rankSimilar(to pin: Clip?) {
+        similarPin = pin?.id
+        Task { try? await reloadSearchResults() }
+    }
+    @Published private(set) var stackPath: [String] = []
+    @Published private(set) var stackChildren: [StackGroup] = []
+    func showStack(_ path: [String]) {
+        selection.removeAll()
+        stackPath = path
+        Task { try? await reloadSearchResults() }
+    }
+
     @Published public var searchQuery: String = ""
     @Published public var selectedFilter: ClipFilter = .all
     @Published public var selectedFolder: String?
@@ -234,6 +247,7 @@ public final class ClipStore: ObservableObject {
         isUnlocked = false
         selecting = false
         clips = []
+        stackPath = []; stackChildren = []; similarPin = nil
         recentClips = []
         folders = []
         searches = [:]
@@ -303,6 +317,7 @@ public final class ClipStore: ObservableObject {
             guard self.vault === vault, revision == vaultRevision, !self.isUnlocked else { return }
             self.selecting = false
             self.clips = []
+            self.stackPath = []; self.stackChildren = []; self.similarPin = nil
             self.recentClips = []
             self.folders = []
             self.searches = [:]
@@ -448,8 +463,20 @@ public final class ClipStore: ObservableObject {
             folder: selectedFolder
         )
         if revision == searchRevision {
-            selection.formIntersection(results.map(\.id))
-            clips = results
+            let scope = StackGroup.scope(results, path: stackPath)
+            if stackPath != scope.path { stackPath = scope.path }
+            if stackChildren != scope.groups { stackChildren = scope.groups }
+            selection.formIntersection(scope.pins.map(\.id))
+            if let seed = similarPin, scope.pins.contains(where: { $0.id == seed && $0.visual != nil }) {
+                let ranked = await Task.detached(priority: .userInitiated) {
+                    VisualRank.ordered(scope.pins, around: seed)
+                }.value
+                guard revision == searchRevision, isUnlocked, similarPin == seed else { return }
+                clips = ranked
+            } else {
+                if similarPin != nil { similarPin = nil }
+                clips = scope.pins
+            }
         }
     }
 

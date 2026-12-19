@@ -100,6 +100,9 @@ private struct PinFolderMenu: ViewModifier {
         content
             .contextMenu {
                 Button("Edit Pin…", systemImage: "pencil") { editing = true }
+                if clip.visual != nil {
+                    Button("Show Similar Images First", systemImage: "photo.stack") { store.rankSimilar(to: clip) }
+                }
                 Button(clip.isFavorite ? "Remove Favorite" : "Favorite", systemImage: "heart") {
                     Task { await store.toggleFavorite(clip) }
                 }

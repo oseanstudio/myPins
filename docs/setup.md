@@ -8,6 +8,14 @@ Use **New Collection** beside the folder strip. Right-click or long-press a coll
 
 Open **Connected Folders** from the Mac library toolbar or the iPhone filter menu. Select a folder or an Eagle library containing images and metadata.json. Browse the originals, preview them, or use **+** to save an encrypted copy. For Eagle, the selected myPins collection takes priority over the first Eagle folder. Source bookmarks are device-specific. Disconnecting leaves the originals alone.
 
+## Stacks, similarity and sharing
+
+Choose **Select Pins**, select the cards, then open the selection count and choose **Stack → New Stack**. On Mac, Shift-click extends a selection. Open **Stacks** beside the collections to browse a group. Selecting a group inside another group preserves the nested structure. **Select All in View** acts on pins matching the current filters, so clear filters before moving a whole group. Removing a level keeps the pins and any groups below that level.
+
+Right-click or long-press an analyzed image and choose **Show Similar Images First** to rank the current view by labels, colors and shape. The original stays first. Clear the ranking with the × beside the collection strip. This uses on-device analysis and leaves unindexed items at the end.
+
+**Share Original Files** prepares one copy of each distinct attachment from the selected pins. Check the available count before sharing. Cloud-only originals may need to download. Recipients get ordinary unencrypted files. **Share References** sends text instead.
+
 ## Organizing a library
 
 Open **…** beside Collections and choose **Select Pins**. Select individual cards or all current results. The selection menu can move pins, add them to a second collection, favorite, archive, edit, share references, or move to Trash. **Edit Pins** numbers names in gallery order. Clearing a batch field leaves the original values intact. **Trash** keeps deleted pins until you explicitly delete them permanently. Select them there to restore them.
