@@ -74,6 +74,11 @@ final class BasicClipsDropTests: XCTestCase {
         import AppKit
 
         class Receiver: NSObject, NSApplicationDelegate {
+            func applicationDidFinishLaunching(_ notification: Notification) {
+                let ready = Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("ready")
+                try? Data().write(to: ready, options: .atomic)
+            }
+
             func application(_ application: NSApplication, open urls: [URL]) {
                 guard let incoming = urls.first else { return }
                 let result = Bundle.main.bundleURL.deletingLastPathComponent()
@@ -96,6 +101,13 @@ final class BasicClipsDropTests: XCTestCase {
         let config = NSWorkspace.OpenConfiguration()
         config.activates = false
         let running = try await NSWorkspace.shared.openApplication(at: app, configuration: config)
+        // LaunchServices can return before the test receiver accepts events.
+        let ready = directory.appendingPathComponent("ready")
+        for _ in 0..<100 {
+            if files.fileExists(atPath: ready.path) || running.isTerminated { break }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        XCTAssertTrue(files.fileExists(atPath: ready.path))
         XCTAssertFalse(running.isTerminated)
         let receipt = try await BasicClipsDrop.send(link, to: app)
         XCTAssertEqual(receipt, .handedOff)

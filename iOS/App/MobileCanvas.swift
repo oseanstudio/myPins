@@ -117,8 +117,10 @@ struct MobileCanvas: View {
             }
             .frame(minWidth: 44, minHeight: 44)
             Button("Undo", systemImage: "arrow.uturn.backward") { replay(false) }
+                .keyboardShortcut("z", modifiers: .command)
                 .frame(minWidth: 44, minHeight: 44).disabled(undo.isEmpty)
             Button("Redo", systemImage: "arrow.uturn.forward") { replay(true) }
+                .keyboardShortcut("z", modifiers: [.command, .shift])
                 .frame(minWidth: 44, minHeight: 44).disabled(redo.isEmpty)
             Spacer()
             if let selected {
@@ -126,9 +128,11 @@ struct MobileCanvas: View {
                     Label("Open Pin", systemImage: "arrow.up.forward.square").frame(width: 44, height: 44)
                 }
                 Button("Frame Pin", systemImage: "scope") { board.frame([selected], in: size) }
+                    .keyboardShortcut(".", modifiers: [])
                     .frame(minWidth: 44, minHeight: 44)
             }
             Button("Frame All", systemImage: "arrow.up.left.and.arrow.down.right") { fit(size) }
+                .keyboardShortcut("0", modifiers: .command)
                 .frame(minWidth: 44, minHeight: 44)
         }
         .disabled(gesture != nil)

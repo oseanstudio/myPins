@@ -12,17 +12,40 @@ final class CanvasSession {
     }
 
     static let shortcuts = [
-        ["G / R / S", "Move, rotate, scale"],
+        ["Option + Select All key", "Deselect all"],
         ["X / Y", "Constrain movement to an axis"],
         ["Click / Return", "Apply transform"],
         ["Esc / Right-click", "Cancel transform"],
         ["Shift-click", "Add or remove a pin"],
-        ["A / Option-A", "Select all or none"],
-        ["Home / .", "Frame all or selection"],
+        ["Home", "Frame all"],
         ["Drag background / MMB", "Pan"],
         ["Wheel / Pinch", "Zoom around pointer"],
         ["⌘Z / ⇧⌘Z", "Undo or redo arrangement"]
     ]
+
+    static let actions = ["Select All", "Move", "Rotate", "Scale", "Frame Selection"]
+    static let defaults = ["a", "g", "r", "s", "."]
+    var bindings = UserDefaults.standard.stringArray(forKey: "CanvasBindings")
+        .flatMap { keys in
+            keys.count == CanvasSession.actions.count && Set(keys).count == keys.count &&
+                keys.allSatisfy { CanvasSession.allowed.contains($0) } ? keys : nil
+        } ?? CanvasSession.defaults
+    static let allowed = "abcdefghijklmnopqrstuvwxyz.".map { String($0) }
+
+    func bind(_ key: String, to index: Int) {
+        guard Self.allowed.contains(key), bindings.indices.contains(index) else { return }
+        if let other = bindings.firstIndex(of: key) {
+            bindings.swapAt(index, other)
+        } else {
+            bindings[index] = key
+        }
+        UserDefaults.standard.set(bindings, forKey: "CanvasBindings")
+    }
+
+    func restoreBindings() {
+        bindings = Self.defaults
+        UserDefaults.standard.removeObject(forKey: "CanvasBindings")
+    }
 
     var board = PinBoard()
     var selection: Set<UUID> = []
@@ -343,12 +366,12 @@ struct CanvasInput: NSViewRepresentable {
                 return
             }
             if event.keyCode == 115 { session.frameAll(); return }
-            switch key {
-            case "a": session.selectAll(!event.modifierFlags.contains(.option))
-            case "g": session.begin(.move, at: cursor)
-            case "r": session.begin(.rotate, at: cursor)
-            case "s": session.begin(.scale, at: cursor)
-            case ".": session.frameSelection()
+            switch session.bindings.firstIndex(of: key) {
+            case 0: session.selectAll(!event.modifierFlags.contains(.option))
+            case 1: session.begin(.move, at: cursor)
+            case 2: session.begin(.rotate, at: cursor)
+            case 3: session.begin(.scale, at: cursor)
+            case 4: session.frameSelection()
             default: super.keyDown(with: event)
             }
         }

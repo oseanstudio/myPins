@@ -82,6 +82,20 @@ struct PinCanvasView: View {
                     .help("Canvas Controls")
                     .popover(isPresented: $showControls) {
                         Grid(alignment: .leading, horizontalSpacing: 22, verticalSpacing: 8) {
+                            ForEach(CanvasSession.actions.indices, id: \.self) { index in
+                                GridRow {
+                                    Picker(CanvasSession.actions[index], selection: Binding(
+                                        get: { canvas.bindings[index] },
+                                        set: { canvas.bind($0, to: index) }
+                                    )) {
+                                        ForEach(CanvasSession.allowed, id: \.self) { Text($0.uppercased()).tag($0) }
+                                    }.labelsHidden().frame(width: 75)
+                                    Text(CanvasSession.actions[index])
+                                }
+                            }
+                            Button("Restore Defaults") { canvas.restoreBindings() }
+                                .disabled(canvas.bindings == CanvasSession.defaults)
+                            Divider()
                             ForEach(CanvasSession.shortcuts, id: \.self) { shortcut in
                                 GridRow {
                                     Text(shortcut[0]).font(.callout.monospaced().weight(.medium))
@@ -89,6 +103,8 @@ struct PinCanvasView: View {
                                 }
                             }
                         }
+                        .labelStyle(.titleAndIcon)
+                        .buttonStyle(.automatic)
                         .padding(18)
                     }
             }
