@@ -3,6 +3,7 @@ import SwiftUI
 
 struct LibraryTools: View {
     @ObservedObject var store: ClipStore
+    @State private var newNote = false
     @State private var showColors = false
     @State private var importLinks = false
     @State private var slideshow = false
@@ -22,6 +23,8 @@ struct LibraryTools: View {
 
     var body: some View {
         Menu {
+            Button("New Note", systemImage: "square.and.pencil") { newNote = true }
+                .keyboardShortcut("n", modifiers: .command)
             Button("Save Color", systemImage: "eyedropper") { showColors = true }
             Button("Import Links", systemImage: "link.badge.plus") { importLinks = true }
             Button("Slideshow", systemImage: "play.rectangle") { slideshow = true }
@@ -38,7 +41,7 @@ struct LibraryTools: View {
             }
             Menu("Filter", systemImage: "line.3.horizontal.decrease.circle") {
                 Button("Clear Search") { search("") }
-                ForEach(["image","video","audio","document","gif","link"], id: \.self) { type in
+                ForEach(["image","video","audio","document","pdf","gif","link","note"], id: \.self) { type in
                     Button(type.capitalized) { search("type:" + type) }
                 }
                 Divider()
@@ -102,6 +105,7 @@ struct LibraryTools: View {
                 .keyboardShortcut("k", modifiers: .command)
                 .frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
         }
+        .sheet(isPresented: $newNote) { NoteEditor(store: store) }
         .sheet(isPresented: $showColors) { ColorComposer(store: store) }
         .sheet(isPresented: $importLinks) { LinkBatch(store: store) }
         #if os(macOS)

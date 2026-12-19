@@ -792,6 +792,45 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(ShareOriginals.originals([trashed, pin, pin]), [media])
     }
 
+    func testStandaloneNoteGuardsAndSearch() throws {
+        var clip = Clip(url: Clip.clipboardTextURL, title: "First", postText: "original")
+        var draft = LibraryNote(clip)
+        draft.body = "Look at https://example.com/image"
+        try draft.apply(to: &clip)
+        XCTAssertEqual(clip.rawExtractedText, draft.body)
+        XCTAssertThrowsError(try draft.apply(to: &clip))
+        var conflicting = LibraryNote(clip)
+        conflicting.title = "Other title"
+        clip.trashedAt = Date()
+        XCTAssertThrowsError(try conflicting.apply(to: &clip))
+        clip.trashedAt = nil
+        let link = Clip(url: "https://example.com")
+        let results = LibraryQuery("type:note").apply([clip, link], folder: nil, filter: .all, sort: .smart, limit: 20)
+        XCTAssertEqual(results.map(\.id), [clip.id])
+        XCTAssertThrowsError(try LibraryNote().validate())
+    }
+
+    func testAppearanceStaysWithEachLibrary() throws {
+        let root = try makeTempDir()
+        let a = root.appendingPathComponent("One"), b = root.appendingPathComponent("Two")
+        let suite = UUID().uuidString
+        let legacy = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer {
+            for name in [suite, LibraryAppearance.name(for: a), LibraryAppearance.name(for: b)] {
+                legacy.removePersistentDomain(forName: name)
+            }
+        }
+        legacy.set(125.0, forKey: "gallerySize")
+        let first = LibraryAppearance.open(a, legacy: legacy, sort: .smart)
+        first.set(180.0, forKey: "gallerySize")
+        let second = LibraryAppearance.open(b, legacy: legacy, sort: .mostMedia)
+        XCTAssertEqual(second.double(forKey: "gallerySize"), 125)
+        let restored = LibraryAppearance.open(a, legacy: legacy, sort: .mostMedia)
+        XCTAssertEqual(restored.double(forKey: "gallerySize"), 180)
+        XCTAssertEqual(restored.string(forKey: "browseSort"), SortMode.smart.rawValue)
+        XCTAssertEqual(second.string(forKey: "browseSort"), SortMode.mostMedia.rawValue)
+    }
+
     func testMediaReaderAndVideoCoverMetadata() throws {
         var file = ArchivedMedia(originalURL: "https://example.org/file", encryptedFilename: "file.media.enc",
                                  mimeType: "application/pdf; version=1.7", kind: .document, byteSize: 1, sha256: "a")

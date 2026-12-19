@@ -121,7 +121,7 @@ struct ClipDetailView: View {
                     }
 
                     if !clip.postText.isEmpty {
-                        Text(clip.postText)
+                        LinkedText(store.clips.first { $0.id == clip.id }?.postText ?? clip.postText)
                             .font(.body)
                             .textSelection(.enabled)
                     }

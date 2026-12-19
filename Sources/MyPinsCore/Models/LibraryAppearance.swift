@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import SwiftUI
+
+/// Appearance is local to this device. Defaults never contain the library path.
+enum LibraryAppearance {
+    static let keys = ["galleryMode", "gallerySize", "galleryCaptions", "galleryGap", "galleryRadius",
+                       "gallerySurface", "mobileGalleryMode", "mobileThumbnailSize", "mobileCanvas",
+                       "showCollectionBar", "showLibraryOverview", "inkColor", "inkWidth", "drawWithFinger"]
+
+    static func name(for url: URL) -> String {
+        "org.mypins.library." + VaultCrypto.sha256Hex(Data(url.standardizedFileURL.path.utf8))
+    }
+
+    static func open(_ url: URL, legacy: UserDefaults = .standard, sort: SortMode) -> UserDefaults {
+        guard let defaults = UserDefaults(suiteName: name(for: url)) else { return legacy }
+        if defaults.object(forKey: "appearanceVersion") == nil {
+            for key in keys {
+                if let value = legacy.object(forKey: key) { defaults.set(value, forKey: key) }
+            }
+            defaults.set(sort.rawValue, forKey: "browseSort")
+            defaults.set(1, forKey: "appearanceVersion")
+        }
+        return defaults
+    }
+}
+
+private struct AppearanceScope: ViewModifier {
+    @ObservedObject var store: ClipStore
+    func body(content: Content) -> some View {
+        content.defaultAppStorage(store.appearance)
+            .id(ObjectIdentifier(store.appearance))
+    }
+}
+
+public extension View {
+    func libraryAppearance(_ store: ClipStore) -> some View {
+        modifier(AppearanceScope(store: store))
+    }
+}

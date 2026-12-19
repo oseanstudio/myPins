@@ -51,6 +51,7 @@ extension ClipStore {
 public struct PinInfo: View {
     @ObservedObject var store: ClipStore
     let original: Clip
+    @State private var editingNote = false
     @State private var editing = false
     @State private var working = false
     private func copy(_ text: String) {
@@ -84,7 +85,11 @@ public struct PinInfo: View {
                 if let first = clip.media.first?.filename { Button("Filename") { copy(first) } }
                 if let visual = clip.visual, !visual.text.isEmpty { Button("Recognized Text") { copy(visual.text) } }
             }.fixedSize()
-            if let context = clip.context, !context.isEmpty { Text(context).textSelection(.enabled) }
+            if clip.url == Clip.clipboardTextURL, clip.trashedAt == nil {
+                Button("Edit Note", systemImage: "square.and.pencil") { editingNote = true }
+                    .sheet(isPresented: $editingNote) { NoteEditor(store: store, pin: clip) }
+            }
+            if let context = clip.context, !context.isEmpty { LinkedText(context) }
             ForEach(clip.sourceLinks ?? [], id: \.self) { value in
                 if let url = URL(string: value), ["http","https"].contains(url.scheme?.lowercased() ?? "") {
                     Link(value, destination: url).lineLimit(1)

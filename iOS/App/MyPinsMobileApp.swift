@@ -51,6 +51,7 @@ private struct MobileRootView: View {
             Group {
                 if let store = library.store {
                     MobilePinsView(library: library, store: store, chooseFolder: { choosingFolder = true })
+                        .libraryAppearance(store)
                         .id(ObjectIdentifier(store))
                 } else if library.error != nil {
                     ContentUnavailableView {

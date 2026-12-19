@@ -45,7 +45,9 @@ struct LibraryQuery {
                     guard let host = URL(string: clip.url)?.host?.lowercased() else { return false }
                     return host == value || host.hasSuffix("." + value)
                 case "type":
-                    if value == "link" { return clip.url.hasPrefix("http") }
+                    if value == "note" { return clip.url == Clip.clipboardTextURL }
+                    if value == "pdf" { return clip.media.contains(where: \.isPDF) }
+                    if value == "link" { return clip.url.hasPrefix("http") && !clip.url.hasPrefix("https://clipboard.local/") }
                     if value == "gif" { return clip.hasGIF }
                     return clip.media.contains { $0.kind.rawValue == value || $0.mimeType.lowercased().hasSuffix("/" + value) }
                 case "color":

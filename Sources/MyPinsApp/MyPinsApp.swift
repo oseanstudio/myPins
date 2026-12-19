@@ -104,6 +104,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 onOpenMainWindow: { [weak self] in self?.openMainWindow() },
                 navigation: popoverNavigation
             )
+            .libraryAppearance(store)
             .environmentObject(updater)
             .environmentObject(loginItem)
             .environmentObject(basicClips)
@@ -299,6 +300,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                     presentation: .window,
                     navigation: libraryNavigation
                 )
+                .libraryAppearance(store)
                 .environmentObject(updater)
                 .environmentObject(loginItem)
                 .environmentObject(basicClips)

@@ -103,6 +103,7 @@ public final class ClipStore: ObservableObject {
     @Published public var searchQuery: String = ""
     @Published public var selectedFilter: ClipFilter = .all
     @Published public var selectedFolder: String?
+    @Published private(set) var appearance = UserDefaults.standard
     @Published public var preferences: AppPreferences
     public var sortMode: SortMode {
         LibraryQuery(searchQuery).text.isEmpty ? preferences.sortMode : .relevance
@@ -234,6 +235,11 @@ public final class ClipStore: ObservableObject {
             useSecurityScope: useSecurityScopedVault, grantedFolder: grantedFolder
         )
         self.vault = newVault
+        appearance = LibraryAppearance.open(url, sort: preferences.sortMode)
+        if let value = appearance.string(forKey: "browseSort"), let mode = SortMode(rawValue: value),
+           SortMode.browseModes.contains(mode) {
+            preferences.sortMode = mode
+        }
         board = PinBoard()
         pendingBoardChanges.removeAll()
         inkRevision += 1
@@ -503,6 +509,7 @@ public final class ClipStore: ObservableObject {
     public func setSortMode(_ mode: SortMode) {
         guard SortMode.browseModes.contains(mode), preferences.sortMode != mode else { return }
         preferences.sortMode = mode
+        appearance.set(mode.rawValue, forKey: "browseSort")
         savePreferences()
         Task {
             do {
@@ -564,6 +571,28 @@ public final class ClipStore: ObservableObject {
         activePreviewInputURL = nil
         activePreview = nil
         isPreviewLoading = false
+    }
+
+    public func saveNote(_ draft: LibraryNote) async throws {
+        guard let vault, isUnlocked, !isBusy else { throw NoteIssue.unavailable }
+        try draft.validate()
+        isBusy = true
+        vaultRevision += 1
+        defer { isBusy = false }
+        let clip: Clip
+        if let id = draft.id {
+            guard let changed = try await vault.editClip(id: id, { pin in try draft.apply(to: &pin) })
+                else { throw NoteIssue.conflict }
+            clip = changed
+        } else {
+            var note = Clip(url: Clip.clipboardTextURL, title: draft.title, postText: draft.body,
+                            rawExtractedText: draft.body, platform: "note", folder: canonicalFolder(selectedFolder))
+            if !stackPath.isEmpty { note.stackPath = stackPath }
+            try await vault.saveClip(note)
+            clip = note
+        }
+        guard self.vault === vault, isUnlocked else { throw NoteIssue.unavailable }
+        await indexSavedClip(clip, in: vault)
     }
 
     public func savePost(

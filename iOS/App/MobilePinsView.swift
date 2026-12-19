@@ -290,9 +290,9 @@ private struct MobilePinDetail: View {
                         .buttonStyle(.bordered)
                 }
                 if !clip.postText.isEmpty, clip.postText != clip.displayTitle {
-                    Text(clip.postText).textSelection(.enabled)
+                    LinkedText(store.clips.first { $0.id == clip.id }?.postText ?? clip.postText)
                 }
-                if !clip.notes.isEmpty { Text(clip.notes).textSelection(.enabled) }
+                if !clip.notes.isEmpty { LinkedText(clip.notes) }
                 ForEach(clip.media) { media in
                     MobileMediaView(media: media, pinID: clip.id, store: store)
                 }

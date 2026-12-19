@@ -632,13 +632,13 @@ public actor EncryptedVault {
     }
 
     /// Updates a pin in place so asynchronous archive work cannot recreate a deleted pin.
-    func editClip(id: UUID, _ edit: @Sendable (inout Clip) -> Void) throws -> Clip? {
+    func editClip(id: UUID, _ edit: @Sendable (inout Clip) throws -> Void) throws -> Clip? {
         guard let masterKey else { throw EncryptedVaultError.vaultLocked }
         let url = clipsDirectory.appendingPathComponent("\(id.uuidString).clip.enc")
         guard fileManager.fileExists(atPath: url.path) else { return nil }
         let encrypted = try files.data(at: url)
         var clip = try decoder.decode(Clip.self, from: VaultCrypto.open(encrypted, using: masterKey))
-        edit(&clip)
+        try edit(&clip)
         clip.updatedAt = Date()
         try saveClip(clip)
         return clip
