@@ -2599,6 +2599,89 @@ final class MyPinsCoreTests: XCTestCase {
     }
 
     @MainActor
+    func testMergeExactFilesRejectsStaleReviewAndSupportsUndo() async throws {
+        let store = try ClipStore(appSupportDirectory: makeTempDir(), keyStore: MemoryKeyStore(), httpClient: MockHTTPClient())
+        await store.refreshStateFromVault()
+        let data = try XCTUnwrap(ColorChip("#112233")).png()
+        for path in ["A", "B"] {
+            _ = await store.savePost(rawURL: Clip.clipboardImageURL, tags: [path], notes: path, folder: path, attachedImageData: data)
+        }
+        let stale = store.clips
+        XCTAssertEqual(stale.count, 2)
+        let changed = try XCTUnwrap(stale.first)
+        await store.editClip(id: changed.id) { $0.notes = "Edited elsewhere"; $0.isFavorite = true }
+        do {
+            try await store.consolidateFiles(stale)
+            XCTFail("A change during review must stop cleanup")
+        } catch PinEdit.Conflict.changed {}
+        await store.refreshStateFromVault()
+        let reviewed = store.clips
+        let plan = try LibraryInventory.consolidation(reviewed)
+        XCTAssertThrowsError(try LibraryInventory.consolidation([changed,changed]))
+        try await store.consolidateFiles(reviewed)
+        XCTAssertEqual(store.clips.count, 1)
+        let keeper = try XCTUnwrap(store.clips.first)
+        XCTAssertEqual(keeper.id, plan.pins.first?.before.id)
+        XCTAssertEqual(Set(keeper.paths), ["A","B"])
+        XCTAssertEqual(Set(keeper.tags), ["A","B"])
+        XCTAssertTrue(keeper.isFavorite)
+        await store.replayHistory(redo: false)
+        XCTAssertEqual(store.clips.count, 2)
+        XCTAssertEqual(store.clips.first { $0.id == changed.id }?.notes, "Edited elsewhere")
+        await store.replayHistory(redo: true)
+        XCTAssertEqual(store.clips.count, 1)
+        XCTAssertEqual(store.clips.first?.id, keeper.id)
+    }
+
+    @MainActor
+    func testDuplicateDecisionsStayInsideBatchAndLibrary() async throws {
+        let store = try ClipStore(appSupportDirectory: makeTempDir(), keyStore: MemoryKeyStore(), httpClient: MockHTTPClient())
+        await store.refreshStateFromVault()
+        let url = "https://example.com/a"
+        let first = await store.savePost(rawURL: url, folder: "A", captureChoice: .link)
+        let pin = try XCTUnwrap(first)
+        store.appearance.set(true, forKey: "ask.reuseWebLinks")
+        store.appearance.set(true, forKey: "ask.reuseLocalFiles")
+        var calls = 0
+        let batch = DuplicateSession(multiple: true) { _, multiple in
+            XCTAssertTrue(multiple)
+            calls += 1
+            return (.skipAll, true)
+        }
+        for _ in 0..<2 {
+            let kept = await store.savePost(rawURL: url, folder: "B", captureChoice: .link, duplicates: batch)
+            XCTAssertEqual(kept?.id, pin.id)
+            XCTAssertEqual(kept?.paths, ["A"])
+        }
+        XCTAssertEqual(batch.skipped, 2)
+        XCTAssertEqual(calls, 1)
+        XCTAssertTrue(store.appearance.bool(forKey: "ask.reuseWebLinks"))
+        let later = DuplicateSession { _, _ in (.later, false) }
+        let pending = await store.savePost(rawURL: url, folder: "B", captureChoice: .link, duplicates: later)
+        XCTAssertNil(pending)
+        XCTAssertFalse(store.isBusy)
+        XCTAssertEqual(store.clips.count, 1)
+        let reuse = DuplicateSession { _, _ in (.reuse, true) }
+        let filed = await store.savePost(rawURL: url, folder: "B", captureChoice: .link, duplicates: reuse)
+        XCTAssertEqual(filed?.id, pin.id)
+        XCTAssertEqual(Set(filed?.paths ?? []), ["A","B"])
+        XCTAssertTrue(store.appearance.bool(forKey: "reuseWebLinks"))
+        XCTAssertFalse(store.appearance.bool(forKey: "ask.reuseWebLinks"))
+        XCTAssertTrue(store.appearance.bool(forKey: "ask.reuseLocalFiles"))
+        let data = try XCTUnwrap(ColorChip("#aa1111")).png()
+        let file = await store.savePost(rawURL: Clip.clipboardImageURL, attachedImageData: data)
+        let separate = DuplicateSession { _, _ in (.separate, true) }
+        let copy = await store.savePost(rawURL: Clip.clipboardImageURL, attachedImageData: data, duplicates: separate)
+        XCTAssertNotNil(copy)
+        XCTAssertNotEqual(file?.id, copy?.id)
+        XCTAssertFalse(store.appearance.bool(forKey: "ask.reuseLocalFiles"))
+        let note = await store.savePost(rawURL: url, notes: "New", captureChoice: .link, duplicates: batch)
+        XCTAssertNotEqual(note?.id, pin.id)
+        XCTAssertEqual(note?.notes, "New")
+        XCTAssertEqual(batch.skipped, 2)
+    }
+
+    @MainActor
     func testCaptureRulesAndUndoLinkReuse() async throws {
         let store = try ClipStore(appSupportDirectory: makeTempDir(), keyStore: MemoryKeyStore(), httpClient: MockHTTPClient())
         await store.refreshStateFromVault()

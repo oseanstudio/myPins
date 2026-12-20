@@ -560,3 +560,12 @@
 "Paste as Link" = "Вставити як посилання";
 "Keep in Dock" = "Залишити в Dock";
 "Hide Dock Icon When Closed" = "Ховати значок Dock після закриття";
+"Duplicate Links" = "Повторні посилання";
+"Use Existing" = "Використати наявне";
+"Save Another Copy" = "Зберегти ще одну копію";
+"Skip" = "Пропустити";
+"Skip All Duplicates" = "Пропустити всі дублікати";
+"Remember for this type" = "Запам’ятати для цього типу";
+"Skipped" = "Пропущено";
+"Merge Duplicates" = "Об’єднати дублікати";
+"Keep the oldest pin with all collections, tags, links and favorites. Other copies and their notes go to Trash." = "Залишити найстарішу шпильку з усіма колекціями, тегами, посиланнями та вподобаннями. Інші копії з нотатками потраплять до смітника.";

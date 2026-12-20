@@ -41,14 +41,36 @@ public struct CaptureRules: View {
 }
 
 private struct RuleFields: View {
-    @AppStorage("reuseLocalFiles") private var files = false
-    @AppStorage("reuseWebLinks") private var links = false
+
     var body: some View {
         ForEach(CaptureService.allCases, id: \.self) { service in
             ServicePicker(service: service)
         }
-        Toggle("Reuse identical file uploads", isOn: $files)
-        Toggle("Reuse saved links", isOn: $links)
+        DuplicatePicker(key: "reuseLocalFiles", label: "Duplicate Files")
+        DuplicatePicker(key: "reuseWebLinks", label: "Duplicate Links")
+    }
+}
+
+struct DuplicatePicker: View {
+    @AppStorage private var ask: Bool
+    @AppStorage private var reuse: Bool
+    let label: String
+
+    init(key: String, label: String) {
+        self.label = label
+        _ask = AppStorage(wrappedValue: false, "ask." + key)
+        _reuse = AppStorage(wrappedValue: false, key)
+    }
+
+    var body: some View {
+        Picker(selection: Binding(get: { ask ? 2 : (reuse ? 1 : 0) }, set: { value in
+            reuse = value == 1
+            ask = value == 2
+        })) {
+            Text("Save Another Copy").tag(0)
+            Text("Use Existing").tag(1)
+            Text("Ask Each Time").tag(2)
+        } label: { Text(LocalizedStringKey(label)) }.pickerStyle(.menu)
     }
 }
 

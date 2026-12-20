@@ -560,3 +560,12 @@
 "Paste as Link" = "リンクとしてペースト";
 "Keep in Dock" = "Dockに表示";
 "Hide Dock Icon When Closed" = "閉じたらDockから隠す";
+"Duplicate Links" = "重複リンク";
+"Use Existing" = "既存の項目を使用";
+"Save Another Copy" = "別のコピーを保存";
+"Skip" = "スキップ";
+"Skip All Duplicates" = "重複をすべてスキップ";
+"Remember for this type" = "この種類の選択を記憶";
+"Skipped" = "スキップしました";
+"Merge Duplicates" = "重複を統合";
+"Keep the oldest pin with all collections, tags, links and favorites. Other copies and their notes go to Trash." = "すべてのコレクション、タグ、リンク、お気に入りを最も古いピンにまとめます。他のコピーとそのメモはゴミ箱に移動します。";

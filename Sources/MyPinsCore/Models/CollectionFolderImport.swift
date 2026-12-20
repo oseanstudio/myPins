@@ -24,6 +24,7 @@ extension ClipStore {
             guard !name.isEmpty, !name.contains("/") else { throw CocoaError(.fileReadInvalidFileName) }
             await saveCollections(folders + [parent] + listing.folders.map { parent + "/" + $0 })
         }
+        let duplicates = DuplicateSession(multiple: listing.items.count > 1)
         var saved = 0, failed = 0
         for (index, file) in listing.items.enumerated() {
             try check()
@@ -32,11 +33,11 @@ extension ClipStore {
             try check()
             let path = asCollection ? [parent, file.folders.first].compactMap { $0 }.joined(separator: "/") : destination
             if let attachment, await savePost(rawURL: Clip.clipboardFileURL, tags: file.tags,
-                                              folder: path, attachedFile: attachment) != nil {
+                                              folder: path, attachedFile: attachment, duplicates: duplicates) != nil {
                 saved += 1
             } else { failed += 1 }
         }
-        return (saved, failed)
+        return (saved - duplicates.skipped, failed)
     }
 }
 

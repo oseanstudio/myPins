@@ -143,7 +143,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let folder = store.selectedFolder
         Task {
             guard acceptsLink, self.store === store else { return }
-            _ = await store.savePost(rawURL: url.absoluteString, folder: folder, captureChoice: .link)
+            _ = await store.savePost(rawURL: url.absoluteString, folder: folder, captureChoice: .link, duplicates: DuplicateSession())
         }
     }
 

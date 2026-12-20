@@ -778,6 +778,7 @@ public final class ClipStore: ObservableObject {
         pinID: UUID = UUID(),
         captureChoice: CaptureMode? = nil,
         keepLinkOnFailure: Bool = false,
+        duplicates: DuplicateSession? = nil,
         archiveFinished: (@MainActor (Clip?) -> Void)? = nil
     ) async -> Clip? {
         guard !isBusy, let vault else { return nil }
@@ -817,14 +818,28 @@ public final class ClipStore: ObservableObject {
             #endif
             // Unattended imports must not download content awaiting a user decision.
             let rule: CaptureMode = requested == .ask ? .link : requested
+            func checkDuplicate(_ key: String) -> Bool {
+                appearance.bool(forKey: key) || (duplicates != nil && appearance.bool(forKey: "ask." + key))
+            }
+            func decide(_ pin: Clip, _ key: String) -> DuplicateSession.Response {
+                if let duplicates, appearance.bool(forKey: "ask." + key) {
+                    return duplicates.resolve(pin.displayTitle, defaults: appearance, key: key)
+                }
+                return .reuse
+            }
             if let normalizedInput, attachment == nil, rule != .both, notes.isEmpty, manualHandle == nil,
-               appearance.bool(forKey: "reuseWebLinks"),
+               checkDuplicate("reuseWebLinks"),
                let original = await searchIndex.savedLink(normalizedInput.absoluteString, linkOnly: rule == .link),
                self.vault === vault, isUnlocked {
-                let reused = try await reuse(original, folder: canonicalFolder(folder), tags: tags,
-                                             sources: sourcePage.map { [$0.absoluteString] } ?? [], in: vault)
-                archiveFinished?(reused)
-                return reused
+                let response = decide(original, "reuseWebLinks")
+                guard self.vault === vault, isUnlocked, response != .later else { return nil }
+                if response == .skip { return original }
+                if response == .reuse {
+                    let reused = try await reuse(original, folder: canonicalFolder(folder), tags: tags,
+                                                 sources: sourcePage.map { [$0.absoluteString] } ?? [], in: vault)
+                    archiveFinished?(reused)
+                    return reused
+                }
             }
             let preview = activePreview.flatMap { candidate -> LivePostPreview? in
                 guard let normalizedInput,
@@ -924,16 +939,21 @@ public final class ClipStore: ObservableObject {
             if rule == .link { record.linkAppearance = .title }
             let clip = record
 
-            if appearance.bool(forKey: "reuseLocalFiles"), notes.isEmpty, chosenHandle == nil,
+            if checkDuplicate("reuseLocalFiles"), notes.isEmpty, chosenHandle == nil,
                clip.url == Clip.clipboardImageURL || clip.url == Clip.clipboardFileURL,
                let hash = clip.media.first?.sha256, let id = await searchIndex.matchingFile(hash),
                let existing = await searchIndex.activePins([id]).first,
                LibraryInventory.identity(existing) == "file:" + hash,
                self.vault === vault, isUnlocked {
-                let reused = try await reuse(existing, folder: clip.folder, tags: clip.tags,
-                                             sources: clip.sourceLinks ?? [], in: vault)
-                archiveFinished?(reused)
-                return reused
+                let response = decide(existing, "reuseLocalFiles")
+                guard self.vault === vault, isUnlocked, response != .later else { return nil }
+                if response == .skip { return existing }
+                if response == .reuse {
+                    let reused = try await reuse(existing, folder: clip.folder, tags: clip.tags,
+                                                 sources: clip.sourceLinks ?? [], in: vault)
+                    archiveFinished?(reused)
+                    return reused
+                }
             }
             var companion: Clip?
             if rule == .both, !archivedMedia.isEmpty, normalizedInput != nil {
@@ -968,6 +988,23 @@ public final class ClipStore: ObservableObject {
             self.lastError = error.localizedDescription
             return nil
         }
+    }
+
+    func consolidateFiles(_ group: [Clip]) async throws {
+        guard let vault, isUnlocked, !isBusy, !editingBatch else { throw NoteIssue.unavailable }
+        let edit = try LibraryInventory.consolidation(group)
+        isBusy = true
+        vaultRevision += 1
+        defer { isBusy = false }
+        let saved = try await vault.replay(edit, redo: true, requireActive: true)
+        guard self.vault === vault, isUnlocked else { throw NoteIssue.unavailable }
+        history.record(edit)
+        for pin in saved {
+            guard self.vault === vault, isUnlocked else { throw NoteIssue.unavailable }
+            try await searchIndex.upsert(pin)
+            if pin.trashedAt != nil { selection.remove(pin.id) }
+        }
+        try await reloadLibrary(for: vault)
     }
 
     private func reuse(_ original: Clip, folder: String?, tags: [String], sources: [String],

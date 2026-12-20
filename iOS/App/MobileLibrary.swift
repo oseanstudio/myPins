@@ -13,6 +13,28 @@ final class MobileLibrary: ObservableObject {
     }
     @Published var decision: Decision?
     private var choice: (UUID, CaptureMode)?
+    struct RepeatPrompt: Identifiable {
+        let id: UUID
+        let title: String
+        let multiple: Bool
+    }
+    @Published var repeatPrompt: RepeatPrompt?
+    private var repeatChoice: (UUID, DuplicateSession.Response, Bool)?
+    private var handled: Set<UUID> = []
+    private var skipPending: Set<UUID> = []
+    private var queuedGroup: Set<UUID> = []
+    private weak var queueStore: ClipStore?
+
+    func respond(_ response: DuplicateSession.Response, to prompt: RepeatPrompt, remember: Bool) {
+        if response == .skipAll { skipPending = queuedGroup }
+        repeatChoice = (prompt.id, response, remember)
+        repeatPrompt = nil
+    }
+
+    func resumeAfterDecision() {
+        guard repeatChoice != nil else { return }
+        Task { await drainInbox() }
+    }
 
     func choose(_ mode: CaptureMode, for id: UUID) {
         choice = (id, mode)
@@ -398,36 +420,58 @@ final class MobileLibrary: ObservableObject {
         do {
             try updatePendingCount()
             guard let store, store.isUnlocked, !store.isBusy, pendingCount > 0 else { return }
-            for inbox in try inboxes() {
-                for directory in try IncomingPin.pending(in: inbox) {
-                    let pin = try IncomingPin.read(from: directory)
-                    let batch = pin.filename == nil ? pin.text.flatMap(ImportArguments.linkList) : nil
-                    let values = batch ?? [pin.text ?? Clip.clipboardFileURL]
-                    for (offset, input) in values.enumerated() {
-                        guard self.store === store, store.isUnlocked, !Task.isCancelled else { return }
-                        let id = ImportArguments.queuedID(pin.id, offset: offset)
-                        if await store.containsPin(withID: id) { continue }
-                        let attachment = try attachment(for: pin, in: directory)
-                        let selected = choice?.0 == id ? choice?.1 : nil
-                        if selected == nil, attachment == nil, store.captureMode(for: input) == .ask {
-                            if decision == nil {
-                                decision = Decision(id: id, host: PostExtractor.normalizeInputURL(input)?.host ?? "")
-                            }
-                            return
+            if queueStore !== store {
+                queueStore = store
+                skipPending.removeAll()
+                handled.removeAll()
+                repeatPrompt = nil
+                choice = nil
+                repeatChoice = nil
+            }
+            guard repeatPrompt == nil, decision == nil else { return }
+            let directories = try inboxes().flatMap { try IncomingPin.pending(in: $0) }
+            queuedGroup = Set(directories.compactMap { UUID(uuidString: $0.lastPathComponent) })
+            skipPending.formIntersection(queuedGroup)
+            for directory in directories {
+                let pin = try IncomingPin.read(from: directory)
+                let batch = pin.filename == nil ? pin.text.flatMap(ImportArguments.linkList) : nil
+                let values = batch ?? [pin.text ?? Clip.clipboardFileURL]
+                for (offset, input) in values.enumerated() {
+                    guard self.store === store, store.isUnlocked, !Task.isCancelled else { return }
+                    let id = ImportArguments.queuedID(pin.id, offset: offset)
+                    if handled.contains(id) { continue }
+                    if await store.containsPin(withID: id) { continue }
+                    let attachment = try attachment(for: pin, in: directory)
+                    let selected = choice?.0 == id ? choice?.1 : nil
+                    if selected == nil, attachment == nil, store.captureMode(for: input) == .ask {
+                        if decision == nil {
+                            decision = Decision(id: id, host: PostExtractor.normalizeInputURL(input)?.host ?? "")
                         }
-                        guard await store.savePost(
-                            rawURL: input, folder: pin.folder, attachedFile: attachment,
-                            archiveInBackground: batch == nil, pinID: id, captureChoice: selected,
-                            keepLinkOnFailure: batch != nil
-                        ) != nil else {
-                            error = store.lastError ?? "The pin is queued and will retry when iCloud Drive is available."
-                            return
-                        }
-                        if choice?.0 == id { choice = nil }
+                        return
                     }
-                    try FileManager.default.removeItem(at: directory)
-                    pendingCount = max(0, pendingCount - 1)
+                    let duplicates = DuplicateSession(multiple: pendingCount > 1 || values.count > 1) { [weak self] title, multiple in
+                        guard let self, self.store === store else { return (.later, false) }
+                        if let answer = self.repeatChoice, answer.0 == id { return (answer.1, answer.2) }
+                        if self.skipPending.contains(pin.id) { return (.skip, false) }
+                        self.repeatPrompt = RepeatPrompt(id: id, title: title, multiple: multiple)
+                        return (.later, false)
+                    }
+                    guard await store.savePost(
+                        rawURL: input, folder: pin.folder, attachedFile: attachment,
+                        archiveInBackground: batch == nil, pinID: id, captureChoice: selected,
+                        keepLinkOnFailure: batch != nil, duplicates: duplicates
+                    ) != nil else {
+                        if repeatPrompt != nil { return }
+                        error = store.lastError ?? "The pin is queued and will retry when iCloud Drive is available."
+                        return
+                    }
+                    handled.insert(id)
+                    if repeatChoice?.0 == id { repeatChoice = nil }
+                    if choice?.0 == id { choice = nil }
                 }
+                try FileManager.default.removeItem(at: directory)
+                pendingCount = max(0, pendingCount - 1)
+                for offset in values.indices { handled.remove(ImportArguments.queuedID(pin.id, offset: offset)) }
             }
             error = nil
         } catch {

@@ -195,6 +195,7 @@ final class PinCaptureDraft: ObservableObject {
         Task {
             defer { isSaving = false }
             var count = 0, failures = 0
+            let duplicates = DuplicateSession(multiple: items.count + urls.count > 1)
             for index in 0..<(items.count + urls.count) {
                 guard store.isUnlocked, store.vaultStatus?.vaultURL == root else { break }
                 do {
@@ -220,15 +221,16 @@ final class PinCaptureDraft: ObservableObject {
                         failures += result.failed
                         continue
                     case .text(let text):
-                        saved = await store.savePost(rawURL: text, folder: target)
+                        saved = await store.savePost(rawURL: text, folder: target, duplicates: duplicates)
                     case .file(let file):
-                        saved = await store.savePost(rawURL: Clip.clipboardFileURL, folder: target, attachedFile: file)
+                        saved = await store.savePost(rawURL: Clip.clipboardFileURL, folder: target, attachedFile: file, duplicates: duplicates)
                     case .image(let data):
-                        saved = await store.savePost(rawURL: Clip.clipboardFileURL, folder: target, attachedImageData: data)
+                        saved = await store.savePost(rawURL: Clip.clipboardFileURL, folder: target, attachedImageData: data, duplicates: duplicates)
                     }
                     if saved != nil { count += 1 } else { failures += 1 }
                 } catch { failures += 1 }
             }
+            count -= duplicates.skipped
             pasteFeedback = failures > 0 ? "\(count) saved · \(failures) failed" : "\(count) pins saved"
             if count > 0 { basicClips.requestSync(using: store) }
         }
@@ -306,19 +308,20 @@ final class PinCaptureDraft: ObservableObject {
             isSaving = true
             Task {
                 defer { isSaving = false }
+                let duplicates = DuplicateSession(multiple: true)
                 var pending = links[...]
                 for link in links {
                     guard store.isUnlocked, store.vaultStatus?.vaultURL == root, !Task.isCancelled else { break }
                     pasteFeedback = "Saving \(links.count - pending.count + 1) of \(links.count)"
                     guard await store.savePost(rawURL: link, manualHandle: manualHandle, tags: parsedTags,
-                                               notes: capturedNotes, folder: capturedFolder, keepLinkOnFailure: true) != nil else { break }
+                                               notes: capturedNotes, folder: capturedFolder, keepLinkOnFailure: true, duplicates: duplicates) != nil else { break }
                     pending = pending.dropFirst()
                 }
                 guard store.vaultStatus?.vaultURL == root, store.isUnlocked else { return }
                 if url.trimmingCharacters(in: .whitespacesAndNewlines) == rawURL {
                     if pending.isEmpty { clear() } else { url = pending.joined(separator: "\n") }
                 }
-                pasteFeedback = "\(links.count - pending.count) of \(links.count) saved"
+                pasteFeedback = "\(links.count - pending.count - duplicates.skipped) of \(links.count) saved"
                 if pending.count < links.count { basicClips.requestSync(using: store) }
             }
             return
@@ -327,6 +330,7 @@ final class PinCaptureDraft: ObservableObject {
 
         Task {
             defer { isSaving = false }
+            let duplicates = DuplicateSession()
             if await store.savePost(
                 rawURL: effectiveURL,
                 manualHandle: manualHandle,
@@ -334,8 +338,9 @@ final class PinCaptureDraft: ObservableObject {
                 notes: capturedNotes,
                 folder: capturedFolder,
                 attachedFile: attachment,
-                archiveInBackground: true
+                archiveInBackground: true, duplicates: duplicates
             ) != nil {
+                if duplicates.skipped > 0 { pasteFeedback = AppLanguage.text("Skipped"); return }
                 clear()
                 pasteFeedback = "Pin saved"
                 basicClips.requestSync(using: store)

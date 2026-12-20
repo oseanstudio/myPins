@@ -894,6 +894,11 @@ public actor EncryptedVault {
             let file = clipsDirectory.appendingPathComponent("\(change.before.id.uuidString).clip.enc")
             let current = try decoder.decode(Clip.self, from: VaultCrypto.open(files.data(at: file), using: masterKey))
             if requireActive && (current.trashedAt != nil || current.isArchived) { throw PinEdit.Conflict.changed }
+            if redo && edit.requireUnchangedOnRedo {
+                var expected = change.before
+                expected.updatedAt = current.updatedAt
+                guard expected == current else { throw PinEdit.Conflict.changed }
+            }
             var pin = try change.applying(to: current, redo: redo)
             if current.storedMedia != pin.storedMedia {
                 let existing = Set(current.storedMedia.map(\.sha256))

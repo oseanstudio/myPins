@@ -36,6 +36,7 @@ private struct MobileRootView: View {
     @State private var pickerError: String?
     @State private var pickAfterSync = false
     @State private var dropping = false
+    @State private var remember = false
 
     private func selectFolder(_ urls: [URL]) {
         choosingFolder = false
@@ -65,6 +66,22 @@ private struct MobileRootView: View {
                 } else {
                     ProgressView("Opening library…")
                 }
+            }
+            .sheet(item: $library.repeatPrompt, onDismiss: { library.resumeAfterDecision() }) { prompt in
+                ScrollView {
+                VStack(spacing: 14) {
+                    Text("Already in Library").font(.headline)
+                    Text(verbatim: prompt.title).lineLimit(2).foregroundStyle(.secondary)
+                    Toggle("Remember for this type", isOn: $remember)
+                    ForEach([DuplicateSession.Response.reuse, .separate, .skip, .skipAll], id: \.self) { response in
+                        if response != .skipAll || prompt.multiple {
+                            Button { library.respond(response, to: prompt, remember: remember) } label: {
+                                Text(LocalizedStringKey(response.rawValue)).frame(maxWidth: .infinity)
+                            }.buttonStyle(.bordered)
+                        }
+                    }
+                }.padding()
+                }.presentationDetents([.medium, .large]).onAppear { remember = false }
             }
             .alert("Save as", isPresented: Binding(get: { library.decision != nil },
                 set: { if !$0 { library.decision = nil } }), presenting: library.decision) { decision in

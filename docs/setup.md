@@ -327,3 +327,9 @@ Quick Save only runs on the current page. Option-click an image or use the Save 
 Tap or click a still image in pin details to enlarge it. Use the mode picker, pinch to zoom or drag to pan. Z toggles actual pixel size and F toggles Fill. Very large images use a reduced resolution preview.
 
 Sample Collections in Library and Capture downloads either three landscapes or three Japanese prints from [The Met Open Access collection](https://www.metmuseum.org/art/collection). Each work links to its museum record. Undo removes the newly added samples together.
+
+## Duplicate handling in 0.6.32
+
+In Library and Capture, set Duplicate Files and Duplicate Links independently. Save Another Copy keeps separate entries. Use Existing adds the destination and tags to the existing pin. Ask Each Time lets you choose at capture time. Skip leaves the existing pin alone. Skip All Duplicates applies only to the current batch. Remember for this type applies to Use Existing or Save Another Copy. Captures with new notes or an explicit author keep their own record.
+
+Under Clean Up Library, review a group of identical uploaded files and choose Merge Duplicates. The oldest pin keeps the combined collections, tags, source links and favorite status. Other copies retain their titles and notes in Trash. Undo restores the group. Matching URLs alone never enable Merge Duplicates.

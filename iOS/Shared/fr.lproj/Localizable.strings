@@ -560,3 +560,12 @@
 "Paste as Link" = "Coller comme lien";
 "Keep in Dock" = "Garder dans le Dock";
 "Hide Dock Icon When Closed" = "Masquer dans le Dock à la fermeture";
+"Duplicate Links" = "Liens en double";
+"Use Existing" = "Utiliser l’original";
+"Save Another Copy" = "Enregistrer une autre copie";
+"Skip" = "Ignorer";
+"Skip All Duplicates" = "Ignorer tous les doublons";
+"Remember for this type" = "Mémoriser pour ce type";
+"Skipped" = "Ignoré";
+"Merge Duplicates" = "Fusionner les doublons";
+"Keep the oldest pin with all collections, tags, links and favorites. Other copies and their notes go to Trash." = "Conserver la plus ancienne épingle avec toutes les collections, étiquettes, liens et favoris. Les autres copies et leurs notes vont à la corbeille.";

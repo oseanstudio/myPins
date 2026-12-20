@@ -560,3 +560,12 @@
 "Paste as Link" = "粘贴为链接";
 "Keep in Dock" = "保留在程序坞";
 "Hide Dock Icon When Closed" = "关闭窗口时隐藏程序坞图标";
+"Duplicate Links" = "重复链接";
+"Use Existing" = "使用已有项目";
+"Save Another Copy" = "另存一份";
+"Skip" = "跳过";
+"Skip All Duplicates" = "跳过所有重复项";
+"Remember for this type" = "记住此类型的选择";
+"Skipped" = "已跳过";
+"Merge Duplicates" = "合并重复项";
+"Keep the oldest pin with all collections, tags, links and favorites. Other copies and their notes go to Trash." = "保留最早的固定项及全部收藏集、标签、链接和喜爱标记。其他副本及其备注将移至废纸篓。";

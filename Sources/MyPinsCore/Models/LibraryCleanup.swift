@@ -17,6 +17,32 @@ struct LibraryInventory: Sendable {
         return "url:" + pin.url
     }
 
+    static func consolidation(_ group: [Clip]) throws -> LibraryEdit {
+        let sorted = group.sorted { $0.savedAt == $1.savedAt ? $0.id.uuidString < $1.id.uuidString : $0.savedAt < $1.savedAt }
+        guard sorted.count > 1, Set(sorted.map(\.id)).count == sorted.count,
+              let first = sorted.first, let key = identity(first), key.hasPrefix("file:"),
+              sorted.allSatisfy({ !$0.isArchived && identity($0) == key }) else { throw PinEdit.Conflict.changed }
+        var keeper = first
+        let date = Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970))
+        var edits = [PinEdit]()
+        for copy in sorted.dropFirst() {
+            for path in copy.paths where !keeper.paths.contains(path) {
+                if keeper.folder == nil { keeper.folder = path }
+                else { keeper.additionalFolders = (keeper.additionalFolders ?? []) + [path] }
+            }
+            for tag in copy.tags where !keeper.tags.contains(tag) { keeper.tags.append(tag) }
+            for url in copy.sourceLinks ?? [] where keeper.sourceLinks?.contains(url) != true {
+                keeper.sourceLinks = (keeper.sourceLinks ?? []) + [url]
+            }
+            keeper.isFavorite = keeper.isFavorite || copy.isFavorite
+            var trashed = copy
+            trashed.trashedAt = date
+            edits.append(PinEdit(before: copy, after: trashed))
+        }
+        return LibraryEdit(title: "Merge Duplicates", pins: [PinEdit(before: first, after: keeper)] + edits,
+                           requireUnchangedOnRedo: true)
+    }
+
     init(_ pins: [Clip]) {
         let active = pins.filter { $0.trashedAt == nil }.sorted { $0.savedAt < $1.savedAt }
         largest = active.filter { !$0.media.isEmpty }.sorted { $0.bytes > $1.bytes }
@@ -36,9 +62,9 @@ struct LibraryInventory: Sendable {
 struct LibraryCleanup: View {
     @ObservedObject var store: ClipStore
     @Environment(\.dismiss) private var dismiss
-    @AppStorage("reuseLocalFiles") private var reuse = false
     @State private var inventory: LibraryInventory?
     @State private var pending: Clip?
+    @State private var merging: [Clip]?
     @State private var status = ""
     @State private var busy = false
     @State private var duplicates = true
@@ -50,7 +76,7 @@ struct LibraryCleanup: View {
     var body: some View {
         NavigationStack {
             List {
-                Toggle("Reuse identical file uploads", isOn: $reuse)
+                DuplicatePicker(key: "reuseLocalFiles", label: "Duplicate Files").defaultAppStorage(store.appearance)
                 Text("When a file is already saved, add it to the chosen collection. New notes and custom author details always create a separate pin.")
                     .font(.caption).foregroundStyle(.secondary)
                 if !status.isEmpty { Text(status) }
@@ -65,7 +91,11 @@ struct LibraryCleanup: View {
                         if inventory.repeats.isEmpty { Text("No repeated files or links found.") }
                         ForEach(inventory.repeats.indices, id: \.self) { index in
                             Section("Group \(index + 1) · \(inventory.repeats[index].count) pins") {
-                                ForEach(inventory.repeats[index]) { row($0) }
+                                let group = inventory.repeats[index]
+                                ForEach(group) { row($0) }
+                                if (try? LibraryInventory.consolidation(group)) != nil {
+                                    Button("Merge Duplicates") { merging = group }
+                                }
                             }
                         }
                     } else {
@@ -76,6 +106,21 @@ struct LibraryCleanup: View {
             .navigationTitle("Clean Up Library")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .disabled(busy)
+            .alert("Merge Duplicates", isPresented: Binding(get: { merging != nil }, set: { if !$0 { merging = nil } }), presenting: merging) { group in
+                Button("Merge Duplicates", role: .destructive) {
+                    busy = true
+                    Task {
+                        do { try await store.consolidateFiles(group); status = "" }
+                        catch { status = error.localizedDescription }
+                        refresh = UUID()
+                        busy = false
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: { group in
+                Text(verbatim: ((try? LibraryInventory.consolidation(group).pins.first?.before.displayTitle) ?? "") + "\n" +
+                     AppLanguage.text("Keep the oldest pin with all collections, tags, links and favorites. Other copies and their notes go to Trash."))
+            }
             .alert("Move this pin to Trash?", isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }), presenting: pending) { pin in
                 Button("Move to Trash", role: .destructive) {
                     busy = true

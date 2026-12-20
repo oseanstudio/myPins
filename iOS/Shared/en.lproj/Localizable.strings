@@ -560,3 +560,12 @@
 "Paste as Link" = "Paste as Link";
 "Keep in Dock" = "Keep in Dock";
 "Hide Dock Icon When Closed" = "Hide Dock Icon When Closed";
+"Duplicate Links" = "Duplicate Links";
+"Use Existing" = "Use Existing";
+"Save Another Copy" = "Save Another Copy";
+"Skip" = "Skip";
+"Skip All Duplicates" = "Skip All Duplicates";
+"Remember for this type" = "Remember for this type";
+"Skipped" = "Skipped";
+"Merge Duplicates" = "Merge Duplicates";
+"Keep the oldest pin with all collections, tags, links and favorites. Other copies and their notes go to Trash." = "Keep the oldest pin with all collections, tags, links and favorites. Other copies and their notes go to Trash.";
