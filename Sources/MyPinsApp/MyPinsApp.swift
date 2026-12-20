@@ -343,7 +343,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             alert.informativeText = links.count == 1 ? link.absoluteString : Set(links.compactMap(\.host)).sorted().joined(separator: ", ")
             var sourcePage: URL?
             if let source = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "source" })?.value,
-               links.count == 1, let page = URL(string: source), page.host?.isEmpty == false,
+               source.utf8.count < 16384, let page = URL(string: source), page.host?.isEmpty == false,
                ["https","http"].contains(page.scheme?.lowercased()), page.user == nil, page.password == nil {
                 sourcePage = page
                 alert.informativeText += "\n\nSource page\n" + page.absoluteString
@@ -381,7 +381,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             }
             let destination = index > 0 ? folders[index - 1] : nil
             if links.count > 1 {
-                await BrowserImport(links.count).run(links, into: destination, store: store)
+                await BrowserImport(links.count).run(links, into: destination, store: store, sourcePage: sourcePage)
             } else if await store.savePost(rawURL: link.absoluteString, folder: destination, archiveInBackground: true, sourcePage: sourcePage) == nil {
                 showCapture()
             }

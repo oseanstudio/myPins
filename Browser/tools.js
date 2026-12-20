@@ -31,7 +31,13 @@ function dragPanel() {
       const url = new URL(source || e.dataTransfer.getData("text/uri-list").split("\n")[0]);
       if (!/^https?:$/.test(url.protocol) || url.username || url.password || url.href.length > 8000) return;
       stop();
-      location.href = "mypins://capture?url=" + encodeURIComponent(url.href);
+      const destination = "mypins://capture?url=" + encodeURIComponent(url.href);
+      const page = new URL(location.href);
+      const origin = "&source=" + encodeURIComponent(page.href);
+      if (destination.length < 32000) {
+        location.href = destination + (source && page.href !== url.href && !page.username && !page.password &&
+          destination.length + origin.length < 32000 ? origin : "");
+      }
     } catch {}
   };
   document.body.append(panel);
@@ -68,14 +74,36 @@ function quickSave() {
   function pick(event) {
     if (!event.isTrusted || !event.altKey) return;
     const stack = document.elementsFromPoint(event.clientX,event.clientY);
-    const element=stack.find(el=>el.matches("img, video"));
+    let element=stack.find(el=>el.matches("img, video"));
+    if (!element) {
+      // A poster behind an interactive overlay may opt out of hit testing.
+      for (const candidate of document.querySelectorAll("img,video")) {
+        const r=candidate.getBoundingClientRect();
+        if (event.clientX<r.left || event.clientX>=r.right || event.clientY<r.top || event.clientY>=r.bottom) continue;
+        const style=getComputedStyle(candidate);
+        if (style.pointerEvents==="none" && style.visibility==="visible" && style.opacity!=="0") {
+          element=candidate;
+          break;
+        }
+      }
+    }
     const media=element && !element.mediaKeys && (link(element.currentSrc) || link(element.src));
-    const source=post(element?.closest("article")) || location.origin+location.pathname;
-    const target=media || (element ? source : link(stack.find(el=>el.matches("a[href]"))?.href));
+    let background;
+    if (!element) {
+      for (const item of stack) {
+        const value=getComputedStyle(item).backgroundImage;
+        if (value.startsWith('url("') && value.endsWith('")')) {
+          background=link(value.slice(5,-2));
+          if (background) break;
+        }
+      }
+    }
+    const source=post((element || stack[0])?.closest("article")) || location.origin+location.pathname;
+    const target=media || background || (element ? source : link(stack.find(el=>el.matches("a[href]"))?.href));
     if (!target) return;
     event.preventDefault();
     event.stopImmediatePropagation();
-    launch(target,media ? source : undefined);
+    launch(target,media || background ? source : undefined);
   }
   let timer;
   function scan() {

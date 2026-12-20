@@ -9,12 +9,13 @@ function safe(value) {
     return /^https?:$/.test(url.protocol) && !url.username && !url.password;
   } catch { return false; }
 }
-function captureURL(links) {
-  return "mypins://capture?" + links.map(v => "url=" + encodeURIComponent(v)).join("&");
+function captureURL(links, source) {
+  const origin = safe(source) && source.length < 16384 && !links.includes(source) ? "&source=" + encodeURIComponent(source) : "";
+  return "mypins://capture?" + links.map(v => "url=" + encodeURIComponent(v)).join("&") + origin;
 }
-async function send(links) {
+async function send(links,source) {
   if (!links.length || !links.every(safe)) return message("Select a web page or image.");
-  let url = captureURL(links);
+  let url = captureURL(links,source);
   if (links.length > 180 || links.some(v=>v.length>=16384)) return message("Select fewer or shorter links.");
   try {
     if (url.length >= 32000) {
@@ -24,7 +25,8 @@ async function send(links) {
       await navigator.clipboard.writeText(text);
       const hash = new Uint8Array(await crypto.subtle.digest("SHA-256",bytes));
       const digest = Array.from(hash,b=>b.toString(16).padStart(2,"0")).join("");
-      url = captureURL([links[0]]) + "&batchDigest=" + digest;
+      url = captureURL([links[0]],source) + "&batchDigest=" + digest;
+      if (url.length>=32000) url = captureURL([links[0]]) + "&batchDigest=" + digest;
     }
     await api.tabs.create({url});
     message("Choose a collection in myPins to finish saving.");
@@ -34,7 +36,7 @@ async function start() {
   const [tab] = await api.tabs.query({active:true,currentWindow:true});
   get("page").disabled = !safe(tab.url);
   get("page").onclick = () => send([tab.url]);
-  get("save").onclick = () => send([...selected]);
+  get("save").onclick = () => send([...selected],tab.url);
   pageTools(tab);
   if (!safe(tab.url)) return message("Open a web page to select images.");
   const [{result}] = await api.scripting.executeScript({
@@ -123,7 +125,7 @@ async function start() {
     const count = selected.size;
     get("save").disabled = get("clear").disabled = !count;
     get("pick").disabled = !available;
-    const copy = captureURL([...selected]).length >= 32000;
+    const copy = captureURL([...selected],tab.url).length >= 32000;
     get("save").textContent = count ? (copy ? "Copy & Save (" : "Save Selected (") + count + ")" : "Save Selected";
     message(copy ? "Large selection. Copy & Save replaces your clipboard with these links." :
       visible ? visible + " items shown." : "No matching media on this page.");

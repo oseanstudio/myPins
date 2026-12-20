@@ -27,6 +27,7 @@ async function run() {
   assert.equal(buttons.length,27);
   controls.pick.onclick();
   await controls.save.onclick();
+  assert.equal(sent[0].searchParams.get("source"),"https://example.org/");
   assert.equal(sent[0].searchParams.getAll("url").length,27);
   controls.filter.value = "video";
   controls.filter.onchange();

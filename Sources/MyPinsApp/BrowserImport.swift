@@ -12,7 +12,7 @@ import MyPinsCore
 
     init(_ total: Int) { self.total = total }
 
-    func run(_ links: [URL], into destination: String?, store: ClipStore) async {
+    func run(_ links: [URL], into destination: String?, store: ClipStore, sourcePage: URL?) async {
         let library = store.vaultStatus?.vaultURL
         let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 360, height: 144),
                             styleMask: [.titled], backing: .buffered, defer: false)
@@ -25,7 +25,7 @@ import MyPinsCore
         for link in links {
             guard !stopped, !Task.isCancelled, store.isUnlocked, store.vaultStatus?.vaultURL == library else { break }
             current = link.host ?? "Web page"
-            if await store.savePost(rawURL: link.absoluteString, folder: destination) != nil { saved += 1 }
+            if await store.savePost(rawURL: link.absoluteString, folder: destination, sourcePage: sourcePage) != nil { saved += 1 }
             else { failed += 1 }
         }
         if saved != total {

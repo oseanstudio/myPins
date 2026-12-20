@@ -30,7 +30,7 @@ async function quickSaveFeed(page) {
   );
   await page.goto("https://x.com/test");
   await page.addScriptTag({
-    content: read("Browser/tools.js").replace(
+    content: read("Browser/tools.js").replaceAll(
       "location.href = destination",
       "window.captured = destination",
     ),
@@ -51,6 +51,25 @@ async function quickSaveFeed(page) {
     target.searchParams.get("source"),
     "https://x.com/artist/status/123",
   );
+  const bounds = await page.locator("img").boundingBox();
+  await page.locator("img").evaluate(img => {
+    img.style.pointerEvents = "none";
+    img.src = "https://images.example/behind.jpg";
+    const a = document.createElement("a");
+    a.href = "/unrelated";
+    const r = img.getBoundingClientRect();
+    a.style.cssText = "position:fixed;inset:"+r.top+"px auto auto "+r.left+"px;width:80px;height:80px";
+    document.body.append(a);
+  });
+  await page.keyboard.down("Alt");
+  await page.mouse.click(bounds.x+15,bounds.y+15,{button:"right"});
+  await page.keyboard.up("Alt");
+  assert.equal(new URL(await page.evaluate(()=>window.captured)).searchParams.get("url"),"https://images.example/behind.jpg");
+  await page.evaluate(() => {
+    document.body.insertAdjacentHTML("beforeend",'<div id="poster" style="width:60px;height:60px;background-image:url(https://images.example/css.jpg)"></div>');
+  });
+  await page.locator("#poster").click({button:"right",modifiers:["Alt"]});
+  assert.equal(new URL(await page.evaluate(()=>window.captured)).searchParams.get("url"),"https://images.example/css.jpg");
   await page.evaluate(() =>
     document.body.insertAdjacentHTML(
       "beforeend",
