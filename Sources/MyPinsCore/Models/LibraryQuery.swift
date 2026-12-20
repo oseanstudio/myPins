@@ -40,7 +40,7 @@ extension Clip {
     public static func agentReferences(_ pins: [Clip]) -> String {
         let records = pins.filter { $0.trashedAt == nil }.map { pin in
             var record = ["item": "mypins://item/" + pin.id.uuidString, "id": pin.id.uuidString,
-                          "title": String(pin.displayTitle.prefix(256))]
+                          "title": String(pin.title.prefix(256))]
             if let url = URL(string: pin.url), let host = url.host, !host.isEmpty,
                host.lowercased() != "clipboard.local", url.user == nil, url.password == nil,
                ["https", "http"].contains(url.scheme?.lowercased() ?? "") {

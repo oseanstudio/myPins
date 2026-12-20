@@ -1331,7 +1331,7 @@ final class MyPinsCoreTests: XCTestCase {
     @MainActor
     func testAgentReferencesContainStableIDsAndExcludePrivateFields() throws {
         let pin = Clip(url: "https://example.org/art", title: "Title\nSecond line", tags: ["secret"], notes: "secret")
-        let local = Clip(url: Clip.clipboardFileURL, title: "File")
+        let local = Clip(url: Clip.clipboardFileURL, postText: "secret")
         var trash = pin
         trash.trashedAt = Date()
         let value = Clip.agentReferences([pin, local, trash])
