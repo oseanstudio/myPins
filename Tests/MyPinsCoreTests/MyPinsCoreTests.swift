@@ -1494,6 +1494,65 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(direct.cardMedia(default: .title), hero)
     }
 
+    @MainActor
+    func testSnapshotQueueDeduplicatesRetriesAndCancels() async throws {
+        let queue = SnapshotQueue()
+        let job = SnapshotQueue.Job(Clip(url: "https://example.org"))
+        var attempts = 0
+        queue.enqueue([job, job]) { _ in
+            attempts += 1
+            return attempts == 1 ? .retry : .saved
+        }
+        queue.enqueue([job]) { _ in XCTFail("duplicate queued"); return .skipped }
+        for _ in 0..<100 where queue.completed == 0 {
+            try await Task.sleep(for: .milliseconds(40))
+        }
+        XCTAssertEqual(attempts, 2)
+        XCTAssertEqual(queue.total, 1)
+        XCTAssertEqual(queue.completed, 1)
+        XCTAssertEqual(queue.saved, 1)
+        queue.enqueue([job], explicit: true) { _ in
+            try? await Task.sleep(for: .seconds(5))
+            return .saved
+        }
+        await Task.yield()
+        queue.reset()
+        await Task.yield()
+        XCTAssertEqual(queue.total, 0)
+        XCTAssertEqual(queue.saved, 0)
+    }
+
+    func testSnapshotBackfillFiltersAndPreservesEdits() async throws {
+        let dir = try makeTempDir()
+        let index = try SearchIndex(databaseURL: dir.appendingPathComponent("index.sqlite"))
+        let vault = try EncryptedVault(vaultURL: dir.appendingPathComponent("Site"), keyStore: MemoryKeyStore())
+        let link = Clip(url: "http://example.org/article", title: "example.org")
+        let photo = try await vault.storeMedia(data: Data([4]), originalURL: link.url, mimeType: "image/jpeg")
+        var current = link
+        try current.setSnapshot(photo, matching: link, automatic: true, title: " Example page ")
+        XCTAssertEqual(current.title, "Example page")
+        XCTAssertNil(current.linkAppearance)
+        XCTAssertNil(current.cardMedia(default: .title))
+        XCTAssertFalse(WebSnapshot.eligible(current, style: .snapshot))
+        XCTAssertThrowsError(try current.setSnapshot(photo, matching: link, automatic: true))
+        var renamed = link
+        renamed.title = "Mine"
+        try renamed.setSnapshot(photo, matching: link, automatic: true, title: "Site title")
+        XCTAssertEqual(renamed.title, "Mine")
+        var hidden = Clip(url: "https://example.org/private")
+        hidden.linkAppearance = .title
+        var explicit = Clip(url: "https://example.org/another")
+        explicit.linkAppearance = .snapshot
+        let ignored = ["localhost", "localhost.local", "127.0.0.1", "[::1]", "192.168.1.2",
+                       "example.org:8080", "user:pass@example.org", "example.org/file.mp4"]
+            .map { Clip(url: "https://" + $0) }
+        try await index.replaceAll(with: [link, hidden, explicit] + ignored)
+        let all = await index.missingSnapshots(style: .snapshot)
+        XCTAssertEqual(Set(all.map(\.id)), [link.id, explicit.id])
+        let only = await index.missingSnapshots(style: .preview)
+        XCTAssertEqual(only.map(\.id), [explicit.id])
+    }
+
     func testWebsitePreviewEligibility() {
         var pin = Clip(url: "https://example.org/page")
         XCTAssertEqual(WebSnapshot.link(pin)?.host, "example.org")

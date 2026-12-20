@@ -43,16 +43,21 @@ extension Clip {
         return 4.0 / 3.0
     }
 
-    mutating func setSnapshot(_ value: ArchivedMedia, matching original: Clip) throws {
+    mutating func setSnapshot(_ value: ArchivedMedia, matching original: Clip, automatic: Bool = false, title pageTitle: String? = nil) throws {
         guard id == original.id, url == original.url, trashedAt == nil,
               websiteSnapshot == original.websiteSnapshot, linkAppearance == original.linkAppearance,
               value.originalURL == url, value.kind == .image else { throw PinEdit.Conflict.changed }
         websiteSnapshot = value
-        linkAppearance = .snapshot
+        if !automatic { linkAppearance = .snapshot }
+        if title == original.title, title.isEmpty || title == url || title == URL(string: url)?.host,
+           let text = pageTitle?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
+            title = String(text.prefix(512))
+        }
     }
 }
 
 struct LinkAppearancePicker: View {
+    @Binding var settings: Bool
     @AppStorage("linkAppearance") private var style = LinkAppearance.snapshot
     @AppStorage("linkSiteBadge") private var siteBadge = false
 
@@ -64,6 +69,7 @@ struct LinkAppearancePicker: View {
                 }
             }.pickerStyle(.inline)
             Toggle("Show Site Instead of Title", isOn: $siteBadge)
+            Button("Website Snapshots", systemImage: "camera") { settings = true }
         }
     }
 }

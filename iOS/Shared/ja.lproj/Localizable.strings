@@ -509,3 +509,7 @@
 "Automatic" = "自動";
 "Retake Snapshot" = "再撮影";
 "Capture Website" = "ウェブサイトを撮影";
+"Website Snapshots" = "サイトのスナップショット";
+"Automatically Capture Links" = "リンク先を自動撮影";
+"Capture new and visible links shown as website snapshots." = "サイトのスナップショットとして表示する新規リンクと表示中のリンクを撮影します。";
+"No Missing Snapshots" = "不足しているスナップショットはありません";

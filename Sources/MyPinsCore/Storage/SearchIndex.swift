@@ -453,6 +453,12 @@ public actor SearchIndex {
         return counts
     }
 
+    func missingSnapshots(style: LinkAppearance) -> [SnapshotQueue.Job] {
+        guard let indexed else { return [] }
+        return indexed.values.filter { WebSnapshot.eligible($0, style: style) }
+            .sorted { $0.savedAt > $1.savedAt }.map(SnapshotQueue.Job.init)
+    }
+
     func activePins(_ ids: [UUID]) -> [Clip] {
         ids.compactMap { indexed?[$0] }.filter { !$0.isArchived && $0.trashedAt == nil }
     }

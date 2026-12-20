@@ -1,11 +1,11 @@
-# Atlas workflow coverage in myPins 0.6.18
+# Atlas workflow coverage in myPins 0.6.19
 
 This is a release checklist for the [Atlas feature overview](https://atlasformac.com/) and [release notes](https://atlasformac.com/release-notes). See the [myPins guide](setup.md) for controls and setup.
 
 | Workflow | Available in myPins | Verification boundary |
 | --- | --- | --- |
 | Language | English, French, German, Spanish, Italian, Ukrainian, Simplified Chinese and Japanese in Settings and the mobile filter menu | Build checks cover bundled strings. Some generated status messages remain in English. Text fit needs device checks. |
-| Link cards | Library and per-pin style, title or site labels, 4:3 page captures, encrypted retakes, history | Captures require confirmation. There is no automatic crawl of saved URLs. |
+| Link cards | Library and per-pin style, title or site labels, 4:3 page captures, encrypted retakes, history | Automatic captures require one opt-in per library on each device. Backfill shows progress, skips existing snapshots and retries failures once. Pages requiring JavaScript may be incomplete. |
 | Browse | Grid, waterfall, justified rows, list, Infinity with mouse scrolling and pinch anchoring, canvas, per-library appearance, caption details and gallery positions | Layout tests cover phone and desktop sizes. Physical scrolling, pointer use and large-library performance need device checks. |
 | Collect | Nested collections, multiple memberships, tag folders, source groups, Links, Colors, Notes, Inbox, stacks, saved filters, undo and redo | Tests cover duplicate branches, counts, conflicting edits and moving pins out of Trash. |
 | Capture | Mac menu drops, browser picker, in-page Quick Save, selection notes, screenshot cropping and batch imports | Browser tests use fixtures and simulated extension APIs. The picker accepts up to 180 URLs. Signed-in sites may provide only a link. |

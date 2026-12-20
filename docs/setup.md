@@ -273,3 +273,9 @@ Choose Language in Settings on Mac or in the filter menu on iPhone and iPad. Sys
 Scroll with a Mac mouse or trackpad to move around Infinity. Pinch to zoom around the gesture. Use the scope button to reset the view.
 
 Open a playing video to continue from the preview position with its current mute setting. With the player focused, use comma and period to step back and forward one frame. Hold Shift with those keys to change speed between 0.25× and 2×. The buttons and speed menu work without a keyboard.
+
+### Website snapshots
+
+Under Layout → Link Previews → Website Snapshots, turn on Automatically Capture Links to capture new and visible links shown as snapshots. Each website sees the visit. myPins uses a private WebKit session without JavaScript and keeps the image in your encrypted library. The setting is local to this library and device.
+
+Use Capture Missing Snapshots to fill the library once. You can close the panel during capture and return for progress. Stop Snapshots cancels the queue and turns off automatic capture. Locking or switching libraries clears the queue. A failed page gets one retry. Use Retake Snapshot on a pin to refresh it manually.

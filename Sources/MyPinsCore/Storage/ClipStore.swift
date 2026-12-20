@@ -56,6 +56,7 @@ public struct AppPreferences: Codable, Sendable {
 /// PostExtractor (link/post/@username/media capture), and decrypted media previews.
 @MainActor
 public final class ClipStore: ObservableObject {
+    let snapshots = SnapshotQueue()
     let previewPlayback = PreviewPlayback()
     @Published private(set) var searches: [String:String] = [:]
     func saveSearch(_ name: String, query: String?) async {
@@ -309,6 +310,7 @@ public final class ClipStore: ObservableObject {
             useSecurityScope: useSecurityScopedVault, grantedFolder: grantedFolder
         )
         self.vault = newVault
+        snapshots.reset()
         appearance = LibraryAppearance.open(url, sort: preferences.sortMode)
         if let value = appearance.string(forKey: "browseSort"), let mode = SortMode(rawValue: value),
            SortMode.browseModes.contains(mode) {
@@ -327,6 +329,7 @@ public final class ClipStore: ObservableObject {
         #if os(macOS)
         assistant.stop()
         #endif
+        snapshots.reset()
         previewPlayback.clear()
         isUnlocked = false
         selecting = false
@@ -405,6 +408,7 @@ public final class ClipStore: ObservableObject {
             #if os(macOS)
             assistant.stop()
             #endif
+            self.snapshots.reset()
             self.previewPlayback.clear()
             self.isUnlocked = false
             try? await searchIndex.replaceAll(with: [])
@@ -873,6 +877,7 @@ public final class ClipStore: ObservableObject {
                 await refreshBoard(vault, ids: [clip.id])
                 #endif
                 await indexSavedClip(clip, in: vault)
+                if self.vault === vault && deferredURL == nil { scheduleSnapshot(clip) }
             }
             if let url = deferredURL {
                 pendingArchives += 1
@@ -934,7 +939,7 @@ public final class ClipStore: ObservableObject {
         do {
             if self.vault === vault { vaultRevision += 1 }
             guard let updated = try await vault.editClip(id: original.id, { clip in
-                clip.title = draft.title
+                if clip.title == original.title { clip.title = draft.title }
                 clip.postText = draft.postText
                 clip.rawExtractedText = draft.rawExtractedText
                 if clip.uploaderHandle == original.uploaderHandle {
@@ -948,6 +953,7 @@ public final class ClipStore: ObservableObject {
                 clip.archiveStatus = clip.media.isEmpty ? draft.archiveStatus : .complete
             }), self.vault === vault else { return }
             await indexSavedClip(updated, in: vault)
+            if self.vault === vault { scheduleSnapshot(updated) }
         } catch {
             if self.vault === vault { self.lastError = "Pin saved. Media archiving failed. \(error.localizedDescription)" }
         }
@@ -1072,23 +1078,51 @@ public final class ClipStore: ObservableObject {
         return (count, retained)
     }
 
-    func snapshot(_ clip: Clip) async -> Bool {
+    private var snapshotStyle: LinkAppearance {
+        appearance.string(forKey: "linkAppearance").flatMap(LinkAppearance.init(rawValue:)) ?? .snapshot
+    }
+
+    func missingSnapshots() async -> [SnapshotQueue.Job] {
+        guard isUnlocked else { return [] }
+        return await searchIndex.missingSnapshots(style: snapshotStyle)
+    }
+
+    func scheduleSnapshot(_ clip: Clip) {
+        guard isUnlocked, appearance.bool(forKey: "autoLinkSnapshots"),
+              WebSnapshot.eligible(clip, style: snapshotStyle) else { return }
+        startSnapshots([.init(clip)])
+    }
+
+    func startSnapshots(_ jobs: [SnapshotQueue.Job], explicit: Bool = false) {
+        guard isUnlocked, let vault else { return }
+        snapshots.enqueue(jobs, explicit: explicit) { [weak self] job in
+            guard let self, !Task.isCancelled, self.isUnlocked, self.vault === vault,
+                  let pin = await self.searchIndex.activePins([job.id]).first,
+                  self.vault === vault, !Task.isCancelled, job.url == pin.url,
+                  WebSnapshot.eligible(pin, style: self.snapshotStyle) else { return .skipped }
+            return await self.snapshot(pin, background: true) ? .saved : .retry
+        }
+    }
+
+    func snapshot(_ clip: Clip, background: Bool = false) async -> Bool {
         guard let vault, isUnlocked, let url = WebSnapshot.link(clip) else { return false }
         do {
-            let bytes = try await WebSnapshot.capture(url)
+            let result = try await WebSnapshot.capture(url)
+            if background && !WebSnapshot.eligible(clip, style: snapshotStyle) { return false }
             guard self.vault === vault, isUnlocked, !Task.isCancelled else { return false }
-            let media = try await vault.storeMedia(data: bytes, originalURL: clip.url,
+            let media = try await vault.storeMedia(data: result.bytes, originalURL: clip.url,
                 mimeType: "image/jpeg", originalFilename: "Website.jpg")
             guard self.vault === vault, isUnlocked, !Task.isCancelled else { return false }
             vaultRevision += 1
             guard let edit = try await vault.recordedEdit(id: clip.id, { current in
-                try current.setSnapshot(media, matching: clip)
+                if background && (current.isArchived || current.savedSnapshot != nil) { throw PinEdit.Conflict.changed }
+                try current.setSnapshot(media, matching: clip, automatic: background, title: result.title)
             }), self.vault === vault else { return false }
-            history.record(LibraryEdit(title: "Capture Website", pins: [edit]))
+            if !background { history.record(LibraryEdit(title: "Capture Website", pins: [edit])) }
             await indexSavedClip(edit.after, in: vault)
             return true
         } catch {
-            if self.vault === vault && !Task.isCancelled { lastError = error.localizedDescription }
+            if !background && self.vault === vault && !Task.isCancelled { lastError = error.localizedDescription }
             return false
         }
     }

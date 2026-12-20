@@ -509,7 +509,7 @@ struct PinsRootView: View {
             } else {
                 VStack(spacing: 0) {
                     HStack {
-                        GalleryControls(mode: $mode, size: $thumbnailSize, count: store.clips.count)
+                        GalleryControls(store: store, mode: $mode, size: $thumbnailSize, count: store.clips.count)
                         Button("Connected Folders", systemImage: "folder.badge.gearshape") { references = true }
                             .labelStyle(.iconOnly).buttonStyle(.borderless).help("Connected Folders and Eagle Libraries")
                             .sheet(isPresented: $references) {

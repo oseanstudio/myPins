@@ -509,3 +509,7 @@
 "Automatic" = "Автоматично";
 "Retake Snapshot" = "Зробити новий знімок";
 "Capture Website" = "Зробити знімок сайту";
+"Website Snapshots" = "Знімки сайтів";
+"Automatically Capture Links" = "Автоматично знімати сторінки";
+"Capture new and visible links shown as website snapshots." = "Знімати нові й видимі посилання в режимі знімків сайтів.";
+"No Missing Snapshots" = "Усі знімки на місці";

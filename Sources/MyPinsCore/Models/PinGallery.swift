@@ -66,6 +66,7 @@ public struct PinThumbnail: View {
     @AppStorage("linkAppearance") private var style = LinkAppearance.snapshot
     @AppStorage("linkSiteBadge") private var siteBadge = false
     @State private var image: CGImage?
+    @AppStorage("autoLinkSnapshots") private var automatic = false
     @State private var revision = 0
 
     public init(store: ClipStore, clip: Clip, report: @escaping (CGFloat) -> Void = { _ in }) {
@@ -110,6 +111,11 @@ public struct PinThumbnail: View {
                         .padding(7).frame(maxHeight: .infinity, alignment: .bottom)
                 }.allowsHitTesting(false)
             }
+        }
+        .task(id: automatic && WebSnapshot.eligible(clip, style: style) ? SnapshotQueue.Job(clip) : nil) {
+            guard automatic, WebSnapshot.eligible(clip, style: style) else { return }
+            do { try await Task.sleep(for: .milliseconds(550)) } catch { return }
+            store.scheduleSnapshot(clip)
         }
         .onReceive(store.thumbnailRefresh) { id in if id == clip.id { revision += 1 } }
         .task(id: (cover?.thumbnailID ?? "") + String(revision)) {
@@ -570,6 +576,8 @@ public struct PinCaption: View {
 }
 
 public struct GalleryControls: View {
+    let store: ClipStore
+    @State private var snapshotSettings = false
     @AppStorage("keepCollectionView") private var keepCollectionView = true
     @AppStorage("previewOnHover") private var previews = true
     @AppStorage("previewAlways") private var always = false
@@ -584,7 +592,8 @@ public struct GalleryControls: View {
     let count: Int
     private var displayed: GalleryViewMode { mode.available(for: count) }
 
-    public init(mode: Binding<GalleryViewMode>, size: Binding<Double>, count: Int) {
+    public init(store: ClipStore, mode: Binding<GalleryViewMode>, size: Binding<Double>, count: Int) {
+        self.store = store
         self.count = count
         _mode = mode
         _size = size
@@ -605,7 +614,7 @@ public struct GalleryControls: View {
                 Toggle("Sound on Hover", isOn: $sound).disabled(!previews && !always)
                 #endif
                 Toggle("Keep View When Switching Collections", isOn: $keepCollectionView)
-                LinkAppearancePicker()
+                LinkAppearancePicker(settings: $snapshotSettings)
                 Toggle("Show Captions", isOn: $captions)
                 if captions {
                     Picker("Caption Detail", selection: $detail) {
@@ -634,6 +643,9 @@ public struct GalleryControls: View {
                     .frame(maxWidth: 150).accessibilityLabel("Thumbnail size")
                 Image(systemName: "square").foregroundStyle(.secondary)
             }
+        }
+        .sheet(isPresented: $snapshotSettings) {
+            SnapshotSettings(queue: store.snapshots, store: store).defaultAppStorage(store.appearance)
         }
         .font(.callout)
         .padding(.horizontal, 12).padding(.vertical, 6)
