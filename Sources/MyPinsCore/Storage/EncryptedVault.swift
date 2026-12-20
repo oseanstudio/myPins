@@ -94,6 +94,7 @@ public enum EncryptedVaultError: Error, LocalizedError {
 /// Manages a local or synced encrypted vault directory.
 /// Every clip JSON and media binary is AES-256-GCM encrypted before being written to disk/iCloud.
 public actor EncryptedVault {
+    var verifiedCopies = Set<OfflineStamp>()
     public let vaultURL: URL
     public let locationKind: VaultLocationKind
     private let keyStore: KeyStoreProtocol
@@ -679,8 +680,9 @@ public actor EncryptedVault {
     private func canvasData(at url: URL) throws -> Data? {
         guard let masterKey else { throw EncryptedVaultError.vaultLocked }
         let placeholder = vaultURL.appendingPathComponent("." + url.lastPathComponent + ".icloud")
-        let pending = (try? url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey])
-            .ubiquitousItemDownloadingStatus) == .notDownloaded
+        let state = try? url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey]).ubiquitousItemDownloadingStatus
+        if state == .downloaded { try? fileManager.startDownloadingUbiquitousItem(at: url) }
+        let pending = state == .notDownloaded
         if pending || fileManager.fileExists(atPath: placeholder.path) {
             if pending { try fileManager.startDownloadingUbiquitousItem(at: url) }
             else { try triggerUbiquitousDownloadIfNeeded(at: url) }
@@ -934,7 +936,13 @@ public actor EncryptedVault {
                 continue
             }
             guard !name.hasPrefix("."), name.hasSuffix(".clip.enc") else { continue }
-            if (try? url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey]).ubiquitousItemDownloadingStatus) == .notDownloaded {
+            let state = try? url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey]).ubiquitousItemDownloadingStatus
+            if state == .downloaded {
+                // A readable local revision may still be behind iCloud.
+                downloadsPending = true
+                try? fileManager.startDownloadingUbiquitousItem(at: url)
+            }
+            if state == .notDownloaded {
                 downloadsPending = true
                 try? fileManager.startDownloadingUbiquitousItem(at: url)
                 if let cached = cachedClip(name) { clips.append(cached) }

@@ -1063,6 +1063,36 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertFalse(pin.isArchived)
     }
 
+    func testOfflineMirrorRechecksSameSizeAndDateAfterReplacement() throws {
+        let source = try makeTempDir()
+        let copy = try makeTempDir()
+        let fm = FileManager.default
+        for dir in ["clips", "media"] {
+            try fm.createDirectory(at: source.appendingPathComponent(dir), withIntermediateDirectories: true)
+        }
+        try Data([1]).write(to: source.appendingPathComponent("vault-meta.json"))
+        let path = "clips/sample.clip.enc"
+        let url = source.appendingPathComponent(path)
+        let cached = copy.appendingPathComponent(path)
+        let date = Date(timeIntervalSince1970: 1700000000)
+        func replace(_ target: URL, byte: UInt8) throws {
+            try Data([byte]).write(to: target, options: .atomic)
+            try fm.setAttributes([.modificationDate: date], ofItemAtPath: target.path)
+        }
+        try replace(url, byte: 1)
+        XCTAssertTrue(try EncryptedVault.mirror(from: source, to: copy))
+        var verified = Set<OfflineStamp>()
+        XCTAssertTrue(try EncryptedVault.mirror(from: source, to: copy, previous: [], verified: &verified))
+        XCTAssertFalse(verified.isEmpty)
+        try replace(url, byte: 2)
+        var next = Set<OfflineStamp>()
+        XCTAssertTrue(try EncryptedVault.mirror(from: source, to: copy, previous: verified, verified: &next))
+        XCTAssertEqual(try Data(contentsOf: cached), Data([2]))
+        try replace(cached, byte: 3)
+        XCTAssertTrue(try EncryptedVault.mirror(from: source, to: copy))
+        XCTAssertEqual(try Data(contentsOf: cached), Data([2]))
+    }
+
     func testWideGalleryGapsFitNarrowWindows() {
         for mode in GalleryViewMode.allCases {
             let engine = GalleryLayoutEngine(mode: mode, metrics: .init(targetSize: 72, spacing: 96))

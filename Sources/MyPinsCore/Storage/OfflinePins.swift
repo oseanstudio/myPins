@@ -1,5 +1,32 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
+import Darwin
+
+// Modification times can be preserved by a file provider even when bytes change.
+// Include both files' identities and change times, in memory only.
+struct OfflineStamp: Hashable, Sendable {
+    private struct Revision: Hashable, Sendable {
+        let inode: UInt64
+        let seconds: Int
+        let nanos: Int
+        init?(_ url: URL) {
+            var info = stat()
+            guard lstat(url.path, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else { return nil }
+            inode = UInt64(info.st_ino)
+            seconds = Int(info.st_ctimespec.tv_sec)
+            nanos = Int(info.st_ctimespec.tv_nsec)
+        }
+    }
+    private let path: String
+    private let source: Revision
+    private let copy: Revision
+    init?(_ url: URL, _ target: URL) {
+        guard let source = Revision(url), let copy = Revision(target) else { return nil }
+        self.source = source
+        self.copy = copy
+        path = url.path
+    }
+}
 
 extension EncryptedVault {
     var offlineDirectory: URL {
@@ -12,12 +39,23 @@ extension EncryptedVault {
         guard locationKind == .iCloudDrive, isUnlocked else { return false }
         let root = vaultURL
         let target = offlineDirectory
-        return try await Task.detached(priority: .utility) {
-            try Self.mirror(from: root, to: target)
+        let previous = verifiedCopies
+        let (ready, verified) = try await Task.detached(priority: .utility) {
+            var verified = Set<OfflineStamp>()
+            let ready = try Self.mirror(from: root, to: target, previous: previous, verified: &verified)
+            return (ready, verified)
         }.value
+        verifiedCopies = verified
+        return ready
     }
 
     static func mirror(from root: URL, to destination: URL) throws -> Bool {
+        var verified = Set<OfflineStamp>()
+        return try mirror(from: root, to: destination, previous: [], verified: &verified)
+    }
+
+    static func mirror(from root: URL, to destination: URL, previous: Set<OfflineStamp>,
+                       verified: inout Set<OfflineStamp>) throws -> Bool {
         let fm = FileManager.default
         let access = VaultFileAccess(coordinated: true)
         var ready = true
@@ -50,9 +88,28 @@ extension EncryptedVault {
                 }
                 guard values.isRegularFile == true else { continue }
                 let target = local.appendingPathComponent(name)
+                if values.ubiquitousItemDownloadingStatus == .downloaded, directory != "media" {
+                    ready = false
+                    try? fm.startDownloadingUbiquitousItem(at: item)
+                    if fm.fileExists(atPath: target.path) { continue }
+                }
                 if let date = values.contentModificationDate,
                    let saved = try? target.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]),
-                   saved.fileSize == values.fileSize, saved.contentModificationDate == date { continue }
+                   saved.fileSize == values.fileSize, saved.contentModificationDate == date {
+                    // Media filenames are immutable. Check mutable metadata once per revision.
+                    if directory == "media" { continue }
+                    if let stamp = OfflineStamp(item, target) {
+                        if previous.contains(stamp) {
+                            verified.insert(stamp)
+                            continue
+                        }
+                        if let localBytes = try? Data(contentsOf: target),
+                           let cloudBytes = try? access.data(at: item), localBytes == cloudBytes {
+                            verified.insert(stamp)
+                            continue
+                        }
+                    }
+                }
                 do {
                     let data = try access.data(at: item)
                     try data.write(to: target, options: .atomic)
