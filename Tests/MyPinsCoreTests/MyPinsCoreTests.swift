@@ -2,6 +2,7 @@
 
 import CryptoKit
 import CoreImage
+import WebKit
 import Foundation
 import SQLite3
 import XCTest
@@ -1551,6 +1552,42 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(Set(all.map(\.id)), [link.id, explicit.id])
         let only = await index.missingSnapshots(style: .preview)
         XCTAssertEqual(only.map(\.id), [explicit.id])
+    }
+
+    @MainActor
+    func testWebKitRendersPrivateLinkCardAtFourByThree() async throws {
+        _ = NSApplication.shared
+        let page = WebSnapshot.makePage()
+        XCTAssertFalse(page.configuration.websiteDataStore.isPersistent)
+        page.loadHTMLString("""
+            <html><head><title>Local Fixture</title></head>
+            <body style="margin:0;background:#123456"><div style="width:50%;height:400px;background:#f04020"></div>
+            <script>document.title='Unexpected script execution'</script></body></html>
+            """, baseURL: nil)
+        for _ in 0..<80 {
+            if !page.isLoading && page.title != nil { break }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        try await Task.sleep(for: .milliseconds(300))
+        let result = try await WebSnapshot.render(page)
+        XCTAssertEqual(result.title, "Local Fixture")
+        let image = try XCTUnwrap(NSBitmapImageRep(data: result.bytes))
+        XCTAssertEqual(image.pixelsWide * 3, image.pixelsHigh * 4)
+        XCTAssertGreaterThanOrEqual(image.pixelsWide, 1100)
+    }
+
+    func testSnapshotRejectsBlankPagesAndUpgradesHTTP() throws {
+        let url = try XCTUnwrap(URL(string: "http://example.org:80/a%20b?c=2#test"))
+        XCTAssertEqual(WebSnapshot.pageURL(url)?.absoluteString, "https://example.org/a%20b?c=2#test")
+        let context = try XCTUnwrap(CGContext(data: nil, width: 192, height: 144, bitsPerComponent: 8,
+            bytesPerRow: 768, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setFillColor(gray: 1, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: 192, height: 144))
+        XCTAssertFalse(WebSnapshot.hasContent(try XCTUnwrap(context.makeImage())))
+        context.setFillColor(gray: 0, alpha: 1)
+        context.fill(CGRect(x: 14, y: 35, width: 140, height: 6))
+        XCTAssertTrue(WebSnapshot.hasContent(try XCTUnwrap(context.makeImage())))
     }
 
     func testWebsitePreviewEligibility() {

@@ -26,6 +26,32 @@ enum WebSnapshot {
         return true
     }
 
+    static func pageURL(_ url: URL) -> URL? {
+        guard permits(url), var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+        if parts.scheme?.lowercased() == "http" {
+            parts.scheme = "https"
+            if parts.port == 80 { parts.port = nil }
+        }
+        return parts.url
+    }
+
+    // A completed WebKit navigation can still return an empty surface.
+    static func hasContent(_ image: CGImage) -> Bool {
+        guard let sample = CGContext(data: nil, width: 96, height: 72, bitsPerComponent: 8,
+                                     bytesPerRow: 384, space: CGColorSpaceCreateDeviceRGB(),
+                                     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let memory = sample.data else { return false }
+        sample.interpolationQuality = .high
+        sample.draw(image, in: CGRect(x: 0, y: 0, width: 96, height: 72))
+        let bytes = memory.assumingMemoryBound(to: UInt8.self)
+        for i in stride(from: 4, to: 96 * 72 * 4, by: 4) {
+            for channel in 0..<4 where abs(Int(bytes[i + channel]) - Int(bytes[channel])) > 3 {
+                return true
+            }
+        }
+        return false
+    }
+
     static func eligible(_ pin: Clip, style: LinkAppearance) -> Bool {
         guard !pin.isArchived, pin.savedSnapshot == nil, (pin.linkAppearance ?? style) == .snapshot,
               let url = link(pin), permits(url),
@@ -56,16 +82,21 @@ enum WebSnapshot {
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { failed = true }
     }
 
-    @MainActor static func capture(_ url: URL) async throws -> (bytes: Data, title: String?) {
+    @MainActor static func makePage() -> WKWebView {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         config.defaultWebpagePreferences.allowsContentJavaScript = false
         config.mediaTypesRequiringUserActionForPlayback = .all
-        let page = WKWebView(frame: CGRect(x: 0, y: 0, width: 1100, height: 825), configuration: config)
+        return WKWebView(frame: CGRect(x: 0, y: 0, width: 1100, height: 825), configuration: config)
+    }
+
+    @MainActor static func capture(_ url: URL) async throws -> (bytes: Data, title: String?) {
+        guard let address = pageURL(url) else { throw URLError(.unsupportedURL) }
+        let page = makePage()
         let navigation = Navigation()
         page.navigationDelegate = navigation
         defer { page.stopLoading() }
-        page.load(URLRequest(url: url, timeoutInterval: 12))
+        page.load(URLRequest(url: address, timeoutInterval: 12))
         for _ in 0..<60 {
             try await Task.sleep(for: .milliseconds(250))
             if navigation.failed || navigation.finished { break }
@@ -73,13 +104,21 @@ enum WebSnapshot {
         try await Task.sleep(for: .milliseconds(300))
         guard navigation.finished, !navigation.failed, !page.isLoading,
               let final = page.url, permits(final) else { throw URLError(.cannotLoadFromNetwork) }
+        return try await render(page)
+    }
+
+    @MainActor static func render(_ page: WKWebView) async throws -> (bytes: Data, title: String?) {
         let options = WKSnapshotConfiguration()
         options.snapshotWidth = 1100
         let image = try await page.takeSnapshot(configuration: options)
         #if os(macOS)
+        guard let pixels = image.cgImage(forProposedRect: nil, context: nil, hints: nil), hasContent(pixels) else {
+            throw URLError(.cannotDecodeContentData)
+        }
         let data = image.tiffRepresentation.flatMap { NSBitmapImageRep(data: $0) }?
             .representation(using: .jpeg, properties: [.compressionFactor: 0.86])
         #else
+        guard let pixels = image.cgImage, hasContent(pixels) else { throw URLError(.cannotDecodeContentData) }
         let data = image.jpegData(compressionQuality: 0.86)
         #endif
         guard let data else { throw URLError(.cannotDecodeContentData) }
