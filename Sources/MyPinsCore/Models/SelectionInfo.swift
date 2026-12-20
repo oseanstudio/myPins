@@ -64,6 +64,7 @@ struct SelectionInfo: View {
     @ObservedObject var store: ClipStore
     @Environment(\.dismiss) private var dismiss
     @State private var editing = false
+    @State private var renameSelection = [Clip]()
     @State private var fields: [CameraField] = []
     @State private var working = false
     @State private var failure = ""
@@ -84,6 +85,7 @@ struct SelectionInfo: View {
                     Section {
                         PinThumbnail(store: store, clip: single).frame(maxWidth: .infinity).frame(height: 160)
                         Text(single.displayTitle).font(.headline).textSelection(.enabled)
+                            .onTapGesture(count: 2) { if canEdit { renameSelection = [single] } }
                         if let author = single.uploaderDisplayName ?? single.uploaderHandle { LabeledContent("Author", value: author) }
                         LabeledContent("Saved", value: single.savedAt.formatted())
                         if let seconds = single.playbackDuration { LabeledContent("Duration", value: String(format: "%.1f s", seconds)) }
@@ -127,6 +129,7 @@ struct SelectionInfo: View {
                             }
                             .keyboardShortcut("v", modifiers: [.command,.shift])
                         }
+                        Button("Rename", systemImage: "text.cursor") { renameSelection = pins }
                         Button("Edit Details", systemImage: "pencil") { editing = true }
                         Menu("Move to Collection", systemImage: "folder") {
                             Button("Inbox") { move(pins, nil) }
@@ -165,6 +168,7 @@ struct SelectionInfo: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: { Text(pendingTags.joined(separator: ", ")) }
+        .renamePinsSheet($renameSelection, store: store)
         .sheet(isPresented: $editing, onDismiss: { if !store.selecting { dismiss() } }) { PinEditor(store: store, pins: pins) }
         .task(id: single?.id) {
             fields = []

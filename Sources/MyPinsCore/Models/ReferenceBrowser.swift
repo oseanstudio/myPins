@@ -188,7 +188,6 @@ public struct ReferenceBrowser<PickerView: View>: View {
     @State private var selected = Set<URL>()
     @State private var renameItems = [ReferenceItem]()
     @State private var naming = false
-    @State private var renaming: ReferenceItem?
     @State private var newName = ""
     @State private var dragToken = UUID()
     @State private var preview: URL?
@@ -312,7 +311,7 @@ public struct ReferenceBrowser<PickerView: View>: View {
 
     private enum Change: Sendable {
         case create(String, String?)
-        case move(ReferenceItem, String?, String?)
+        case move(ReferenceItem, String?)
         case undo([ReferenceFiles.Move])
     }
 
@@ -327,8 +326,8 @@ public struct ReferenceBrowser<PickerView: View>: View {
                 switch action {
                 case let .create(name, parent):
                     return ([], try files.create(name, under: parent))
-                case let .move(item, path, name):
-                    return ([try files.move(item, into: path, rename: name)], nil)
+                case let .move(item, path):
+                    return ([try files.move(item, into: path)], nil)
                 case let .undo(move):
                     try files.undo(move)
                     return ([], nil)
@@ -350,15 +349,14 @@ public struct ReferenceBrowser<PickerView: View>: View {
         }
     }
 
-    private func startNaming(_ file: ReferenceItem?) {
-        renaming = file
-        newName = file?.id.deletingPathExtension().lastPathComponent ?? ""
+    private func startNaming() {
+        newName = ""
         naming = true
     }
 
     @ViewBuilder private var fileCommands: some View {
         Button("Copy Files Here…", systemImage: "doc.on.doc") { copying = true }
-        Button("New Folder…", systemImage: "folder.badge.plus") { startNaming(nil) }
+        Button("New Folder…", systemImage: "folder.badge.plus") { startNaming() }
         #if os(macOS)
         Button("Paste Files", systemImage: "doc.on.clipboard") {
             let files = NSPasteboard.general.readObjects(forClasses: [NSURL.self],
@@ -390,7 +388,7 @@ public struct ReferenceBrowser<PickerView: View>: View {
                   token.hasPrefix(dragToken.uuidString + ":"),
                   let item = items.first(where: { dragID($0) == token }),
                   item.folders.first != path else { return false }
-            change(.move(item, path, nil))
+            change(.move(item, path))
             return true
         }
     }
@@ -435,7 +433,7 @@ public struct ReferenceBrowser<PickerView: View>: View {
                     .disabled(filtered.isEmpty || searching)
                 destination(nil, title: folder?.lastPathComponent ?? AppLanguage.text("All"))
                 ForEach(folders, id: \.self) { path in destination(path, title: path) }
-                Button("New Folder…", systemImage: "folder.badge.plus") { startNaming(nil) }
+                Button("New Folder…", systemImage: "folder.badge.plus") { startNaming() }
                     .labelStyle(.iconOnly)
             }.buttonStyle(.bordered).padding(.horizontal)
         }.frame(height: 42).disabled(importing != nil)
@@ -457,16 +455,21 @@ public struct ReferenceBrowser<PickerView: View>: View {
                     }
             }.buttonStyle(.plain).accessibilityLabel(item.title)
                 .accessibilityAddTraits(selected.contains(item.id) ? .isSelected : [])
+                .contextMenu {
+                    Button("Rename", systemImage: "text.cursor") {
+                        renameItems = selected.contains(item.id) ? filtered.filter { selected.contains($0.id) } : [item]
+                    }
+                }
         } else if writable {
             tile.draggable(dragID(item))
                 .contextMenu {
-                    Button("Rename", systemImage: "pencil") { startNaming(item) }
+                    Button("Rename", systemImage: "pencil") { renameItems = [item] }
                     Menu("Move to Folder", systemImage: "folder") {
                         if item.folders.first != nil, let folder {
-                            Button(folder.lastPathComponent) { change(.move(item, nil, nil)) }
+                            Button(folder.lastPathComponent) { change(.move(item, nil)) }
                         }
                         ForEach(folders.filter { $0 != item.folders.first }, id: \.self) { path in
-                            Button(path) { change(.move(item, path, nil)) }
+                            Button(path) { change(.move(item, path)) }
                         }
                     }
                     Button("Refresh Thumbnail", systemImage: "arrow.clockwise") { refresh = UUID() }
@@ -565,12 +568,11 @@ public struct ReferenceBrowser<PickerView: View>: View {
                 open(urls)
                 return true
             }
-            .alert(LocalizedStringKey(renaming == nil ? "New Folder" : "Rename"), isPresented: $naming) {
-                TextField(renaming == nil ? AppLanguage.text("Folder Name") : AppLanguage.text("Rename"), text: $newName)
+            .alert("New Folder", isPresented: $naming) {
+                TextField("Folder Name", text: $newName)
                 Button("Cancel", role: .cancel) {}
                 Button("Save") {
-                    if let item = renaming { change(.move(item, item.folders.first, newName)) }
-                    else { change(.create(newName, collection)) }
+                    change(.create(newName, collection))
                 }.disabled(newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             .searchable(text: $search)

@@ -92,6 +92,12 @@ enum MyPinsEntryPoint {
         editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         editItem.submenu = editMenu
         menu.addItem(editItem)
+
+        let viewItem = NSMenuItem()
+        let viewMenu = NSMenu(title: "View")
+        viewMenu.addItem(withTitle: AppLanguage.text("Rename") + "…", action: #selector(AppDelegate.renamePins(_:)), keyEquivalent: "")
+        viewItem.submenu = viewMenu
+        menu.addItem(viewItem)
         return menu
     }
 }
@@ -104,7 +110,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return true
     }
 
+    private var renameTargets: [Clip] {
+        guard canEditLibrary, !libraryNavigation.showSettings, let store, store.selectedFilter != .trash else { return [] }
+        if let pin = libraryNavigation.selectedClip {
+            let current = store.clips.first { $0.id == pin.id } ?? store.recentClips.first { $0.id == pin.id } ?? pin
+            return current.trashedAt == nil ? [current] : []
+        }
+        guard store.selecting, !store.selection.isEmpty else { return [] }
+        return store.clips.filter { store.selection.contains($0.id) && $0.trashedAt == nil }
+    }
+
+    @objc func renamePins(_ sender: Any?) {
+        let pins = renameTargets
+        if !pins.isEmpty { libraryNavigation.renameSelection = pins }
+    }
+
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(renamePins(_:)) { return !renameTargets.isEmpty }
         let redo = item.action == #selector(redo(_:))
         guard redo || item.action == #selector(undo(_:)) else { return true }
         let title = redo ? store?.redoTitle : store?.undoTitle

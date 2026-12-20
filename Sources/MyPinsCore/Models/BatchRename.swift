@@ -109,3 +109,13 @@ struct RenamePins: View {
         .onChange(of: store.isUnlocked) { _, unlocked in if !unlocked { dismiss() } }
     }
 }
+
+public extension View {
+    func renamePinsSheet(_ selection: Binding<[Clip]>, store: ClipStore) -> some View {
+        sheet(isPresented: Binding(get: { !selection.wrappedValue.isEmpty }, set: {
+            if !$0 { selection.wrappedValue = [] }
+        })) {
+            RenamePins(store: store, pins: selection.wrappedValue)
+        }
+    }
+}

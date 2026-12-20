@@ -290,6 +290,12 @@ Under Layout → Link Previews → Website Snapshots, turn on Automatically Capt
 
 Use Capture Missing Snapshots to fill the library once. You can close the panel during capture and return for progress. Stop Snapshots cancels the queue and turns off automatic capture. Locking or switching libraries clears the queue. A failed page gets one retry. Use Retake Snapshot on a pin to refresh it manually.
 
+### Renaming files
+
+Select pins and choose **Rename** from the selection menu, or right-click or long-press a selected pin. On Mac, you can also use **View → Rename** or double-click the title of a single pin in Info. Review the preview before saving. The gallery order determines the numbering, even if you selected the pins in a different order. For example, a pin called `Study 001` with two files might export as `Study 001 - 01.JPG` and `Study 001 - 02.mov`. Undo and Redo apply to the rename together. The encrypted files keep their storage names.
+
+In an ordinary connected folder, choose **Select**, pick the files, then choose **Rename**. This changes the files on disk. Existing names block the batch before the first move. Folder **Undo** checks the identity of each file and whether its old name is available before reversing the batch. Changes made by another app during a rename can interrupt it. Check the files if myPins reports that it could not reverse every change.
+
 ### Sharing pins
 
 Right-click a pin on Mac or hold it on iPhone or iPad and choose **Share Pins…**. For several pins, select them first, then choose **Share Pins…** in the selection menu or Quick Actions. Mac shows available sharing services and **More…**. On iPhone and iPad, tap **Share Pins…** in the preview to open the system share sheet.

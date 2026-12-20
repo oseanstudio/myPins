@@ -11,6 +11,7 @@ final class PinsNavigation {
     var showSettings = false
     var showCanvas = false
     var selectedClip: Clip?
+    var renameSelection = [Clip]()
 }
 
 struct PinsRootView: View {
@@ -89,7 +90,9 @@ struct PinsRootView: View {
                     .allowsHitTesting(false)
             }
         }
+        .renamePinsSheet(Binding(get: { navigation.renameSelection }, set: { navigation.renameSelection = $0 }), store: store)
         .onChange(of: store.vaultStatus?.vaultURL) { _, _ in
+            navigation.renameSelection = []
             navigation.selectedClip = nil
             draft.overrideFolder = false
             draft.folder = nil

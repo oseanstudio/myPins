@@ -262,9 +262,7 @@ struct BatchBar: View {
             }.disabled(ids.isEmpty).fixedSize()
         }
         .sheet(isPresented: $transferring) { LibraryTransfer(store: store, pins: pins) }
-        .sheet(isPresented: Binding(get: { !renameSelection.isEmpty }, set: { if !$0 { renameSelection = [] } })) {
-            RenamePins(store: store, pins: renameSelection)
-        }
+        .renamePinsSheet($renameSelection, store: store)
         .sheet(isPresented: $sharingFiles) { ShareOriginals(store: store, pins: pins) }
         .alert("New Stack", isPresented: $namingStack) {
             TextField("Stack name", text: $stackName)

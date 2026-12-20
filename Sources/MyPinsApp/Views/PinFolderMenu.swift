@@ -82,6 +82,7 @@ private struct PinFolderMenu: ViewModifier {
     @State private var showsNewFolder = false
     @State private var editing = false
     @State private var sharingPin = false
+    @State private var renameSelection = [Clip]()
     @State private var transfer: [Clip]?
     @State private var captureWebsite = false
 
@@ -108,6 +109,7 @@ private struct PinFolderMenu: ViewModifier {
                 }
                 Button("Edit Pin…", systemImage: "pencil") { editing = true }
                 if clip.trashedAt == nil {
+                    Button("Rename", systemImage: "text.cursor") { renameSelection = store.transferSelection(for: clip) }
                     Button("Transfer to Library…", systemImage: "folder.badge.arrow.forward") {
                         transfer = store.transferSelection(for: clip)
                     }.disabled(store.isBusy)
@@ -176,6 +178,7 @@ private struct PinFolderMenu: ViewModifier {
             }
             .pinTransferSheet($transfer, store: store)
             .snapshotConfirmation($captureWebsite, clip: clip, store: store)
+            .renamePinsSheet($renameSelection, store: store)
             .sheet(isPresented: $sharingPin) { ShareOriginals(store: store, pins: [clip]) }
             .sheet(isPresented: $editing) { PinEditor(store: store, pins: [clip]) }
             .newFolderAlert(visible: $showsNewFolder, name: $newFolderName, choose: move)

@@ -1,4 +1,4 @@
-# Atlas workflow coverage in myPins 0.6.24
+# Atlas workflow coverage in myPins 0.6.25
 
 This is a release checklist for the [Atlas feature overview](https://atlasformac.com/) and [release notes](https://atlasformac.com/release-notes). See the [myPins guide](setup.md) for controls and setup.
 
@@ -10,6 +10,7 @@ This is a release checklist for the [Atlas feature overview](https://atlasformac
 | Collect | Nested collections, multiple memberships, tag folders, source groups, Links, Colors, Notes, Inbox, stacks, saved filters, undo and redo | Tests cover duplicate branches, counts, conflicting edits and moving pins out of Trash. |
 | Capture | Mac menu drops, browser picker, in-page Quick Save, selection notes, cropped and full-page screenshots with source links and batch imports | Browser tests use fixtures and simulated extension APIs. The picker accepts up to 180 URLs. Signed-in sites may provide only a link. |
 | Share | Pin menus, multi-selection and Quick Actions share attachments, web links and text notes. Mac offers compatible AirDrop, Mail and Messages services. | Verify delivery with an actual recipient separately. Private tags and notes are excluded from this action. Share References includes metadata. |
+| Rename | Numbered previews in gallery order, individual file extensions, connected-folder undo and vault history | Tests cover exported file bytes and names, collision preflight and grouped undo. File provider behavior needs device checks. |
 | View and edit | PDFs, inline video previews with playback handoff, precision scrubbing, frame capture, covers, Quick Look, slideshows, crop and rotate | Crop and rotation can update an attachment with an encrypted original or save a copy. Quick Look displays the first attachment. Live, encrypted and discontinuous HLS are excluded. |
 | Search | Quick Actions pin results, text, OCR, labels, colors, site, source, duration, dimensions and similarity | New palettes rank hex matches by pixel coverage. Older ones use swatch order. Recognition depends on media availability and device support. |
 | Storage | Encrypted local and iCloud Drive vaults, nested folder import, connected folder copy, move, rename and undo, Eagle browsing, pin and collection tree transfers | Finder tags are read on Mac. File changes affect the original connected folder. File provider and offline drive behavior need device checks. LiveContainer may require a first folder grant. A successful package build cannot verify two-device sync. |

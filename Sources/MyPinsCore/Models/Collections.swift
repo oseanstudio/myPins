@@ -248,11 +248,13 @@ private struct MobilePinActions: ViewModifier {
     @State private var transfer: [Clip]?
     @State private var captureWebsite = false
     @State private var sharingPin = false
+    @State private var renameSelection = [Clip]()
 
     func body(content: Content) -> some View {
         content.contextMenu {
             LinkCardMenu(clip: clip, store: store, capture: $captureWebsite)
             if clip.trashedAt == nil {
+                Button("Rename", systemImage: "text.cursor") { renameSelection = store.transferSelection(for: clip) }
                 Button("Transfer to Library…", systemImage: "folder.badge.arrow.forward") {
                     transfer = store.transferSelection(for: clip)
                 }.disabled(store.isBusy)
@@ -290,6 +292,7 @@ private struct MobilePinActions: ViewModifier {
                 }
             }
         }.pinTransferSheet($transfer, store: store)
+        .renamePinsSheet($renameSelection, store: store)
         .sheet(isPresented: $sharingPin) { ShareOriginals(store: store, pins: [clip]) }
         .snapshotConfirmation($captureWebsite, clip: clip, store: store)
     }
