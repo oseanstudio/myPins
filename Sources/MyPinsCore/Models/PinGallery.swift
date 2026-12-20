@@ -65,6 +65,14 @@ public struct PinThumbnail: View {
     let report: (CGFloat) -> Void
     @AppStorage("linkAppearance") private var style = LinkAppearance.snapshot
     @AppStorage("linkSiteBadge") private var siteBadge = false
+    @AppStorage("galleryCaptions") private var showsCaptions = true
+    private var showLinkOverlay: Bool {
+        #if os(iOS)
+        return siteBadge || !showsCaptions
+        #else
+        return true
+        #endif
+    }
     @State private var image: CGImage?
     @AppStorage("autoLinkSnapshots") private var automatic = false
     @State private var revision = 0
@@ -101,7 +109,7 @@ public struct PinThumbnail: View {
         }
         .clipped()
         .overlay(alignment: .bottomLeading) {
-            if let site = clip.siteName, image != nil, cover != nil {
+            if showLinkOverlay, let site = clip.siteName, image != nil, cover != nil {
                 GeometryReader { proxy in
                     Text(siteBadge ? site : clip.displayTitle)
                         .font(.caption.weight(.medium)).foregroundStyle(.white).lineLimit(1)

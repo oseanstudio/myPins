@@ -526,3 +526,7 @@
 "Send Feedback" = "フィードバックを送信";
 "Open GitHub" = "GitHubを開く";
 "GitHub issues are public. The draft includes only app and system versions. Review it before posting." = "GitHub の課題は公開されます。下書きにはアプリとシステムのバージョンのみが含まれます。投稿前にご確認ください。";
+"Pin Link" = "リンクをピン留め";
+"Pin Image" = "画像をピン留め";
+"Pin Text" = "テキストをピン留め";
+"Pin File" = "ファイルをピン留め";

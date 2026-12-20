@@ -51,7 +51,7 @@ private struct MobileRootView: View {
         NavigationStack {
             Group {
                 if let store = library.store {
-                    MobilePinsView(library: library, store: store, chooseFolder: { choosingFolder = true })
+                    MobilePinsView(library: library, store: store, showSync: { showingSync = true }, chooseFolder: { choosingFolder = true })
                         .libraryAppearance(store)
                         .id(ObjectIdentifier(store))
                 } else if library.error != nil {
@@ -66,16 +66,15 @@ private struct MobileRootView: View {
                     ProgressView("Opening library…")
                 }
             }
-            .navigationTitle("myPins")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 #if LIVECONTAINER
                 ToolbarItem(placement: .topBarLeading) { MobileUpdateButton() }
                 #endif
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Sync", systemImage: library.isLocal ? "icloud" : "icloud.fill") {
-                        showingSync = true
+                if library.store == nil {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Sync", systemImage: "icloud") { showingSync = true }
                     }
-                    .labelStyle(.iconOnly)
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {

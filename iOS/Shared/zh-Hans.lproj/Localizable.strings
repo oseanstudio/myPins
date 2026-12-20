@@ -526,3 +526,7 @@
 "Send Feedback" = "发送反馈";
 "Open GitHub" = "打开 GitHub";
 "GitHub issues are public. The draft includes only app and system versions. Review it before posting." = "GitHub 上的问题是公开的。草稿仅包含应用和系统版本。请在发布前检查。";
+"Pin Link" = "收藏链接";
+"Pin Image" = "收藏图片";
+"Pin Text" = "收藏文本";
+"Pin File" = "收藏文件";

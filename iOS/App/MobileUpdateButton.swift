@@ -28,7 +28,7 @@ struct MobileUpdateButton: View {
             if busy {
                 ProgressView().controlSize(.small)
             } else if latest != nil {
-                Text("Update").font(.subheadline.bold())
+                Image(systemName: "arrow.down.circle.fill").foregroundStyle(.tint)
             } else {
                 Image(systemName: checked ? "checkmark.circle" : "arrow.down.circle")
             }

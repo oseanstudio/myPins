@@ -526,3 +526,7 @@
 "Send Feedback" = "Invia feedback";
 "Open GitHub" = "Apri GitHub";
 "GitHub issues are public. The draft includes only app and system versions. Review it before posting." = "Le segnalazioni su GitHub sono pubbliche. La bozza include solo le versioni di app e sistema. Controllala prima di pubblicarla.";
+"Pin Link" = "Fissa link";
+"Pin Image" = "Fissa immagine";
+"Pin Text" = "Fissa testo";
+"Pin File" = "Fissa file";

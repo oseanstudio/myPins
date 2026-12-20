@@ -9,7 +9,9 @@ import SwiftUI
 struct MobilePinsView: View {
     @ObservedObject var library: MobileLibrary
     @ObservedObject var store: ClipStore
+    let showSync: () -> Void
     let chooseFolder: () -> Void
+    @State private var viewOptions = false
     @AppStorage("mobileGalleryMode") private var mode = GalleryViewMode.masonry
     @AppStorage("mobileThumbnailSize") private var thumbnailSize = 145.0
     @AppStorage("mobileCanvas") private var canvas = false
@@ -26,6 +28,7 @@ struct MobilePinsView: View {
             pins
         } else if store.vaultStatus != nil || store.lastError != nil {
             MobileUnlockView(library: library, store: store, chooseFolder: chooseFolder)
+                .toolbar { ToolbarItem(placement: .topBarLeading) { Button("Sync", systemImage: "icloud", action: showSync) } }
         } else {
             ProgressView("Opening library…")
         }
@@ -36,14 +39,13 @@ struct MobilePinsView: View {
             if canvas {
                 MobileCanvas(store: store).id(store.canvasCollection)
             } else {
-                CollectionBar(store: store) { linked = $0 }
+                if store.selecting { CollectionBar(store: store) { linked = $0 } }
                 HStack(spacing: 0) {
                     if sizeClass == .regular && store.showsSidebar {
                         LibrarySidebar(store: store)
                         Divider()
                     }
                     VStack(spacing: 0) {
-                        GalleryControls(store: store, mode: $mode, size: $thumbnailSize, count: store.clips.count)
                         if mode == .list && !store.selecting {
                             list
                         } else {
@@ -86,6 +88,11 @@ struct MobilePinsView: View {
                 }
             }
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if !canvas && !store.selecting && store.searchQuery.isEmpty {
+                QuickPinShelf(library: library, folder: store.selectedFolder)
+            }
+        }
         .searchable(text: $store.searchQuery, prompt: "Search pins")
         .task(id: store.searchQuery) {
             do {
@@ -114,13 +121,37 @@ struct MobilePinsView: View {
             }
         }
         .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                if canvas || store.selecting {
+                    Button("Sync", systemImage: "icloud", action: showSync)
+                } else {
+                    CollectionBar(store: store, sync: showSync) { linked = $0 }
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button(LocalizedStringKey(canvas ? "Library" : "Canvas"), systemImage: canvas ? "square.grid.2x2" : "rectangle.on.rectangle.angled") {
                     canvas.toggle()
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
-                filters
+                Button("Filter Pins", systemImage: store.selectedFilter == .all && store.selectedFolder == nil
+                       ? "slider.horizontal.3" : "line.3.horizontal.decrease.circle.fill") { viewOptions = true }
+                    .popover(isPresented: $viewOptions) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            if !canvas {
+                                GalleryControls(store: store, mode: $mode, size: $thumbnailSize, count: store.clips.count)
+                                Divider()
+                            }
+                            HStack {
+                                filters.labelStyle(.titleAndIcon)
+                                Spacer()
+                                Button("Sync", systemImage: "icloud") { viewOptions = false; showSync() }
+                                    .labelStyle(.iconOnly)
+                            }.padding(.horizontal, 14).frame(minHeight: 42)
+                        }
+                        .padding(.vertical, 10).frame(idealWidth: 330, maxWidth: 360)
+                        .presentationCompactAdaptation(.popover)
+                    }
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Add Pin", systemImage: "plus") { showsComposer = true }
@@ -180,7 +211,7 @@ struct MobilePinsView: View {
     private var filters: some View {
         Menu("Filter Pins", systemImage: "line.3.horizontal.decrease.circle") {
             LanguagePicker()
-            Button("Connected Folders", systemImage: "folder.badge.gearshape") { references = true }
+            Button("Connected Folders", systemImage: "folder.badge.gearshape") { viewOptions = false; references = true }
             Picker("Show", selection: $store.selectedFilter) {
                 ForEach(ClipFilter.allCases) { filter in Text(filter.localizedTitle).tag(filter) }
             }

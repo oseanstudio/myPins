@@ -58,7 +58,9 @@ public struct CollectionBar: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
     private let openPin: (Clip) -> Void
-    public init(store: ClipStore, openPin: @escaping (Clip) -> Void) {
+    private let sync: (() -> Void)?
+    public init(store: ClipStore, sync: (() -> Void)? = nil, openPin: @escaping (Clip) -> Void) {
+        self.sync = sync
         self.store = store
         self.openPin = openPin
     }
@@ -104,6 +106,33 @@ public struct CollectionBar: View {
         HStack(spacing: 6) {
             if store.selecting {
                 BatchBar(store: store)
+            } else if let sync {
+                Menu {
+                    Button("Collections", systemImage: "sidebar.left") { store.showsSidebar.toggle() }
+                    Button("All", systemImage: "square.grid.2x2") { select(nil) }
+                    Button("Inbox", systemImage: "tray") { select(nil, inbox: true) }
+                    if !store.folders.isEmpty {
+                        Picker("Collection", selection: Binding(get: { store.selectedFolder }, set: { select($0) })) {
+                            Text("All Folders").tag(nil as String?)
+                            ForEach(store.folders, id: \.self) { folder in Text(folder).tag(Optional(folder)) }
+                        }.pickerStyle(.menu)
+                    }
+                    Button("New Collection", systemImage: "folder.badge.plus") { create(nil) }
+                    StackPicker(store: store)
+                    if store.similarPin != nil {
+                        Button("Clear Similarity Sort", systemImage: "xmark.circle") { store.rankSimilar(to: nil) }
+                    }
+                    Divider()
+                    Button("Info", systemImage: "info.circle") { inspecting = true }
+                    Button("Sync", systemImage: "icloud", action: sync)
+                } label: {
+                    Image(systemName: store.selectedFolder != nil ? "folder.fill" : store.selectedFilter == .inbox ? "tray.fill" : "sidebar.left")
+                        .frame(width: 40, height: 44).contentShape(Rectangle())
+                }
+                .accessibilityLabel("Collections")
+                .accessibilityValue(Text(store.selectedFolder ?? store.selectedFilter.localizedTitle))
+                LibraryTools(store: store, openPin: openPin)
+                    .frame(width: 40, height: 44)
             } else {
             Button("Collections", systemImage: store.showsSidebar ? "sidebar.left" : "sidebar.leading") { store.showsSidebar.toggle() }
                 .labelStyle(.iconOnly).buttonStyle(.borderless)
@@ -137,8 +166,10 @@ public struct CollectionBar: View {
             }
             LibraryTools(store: store, openPin: openPin)
             }
-            Button("Info", systemImage: "info.circle") { inspecting = true }
-                .labelStyle(.iconOnly).buttonStyle(.borderless).help("Info")
+            if sync == nil {
+                Button("Info", systemImage: "info.circle") { inspecting = true }
+                    .labelStyle(.iconOnly).buttonStyle(.borderless).help("Info")
+            }
         }
         #if os(iOS)
         .sheet(isPresented: Binding(get: { sizeClass == .compact && store.showsSidebar }, set: { store.showsSidebar = $0 })) {
@@ -168,7 +199,7 @@ public struct CollectionBar: View {
             }.frame(width: 0, height: 0).clipped().opacity(0).allowsHitTesting(false).accessibilityHidden(true)
         }
         .sheet(isPresented: $inspecting) { SelectionInfo(store: store) }
-        .padding(.horizontal, 14).padding(.vertical, 4)
+        .padding(.horizontal, sync == nil ? 14 : 0).padding(.vertical, sync == nil ? 4 : 0)
         .alert(parent.map { "New collection in " + $0 } ?? "New Collection", isPresented: $creating) {
             TextField("Name", text: $name)
             Button("Cancel", role: .cancel) {}

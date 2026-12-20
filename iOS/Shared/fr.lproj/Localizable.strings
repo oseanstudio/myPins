@@ -526,3 +526,7 @@
 "Send Feedback" = "Envoyer un avis";
 "Open GitHub" = "Ouvrir GitHub";
 "GitHub issues are public. The draft includes only app and system versions. Review it before posting." = "Les tickets GitHub sont publics. Le brouillon contient seulement les versions de l’app et du système. Relisez-le avant publication.";
+"Pin Link" = "Épingler le lien";
+"Pin Image" = "Épingler l’image";
+"Pin Text" = "Épingler le texte";
+"Pin File" = "Épingler le fichier";

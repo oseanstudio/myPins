@@ -43,7 +43,7 @@ struct IncomingPin: Codable, Identifiable, Sendable {
     }
 
     /// Temporary representation URLs must be copied before their provider's callback returns.
-    static func queue(file: URL, type: UTType? = nil, name: String? = nil, in inbox: URL) throws {
+    static func queue(file: URL, type: UTType? = nil, name: String? = nil, folder: String? = nil, in inbox: URL) throws {
         let scoped = file.startAccessingSecurityScopedResource()
         defer { if scoped { file.stopAccessingSecurityScopedResource() } }
         let values = try file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .contentTypeKey])
@@ -51,7 +51,7 @@ struct IncomingPin: Codable, Identifiable, Sendable {
         guard size <= 64 * 1024 * 1024 else { throw CaptureError.fileTooLarge }
         let resolvedType = type ?? values.contentType ?? .data
         let suggestedName = name.map { URL(fileURLWithPath: $0).lastPathComponent } ?? file.lastPathComponent
-        try IncomingPin(id: UUID(), text: nil, filename: suggestedName, typeIdentifier: resolvedType.identifier)
+        try IncomingPin(id: UUID(), text: nil, filename: suggestedName, typeIdentifier: resolvedType.identifier, folder: folder)
             .queue(in: inbox, attachment: file)
     }
 
@@ -91,5 +91,60 @@ struct IncomingPin: Codable, Identifiable, Sendable {
         let pin = try JSONDecoder().decode(Self.self, from: data)
         guard pin.id.uuidString == directory.lastPathComponent else { throw CaptureError.unsupported }
         return pin
+    }
+}
+
+@MainActor
+enum PinProvider {
+    static func save(_ provider: NSItemProvider, folder: String? = nil, to inbox: URL) async throws {
+        if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier),
+           let url = try? await loadURL(from: provider), ["http", "https"].contains(url.scheme ?? "") {
+            try IncomingPin.queue(text: url.absoluteString, folder: folder, in: inbox)
+            return
+        }
+        let types = provider.registeredTypeIdentifiers.compactMap { UTType($0) }.filter { !$0.conforms(to: .html) && !$0.conforms(to: .rtf) }
+        if let type = types.first(where: { type in
+            type.conforms(to: .data) && !type.conforms(to: .text) && !type.conforms(to: .url)
+        }) {
+            let name = provider.suggestedName
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+                _ = provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { file, error in
+                    do {
+                        guard let file else { throw error ?? IncomingPin.CaptureError.unsupported }
+                        try IncomingPin.queue(file: file, type: type, name: name, folder: folder, in: inbox)
+                        continuation.resume()
+                    } catch {
+                        continuation.resume(throwing: error)
+                    }
+                }
+            }
+            return
+        }
+        if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier),
+           let url = try? await loadURL(from: provider, type: .fileURL), url.isFileURL {
+            try IncomingPin.queue(file: url, folder: folder, in: inbox)
+            return
+        }
+        let text: String = try await withCheckedThrowingContinuation { continuation in
+            _ = provider.loadObject(ofClass: NSString.self) { value, error in
+                if let value = value as? NSString { continuation.resume(returning: value as String) }
+                else { continuation.resume(throwing: error ?? IncomingPin.CaptureError.unsupported) }
+            }
+        }
+        try IncomingPin.queue(text: text, folder: folder, in: inbox)
+    }
+
+    private static func loadURL(from provider: NSItemProvider, type: UTType = .url) async throws -> URL {
+        try await withCheckedThrowingContinuation { continuation in
+            provider.loadItem(forTypeIdentifier: type.identifier, options: nil) { value, error in
+                if let url = value as? URL {
+                    continuation.resume(returning: url)
+                } else if let data = value as? Data, let url = URL(dataRepresentation: data, relativeTo: nil) {
+                    continuation.resume(returning: url)
+                } else {
+                    continuation.resume(throwing: error ?? IncomingPin.CaptureError.unsupported)
+                }
+            }
+        }
     }
 }

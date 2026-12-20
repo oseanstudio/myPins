@@ -143,6 +143,11 @@ final class MobileLibrary: ObservableObject {
         }
     }
 
+    func paste(_ provider: NSItemProvider, folder: String?) async throws {
+        try await PinProvider.save(provider, folder: folder, to: IncomingPin.appInbox())
+        await drainInbox()
+    }
+
     func save(text: String, folder: String? = nil) async -> Bool {
         do {
             try IncomingPin.queue(text: text, folder: folder, in: IncomingPin.appInbox())

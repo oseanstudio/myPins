@@ -526,3 +526,7 @@
 "Send Feedback" = "Надіслати відгук";
 "Open GitHub" = "Відкрити GitHub";
 "GitHub issues are public. The draft includes only app and system versions. Review it before posting." = "Звернення на GitHub загальнодоступні. Чернетка містить лише версії програми й системи. Перевірте її перед публікацією.";
+"Pin Link" = "Закріпити посилання";
+"Pin Image" = "Закріпити зображення";
+"Pin Text" = "Закріпити текст";
+"Pin File" = "Закріпити файл";
