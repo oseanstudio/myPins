@@ -1,7 +1,35 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
+import ImageIO
 
 public enum ImportArguments {
+    public static func screenshot(_ request: URL, clipboard: String?) throws -> (page: URL, image: PinAttachment) {
+        let invalid = CocoaError(.fileReadCorruptFile)
+        let prefix = "data:image/png;base64,"
+        guard request.scheme == "mypins", request.host == "screenshot", request.user == nil,
+              request.password == nil, request.port == nil, request.path.isEmpty, request.fragment == nil,
+              request.absoluteString.utf8.count < 32_000,
+              let items = URLComponents(url: request, resolvingAgainstBaseURL: false)?.queryItems,
+              items.count == 2, let raw = items.first(where: { $0.name == "url" })?.value,
+              let page = try webBatch([raw], digest: nil, clipboard: nil).first,
+              let digest = items.first(where: { $0.name == "imageDigest" })?.value, digest.utf8.count == 64,
+              let text = clipboard, text.utf8.count <= 33_554_432, text.hasPrefix(prefix),
+              VaultCrypto.sha256Hex(Data(text.utf8)) == digest,
+              let data = Data(base64Encoded: String(text.dropFirst(prefix.count))),
+              data.starts(with: [137,80,78,71,13,10,26,10]),
+              let source = CGImageSourceCreateWithData(data as CFData, nil),
+              CGImageSourceGetCount(source) == 1,
+              let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString:Any],
+              let w = info[kCGImagePropertyPixelWidth] as? Int, let h = info[kCGImagePropertyPixelHeight] as? Int,
+              (1...32_000).contains(w), (1...32_000).contains(h), w * h <= 32_000_000,
+              CGImageSourceGetStatus(source) == .statusComplete,
+              CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceThumbnailMaxPixelSize: 400
+              ] as CFDictionary) != nil else { throw invalid }
+        return (page, PinAttachment(data: data, mimeType: "image/png", filename: "Screenshot.png"))
+    }
+
     public static func webBatch(_ values: [String], digest: String?, clipboard: String?) throws -> [URL] {
         let invalid = CocoaError(.fileReadCorruptFile)
         let inputs: [String]

@@ -263,6 +263,56 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             }
             return
         }
+        if let request = urls.first, request.scheme == "mypins", request.host == "screenshot" {
+            guard let store else { pendingBrowserURL = request; return }
+            pendingBrowserURL = nil
+            let value = NSPasteboard.general.string(forType: .string)
+            Task {
+                if !store.isUnlocked { await store.refreshStateFromVault() }
+                let alert = NSAlert()
+                guard store.isUnlocked, !store.isBusy, let root = store.vaultStatus?.vaultURL else {
+                    alert.messageText = "Open your library and wait for the current save to finish, then try again."
+                    alert.runModal()
+                    return
+                }
+                let work = Task.detached(priority: .userInitiated) {
+                    try ImportArguments.screenshot(request, clipboard: value)
+                }
+                guard let capture = try? await work.value, let preview = NSImage(data: capture.image.data) else {
+                    alert.messageText = "The screenshot changed or could not be read."
+                    alert.informativeText = "Choose Copy & Save in your browser again."
+                    alert.runModal()
+                    return
+                }
+                guard store.isUnlocked, store.vaultStatus?.vaultURL == root else { return }
+                alert.messageText = "Save screenshot?"
+                alert.informativeText = capture.page.absoluteString
+                let stack = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 198))
+                let image = NSImageView(frame: NSRect(x: 0, y: 38, width: 300, height: 160))
+                image.imageScaling = .scaleProportionallyDown
+                image.image = preview
+                stack.addSubview(image)
+                let folders = store.folders
+                let choices = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 300, height: 28))
+                choices.addItems(withTitles: ["Inbox"] + folders)
+                stack.addSubview(choices)
+                alert.accessoryView = stack
+                alert.addButton(withTitle: "Save Pin")
+                alert.addButton(withTitle: "Cancel")
+                NSApp.activate()
+                guard alert.runModal() == .alertFirstButtonReturn,
+                      store.isUnlocked, store.vaultStatus?.vaultURL == root else { return }
+                let index = choices.indexOfSelectedItem
+                if await store.savePost(rawURL: Clip.clipboardImageURL,
+                    folder: index > 0 ? folders[index - 1] : nil,
+                    attachedFile: capture.image, sourcePage: capture.page) == nil {
+                    let failure = NSAlert()
+                    failure.messageText = store.lastError ?? "Could not save screenshot. Try again."
+                    failure.runModal()
+                }
+            }
+            return
+        }
         guard let url = urls.first, url.scheme == "mypins", url.host == "capture",
               let raw = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "url" })?.value,
               raw.utf8.count < 16384, let link = URL(string: raw), ["http", "https"].contains(link.scheme?.lowercased()),

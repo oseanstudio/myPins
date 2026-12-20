@@ -149,9 +149,12 @@ function pageTools(tab) {
     } catch { message("Could not copy the selection."); }
   };
   const canvas = get("image");
-  let original, start;
+  let original, start, stopped;
+  const region=get("region");
+  function measure(w=canvas.width,h=canvas.height) { get("measure").textContent=w+" × "+h+" px"; }
+  function cancelCrop() { start=null; region.hidden=true; measure(); }
   function preview(x=0,y=0,w=original.width,h=original.height) {
-    canvas.width=w; canvas.height=h;
+    canvas.width=w; canvas.height=h; cancelCrop();
     canvas.getContext("2d").drawImage(original,x,y,w,h,0,0,w,h);
   }
   function point(e) {
@@ -160,20 +163,35 @@ function pageTools(tab) {
     return [unit((e.clientX-rect.left)/rect.width)*canvas.width,unit((e.clientY-rect.top)/rect.height)*canvas.height].map(Math.round);
   }
   canvas.onpointerdown = e => { canvas.setPointerCapture(e.pointerId); start=point(e); };
+  canvas.onpointermove = e=>{
+    if (!start) return;
+    const rect=canvas.getBoundingClientRect();
+    const [x,y]=point(e), [a,b]=start;
+    const w=Math.abs(x-a), h=Math.abs(y-b);
+    Object.assign(region.style,{
+      left:(rect.left+Math.min(a,x)*rect.width/canvas.width)+"px",
+      top:(rect.top+Math.min(b,y)*rect.height/canvas.height)+"px",
+      width:(w*rect.width/canvas.width)+"px",height:(h*rect.height/canvas.height)+"px"
+    });
+    region.hidden=false;
+    measure(w,h);
+  };
+  canvas.onpointercancel = cancelCrop;
   canvas.onpointerup = e => {
     if (!start) return;
     const [x,y]=point(e), [a,b]=start;
-    start=null;
+    cancelCrop();
     if (Math.abs(x-a)<3 || Math.abs(y-b)<3) return;
     const copy = document.createElement("canvas");
     copy.width=canvas.width; copy.height=canvas.height;
     copy.getContext("2d").drawImage(canvas,0,0);
     canvas.width=Math.abs(x-a); canvas.height=Math.abs(y-b);
     canvas.getContext("2d").drawImage(copy,-Math.min(a,x),-Math.min(b,y));
+    measure();
   };
   get("reset").onclick = ()=>preview();
   get("close").onclick = ()=>{
-    original=null; canvas.width=0; get("capture").hidden=true; get("grid").hidden=false;
+    cancelCrop(); original=null; canvas.width=0; get("capture").hidden=true; get("grid").hidden=false;
     message("Capture closed.");
   };
   get("copy").onclick = async ()=>{
@@ -183,7 +201,41 @@ function pageTools(tab) {
       message("Screenshot copied. Open myPins and click Save.");
     } catch { message("Unable to copy. Try a smaller area."); }
   };
+  get("saveShot").onclick = async ()=>{
+    const button=get("saveShot");
+    if (button.disabled || !original || !canvas.width || !canvas.height) return;
+    button.disabled=true;
+    try {
+      const prefix="mypins://screenshot?url="+encodeURIComponent(tab.url)+"&imageDigest=";
+      if (!safe(tab.url) || prefix.length+64>=32000 || tab.url.length>=16384)
+        return message("Page address too long. Use Copy Image instead.");
+      // Browsers can re-encode PNGs on the system pasteboard. Keep the exact bytes
+      // as a text representation on the same clipboard item for the native verifier.
+      const text=canvas.toDataURL("image/png");
+      if (!text.startsWith("data:image/png;base64,") || text.length>33554432)
+        return message("Crop to a smaller area or use Copy Image.");
+      if (globalThis.ClipboardItem && navigator.clipboard.write) {
+        const png=new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error("PNG")),"image/png"));
+        await navigator.clipboard.write([new ClipboardItem({
+          "image/png":png,
+          "text/plain":new Blob([text],{type:"text/plain"})
+        })]);
+      } else {
+        await navigator.clipboard.writeText(text);
+      }
+      const hash=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(text));
+      const digest=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,"0")).join("");
+      await api.tabs.create({url:prefix+digest});
+      message("Choose a collection in myPins to save this screenshot.");
+    } catch { message("Could not send the screenshot. Try Copy Image instead."); }
+    finally { button.disabled=false; }
+  };
+  get("stop").onclick=()=>{ stopped=true; get("stop").disabled=true; };
   async function capture(full) {
+    stopped=false;
+    get("stop").disabled=false;
+    get("stop").hidden=!full;
+    function check() { if(stopped) throw Error("Stopped"); }
     get("shot").disabled=get("full").disabled=true;
     get("close").onclick();
     let state;
@@ -194,6 +246,7 @@ function pageTools(tab) {
       if (!state.view || total>state.view*24) throw Error();
       const result=document.createElement("canvas");
       for(let offset=0;offset<total;offset+=state.view) {
+        check();
         message("Capturing "+(1+offset/state.view)+" of "+Math.ceil(total/state.view)+"…");
         await active();
         const top=full?await run((y,t)=>{
@@ -203,8 +256,10 @@ function pageTools(tab) {
         if (top<0 || top>offset || top+state.view<Math.min(total,offset+state.view)) throw Error();
         if (full) await new Promise(r=>setTimeout(r,600));
         await active();
+        check();
         const data=await api.tabs.captureVisibleTab(tab.windowId,{format:"png"});
         await active();
+        check();
         const image=await createImageBitmap(await (await fetch(data)).blob());
         const scale=image.height/state.view;
         if (!offset) {
@@ -215,11 +270,13 @@ function pageTools(tab) {
         result.getContext("2d").drawImage(image,0,skip,image.width,image.height-skip,0,Math.round(offset*scale),image.width,image.height-skip);
         image.close();
       }
+      check();
       original=result; preview(); get("grid").hidden=true; get("capture").hidden=false;
-      message("Drag across the preview to crop, then copy.");
-    } catch { message("Capture unavailable. Try a shorter page or a visible screenshot."); }
+      message("Drag to crop. Copy & Save replaces the clipboard and sends the image and page address to myPins.");
+    } catch { message(stopped ? "Capture stopped." : "Capture unavailable. Try a shorter page or a visible screenshot."); }
     finally {
       if (full && state) await run(s=>{if(performance.timeOrigin===s.time) scrollTo({top:s.y,left:s.x,behavior:"instant"});},state).catch(()=>{});
+      get("stop").hidden=true;
       get("shot").disabled=get("full").disabled=false;
     }
   }

@@ -79,6 +79,19 @@ async function run() {
   assert.equal(controls.image.height,500);
   controls.reset.onclick();
   assert.equal(controls.image.height,2900);
+  controls.image.toDataURL=()=>"data:image/png;base64,dGVzdA==";
+  await controls.saveShot.onclick();
+  assert.equal(sent.at(-1).host,"screenshot");
+  assert.equal(copied,controls.image.toDataURL());
+  assert.equal(sent.at(-1).searchParams.get("imageDigest"),require("node:crypto").createHash("sha256").update(copied).digest("hex"));
+  assert.equal(sent.at(-1).href.includes("base64"),false);
+  restored=false;
+  env.setTimeout=fn=>{ controls.stop.onclick(); fn(); };
+  await controls.full.onclick();
+  assert.equal(restored,true);
+  assert.equal(controls.capture.hidden,true);
+  assert.equal(controls.message.textContent,"Capture stopped.");
+  assert.equal(controls.full.disabled,false);
   let click, copiedText;
   const page = "https://example.org/article";
   const menu = {
@@ -88,6 +101,10 @@ async function run() {
     navigator:{clipboard:{writeText:async text=>{copiedText=text;}}}
   };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,"../Browser/capture.js"),"utf8"),menu);
+  await click({menuItemId:"mypins",pageUrl:page,srcUrl:"https://images.example/art.jpg"},{id:2});
+  assert.equal(sent.at(-1).searchParams.get("source"),page);
+  await click({menuItemId:"mypins",pageUrl:"https://user:pass@example.org",srcUrl:"https://images.example/art.jpg"},{id:2});
+  assert.equal(sent.at(-1).searchParams.has("source"),false);
   const note={menuItemId:"mypins-note",selectionText:" First \n \n\nLast ",pageUrl:page};
   await click(note,{id:2});
   assert.equal(copiedText,"First\n\nLast");

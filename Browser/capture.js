@@ -1,10 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 const api = globalThis.browser || chrome;
-function send(value) {
+function send(value,source) {
   if (!value || !/^https?:\/\//i.test(value)) return;
-  const link = new URL(value);
-  if (link.username || link.password) return;
-  api.tabs.create({ url: "mypins://capture?url=" + encodeURIComponent(link.href) });
+  let link;
+  try { link = new URL(value); } catch { return; }
+  if (link.username || link.password || link.href.length >= 16384) return;
+  let url = "mypins://capture?url=" + encodeURIComponent(link.href);
+  if (url.length >= 32000) return;
+  if (source) {
+    try {
+      const page = new URL(source);
+      const extra = "&source=" + encodeURIComponent(page.href);
+      if (/^https?:$/.test(page.protocol) && !page.username && !page.password &&
+          page.href !== link.href && url.length + extra.length < 32000) url += extra;
+    } catch {}
+  }
+  api.tabs.create({url});
 }
 api.runtime.onInstalled.addListener(() => {
   api.contextMenus.create({id:"mypins-note", title:"Copy and save selection as a myPins note…", contexts:["selection"]});
@@ -12,7 +23,7 @@ api.runtime.onInstalled.addListener(() => {
 });
 api.contextMenus.onClicked.addListener(async (info,tab) => {
   if (info.menuItemId === "mypins") {
-    send(info.srcUrl?.startsWith("blob:") ? info.pageUrl : info.srcUrl || info.linkUrl || info.pageUrl);
+    send(info.srcUrl?.startsWith("blob:") ? info.pageUrl : info.srcUrl || info.linkUrl || info.pageUrl, info.srcUrl ? info.pageUrl : undefined);
     return;
   }
   if (info.menuItemId !== "mypins-note" || !info.selectionText?.trim() || !tab?.id) return;

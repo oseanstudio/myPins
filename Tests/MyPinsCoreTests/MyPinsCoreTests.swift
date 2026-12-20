@@ -562,6 +562,36 @@ final class MyPinsCoreTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testBrowserScreenshotChecksClipboardAndSavesOriginalSource() async throws {
+        let image = CIImage(color: CIColor(red: 1, green: 0, blue: 0)).cropped(to: CGRect(x: 0, y: 0, width: 64, height: 32))
+        let data = try XCTUnwrap(CIContext().pngRepresentation(of: image, format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB()))
+        let clipboard = "data:image/png;base64," + data.base64EncodedString()
+        func request(_ value: String, page: String = "https://example.org/post?a=1&b=2") throws -> URL {
+            var parts = URLComponents(string: "mypins://screenshot")!
+            parts.queryItems = [URLQueryItem(name: "url", value: page),
+                                URLQueryItem(name: "imageDigest", value: VaultCrypto.sha256Hex(Data(value.utf8)))]
+            return try XCTUnwrap(parts.url)
+        }
+        let link = try request(clipboard)
+        let capture = try ImportArguments.screenshot(link, clipboard: clipboard)
+        XCTAssertEqual(capture.page.absoluteString, "https://example.org/post?a=1&b=2")
+        XCTAssertEqual(capture.image.data, data)
+        XCTAssertThrowsError(try ImportArguments.screenshot(link, clipboard: clipboard + "x"))
+        XCTAssertThrowsError(try ImportArguments.screenshot(request(clipboard, page: "file:///tmp/file"), clipboard: clipboard))
+        let bad = "data:image/png;base64," + Data("hello".utf8).base64EncodedString()
+        XCTAssertThrowsError(try ImportArguments.screenshot(request(bad), clipboard: bad))
+        let store = try ClipStore(appSupportDirectory: makeTempDir(), keyStore: MemoryKeyStore(), httpClient: MockHTTPClient())
+        await store.refreshStateFromVault()
+        let pin = await store.savePost(rawURL: Clip.clipboardImageURL, folder: "Design",
+                                       attachedFile: capture.image, sourcePage: capture.page)
+        XCTAssertEqual(pin?.sourceLinks, [capture.page.absoluteString])
+        XCTAssertEqual(pin?.folder, "Design")
+        let media = try XCTUnwrap(pin?.media.first)
+        let recovered = try await store.loadDecryptedMediaBytes(for: media)
+        XCTAssertEqual(recovered, data)
+    }
+
     func testBrowserBatchRequiresMatchingClipboardAndValidURLs() throws {
         let links = (0..<180).map { "https://example.org/\($0)" }
         let bytes = try JSONEncoder().encode(links)

@@ -66,6 +66,14 @@ async function selectionAndCrop(page) {
   await page.route(/^https?:/, (route) => route.abort());
   await page.addInitScript(() => {
     const sent = (window.sent = []);
+    // Isolate clipboard writes in the fixture.
+    Object.defineProperty(navigator, "clipboard", {value:{
+      writeText: async value => { window.shot = value; },
+      write: async ([item]) => {
+        window.shot = await (await item.getType("text/plain")).text();
+        window.png = (await item.getType("image/png")).size;
+      }
+    }});
     const c = document.createElement("canvas");
     c.width = 400;
     c.height = 300;
@@ -133,11 +141,23 @@ async function selectionAndCrop(page) {
   await page.mouse.move(crop.x + 5, crop.y + 5);
   await page.mouse.down();
   await page.mouse.move(crop.x + 105, crop.y + 105, { steps: 4 });
+  assert.equal(await page.isVisible("#region"),true);
   await page.mouse.up();
+  assert.equal(await page.isVisible("#region"),false);
   const dims = await page
     .locator("#image")
     .evaluate((c) => [c.width, c.height]);
   assert(dims[0] > 90 && dims[0] < 140 && dims[1] > 90 && dims[1] < 140);
+  await page.click("#saveShot");
+  await page.waitForFunction(() => window.sent.length === 3, null, {timeout: 3000});
+  const shot = await page.evaluate(() => ({request: sent[2], text: window.shot, size: window.png}));
+  const request = new URL(shot.request);
+  assert.equal(request.host,"screenshot");
+  assert.equal(request.searchParams.get("url"),"https://example.test/");
+  assert.equal(request.searchParams.get("imageDigest"),require("node:crypto").createHash("sha256").update(shot.text).digest("hex"));
+  const bytes = Buffer.from(shot.text.split(",")[1],"base64");
+  assert.deepEqual([bytes.readUInt32BE(16), bytes.readUInt32BE(20)],dims);
+  if (shot.size !== undefined) assert(shot.size > 0);
   await page.click("#reset");
   assert.equal(await page.locator("#image").evaluate((c) => c.width), 400);
   await page.click("#close");

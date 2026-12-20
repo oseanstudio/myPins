@@ -870,6 +870,9 @@ public final class ClipStore: ObservableObject {
                        else { current.additionalFolders = (current.additionalFolders ?? []) + [folder] }
                    }
                    for tag in clip.tags where !current.tags.contains(tag) { current.tags.append(tag) }
+                   for source in clip.sourceLinks ?? [] where current.sourceLinks?.contains(source) != true {
+                       current.sourceLinks = (current.sourceLinks ?? []) + [source]
+                   }
                }) {
                 guard self.vault === vault, isUnlocked else { return nil }
                 clearPreview()
