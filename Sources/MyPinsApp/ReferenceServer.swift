@@ -203,6 +203,11 @@ enum ReferenceServer {
     static func live(_ name: String, _ input: Data) throws -> Data {
         if name == "get_release_notes" {
             return try JSONEncoder().encode([
+                "0.6.22":"Share selected pins, copy structured agent references and see browser download results.",
+                "0.6.21":"Save cropped and full-page screenshots with source URLs from the browser.",
+                "0.6.20":"Find pins in Quick Actions and remember appearance settings per library.",
+                "0.6.19":"Capture website previews automatically after opting in.",
+                "0.6.18":"Pan Infinity with the scroll wheel and step through video frames.",
                 "0.6.17":"Choose link card styles and retake website snapshots without changing the original media.",
                 "0.6.16":"Scrub video previews frame by frame and save stills to Inbox.",
                 "0.6.15":"Duplicate and rearrange collections with independent canvas layouts.",

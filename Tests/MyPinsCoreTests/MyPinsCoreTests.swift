@@ -1329,6 +1329,23 @@ final class MyPinsCoreTests: XCTestCase {
     }
 
     @MainActor
+    func testAgentReferencesContainStableIDsAndExcludePrivateFields() throws {
+        let pin = Clip(url: "https://example.org/art", title: "Title\nSecond line", tags: ["secret"], notes: "secret")
+        let local = Clip(url: Clip.clipboardFileURL, title: "File")
+        var trash = pin
+        trash.trashedAt = Date()
+        let value = Clip.agentReferences([pin, local, trash])
+        XCTAssertFalse(value.contains("\n"))
+        XCTAssertFalse(value.contains("secret"))
+        XCTAssertFalse(value.contains("clipboard.local"))
+        let records = try JSONDecoder().decode([[String:String]].self, from: Data(value.utf8))
+        XCTAssertEqual(records.count, 2)
+        XCTAssertEqual(records.first?["item"], "mypins://item/" + pin.id.uuidString)
+        XCTAssertEqual(records.first?["url"], pin.url)
+        XCTAssertEqual(records.last?["id"], local.id.uuidString)
+    }
+
+    @MainActor
     func testBatchSharingSkipsTrashAndDuplicates() {
         let media = ArchivedMedia(originalURL: "https://example.org/a", encryptedFilename: "a.media.enc",
                                   mimeType: "image/png", byteSize: 1, sha256: "a")

@@ -103,7 +103,7 @@ public struct PinInfo: View {
             SnapshotButton(store: store, pins: [clip])
             Menu("Copy", systemImage: "doc.on.doc") {
                 Button("Item Link") { copy("mypins://item/" + clip.id.uuidString) }
-                Button("Reference for Agent") { copy(clip.reference) }
+                Button("Reference for Agent") { copy(Clip.agentReferences([clip])) }
                 if let first = clip.media.first?.filename { Button("Filename") { copy(first) } }
                 if let visual = clip.visual, !visual.text.isEmpty { Button("Recognized Text") { copy(visual.text) } }
             }.fixedSize()

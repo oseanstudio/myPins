@@ -1214,9 +1214,7 @@ public final class ClipStore: ObservableObject {
             let pins = try await searchIndex.search(query: "", limit: -1, folders: paths)
             guard self.vault === vault, isUnlocked else { return }
             guard !pins.isEmpty else { lastError = "No active pins in these collections."; return }
-            let items = pins.map { ["item": "mypins://item/" + $0.id.uuidString, "title": $0.displayTitle, "url": $0.url] }
-            let data = try JSONEncoder().encode(items)
-            let text = String(decoding: data, as: UTF8.self)
+            let text = Clip.agentReferences(pins)
             #if os(macOS)
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(text, forType: .string)

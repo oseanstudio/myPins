@@ -151,7 +151,7 @@ private struct PinFolderMenu: ViewModifier {
                 Button("Share Pins…", systemImage: "square.and.arrow.up") { sharingPin = true }
                 Menu("Copy", systemImage: "doc.on.doc") {
                     Button("Item Link") { copy("mypins://item/" + clip.id.uuidString) }
-                    Button("Reference for Agent") { copy(clip.reference) }
+                    Button("Reference for Agent") { copy(Clip.agentReferences([clip])) }
                     if let file = clip.media.first?.filename { Button("Filename") { copy(file) } }
                     if let text = clip.visual?.text, !text.isEmpty { Button("Recognized Text") { copy(text) } }
                 }

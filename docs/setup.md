@@ -290,6 +290,6 @@ Use Capture Missing Snapshots to fill the library once. You can close the panel 
 
 Right-click a pin on Mac or hold it on iPhone or iPad and choose **Share Pins…**. For several pins, select them first, then choose **Share Pins…** in the selection menu or Quick Actions. Mac shows available sharing services and **More…**. On iPhone and iPad, tap **Share Pins…** in the preview to open the system share sheet.
 
-Each attached file is included once. Pins without attachments contribute their web address or the text of a saved note. Check the file count before sending, especially when offline. **Share References** is separate and can include personal annotations and tags.
+Each attached file is included once. Pins without attachments contribute their web address or the text of a saved note. Check the file count before sending, especially when offline. **Reference for Agent** copies a single line of JSON with pin IDs, item links, short titles and web addresses. **Share References** is separate and can include personal annotations and tags.
 
 When you save a web link from the extension, myPins confirms whether it archived media or only saved the link. Batch imports show the number of attached files before closing.

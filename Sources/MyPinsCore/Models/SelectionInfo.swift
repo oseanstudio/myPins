@@ -101,7 +101,7 @@ struct SelectionInfo: View {
                             let names = pins.flatMap(\.media).compactMap(\.filename)
                             if !names.isEmpty { Button("Filenames") { copy(names) } }
                             Button("Item Links") { copy(pins.map { "mypins://item/" + $0.id.uuidString }) }
-                            Button("References for Agent") { copy(pins.map(\.reference)) }
+                            Button("References for Agent") { copy([Clip.agentReferences(pins)]) }
                         }
                     }
                     SnapshotButton(store: store, pins: pins)

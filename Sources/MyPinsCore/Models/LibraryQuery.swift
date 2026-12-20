@@ -36,6 +36,24 @@ extension Clip {
     var playbackDuration: Double? { media.compactMap(\.durationSeconds).filter { $0.isFinite && $0 >= 0 }.max() }
     var bytes: Int { media.reduce(0) { $0 + $1.byteSize } }
     var paths: [String] { [folder].compactMap { $0 } + (additionalFolders ?? []) }
+    /// Single-line data for tools. Keep private annotations and local placeholder URLs out of the clipboard.
+    public static func agentReferences(_ pins: [Clip]) -> String {
+        let records = pins.filter { $0.trashedAt == nil }.map { pin in
+            var record = ["item": "mypins://item/" + pin.id.uuidString, "id": pin.id.uuidString,
+                          "title": String(pin.displayTitle.prefix(256))]
+            if let url = URL(string: pin.url), let host = url.host, !host.isEmpty,
+               host.lowercased() != "clipboard.local", url.user == nil, url.password == nil,
+               ["https", "http"].contains(url.scheme?.lowercased() ?? "") {
+                record["url"] = pin.url
+            }
+            return record
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.withoutEscapingSlashes, .sortedKeys]
+        guard let data = try? encoder.encode(records) else { return "[]" }
+        return String(decoding: data, as: UTF8.self)
+    }
+
     public var reference: String {
         ([displayTitle, url] + (sourceLinks ?? []) + [uploaderDisplayName, uploaderHandle, context, notes, tags.joined(separator: ", ")].compactMap { $0 })
             .filter { !$0.isEmpty }.joined(separator: "\n")
