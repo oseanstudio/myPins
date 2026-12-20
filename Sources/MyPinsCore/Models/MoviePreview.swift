@@ -28,15 +28,79 @@ private struct PreviewSurface: UIViewRepresentable {
 }
 #endif
 
+/// Keep a short handoff window while the detail view decrypts its copy.
+/// The store never retains a player or a decrypted URL.
+@MainActor
+final class PreviewPlayback {
+    struct Position {
+        let seconds: Double
+        let muted: Bool
+        let playing: Bool
+    }
+    private struct Entry {
+        weak var player: AVPlayer?
+        var last: Position?
+        var expires: ContinuousClock.Instant?
+    }
+    private var entries: [UUID: Entry] = [:]
+
+    private var paused: [UUID: Entry] = [:]
+
+    func clear() {
+        entries.removeAll()
+        paused.removeAll()
+    }
+
+    func restore(_ id: UUID) {
+        guard let player = paused.removeValue(forKey: id)?.player,
+              player.currentItem != nil, entries[id] == nil else { return }
+        start(id, player: player)
+        player.play()
+    }
+
+    func start(_ id: UUID, player: AVPlayer) {
+        entries = entries.filter { $0.value.player != nil || ($0.value.expires ?? .now) > .now }
+        entries[id] = Entry(player: player)
+    }
+
+    private func position(_ player: AVPlayer) -> Position? {
+        let time = player.currentTime().seconds
+        guard time.isFinite, time >= 0 else { return nil }
+        return Position(seconds: time, muted: player.isMuted, playing: player.rate > 0)
+    }
+
+    func stop(_ id: UUID, player: AVPlayer, now: ContinuousClock.Instant = .now) {
+        if paused[id]?.player === player { paused[id] = nil }
+        guard entries[id]?.player === player else { return }
+        entries[id] = Entry(player: nil, last: position(player), expires: now.advanced(by: .seconds(3)))
+    }
+
+    func take(_ id: UUID, now: ContinuousClock.Instant = .now) -> Position? {
+        guard let entry = entries.removeValue(forKey: id) else { return nil }
+        if let player = entry.player {
+            let result = position(player)
+            if result?.playing == true { paused[id] = entry }
+            player.pause()
+            return result
+        }
+        guard let expires = entry.expires, now < expires else { return nil }
+        return entry.last
+    }
+}
+
 /// Only visible, opted-in tiles own a decoder. No preview player is shared
 /// between two copies of a tile in Infinity.
 public struct MoviePreview: View {
+    let playback: PreviewPlayback
+    let mediaID: UUID
     let url: URL
     let audible: Bool
     @State private var player = AVQueuePlayer()
     @State private var looper: AVPlayerLooper?
 
-    public init(url: URL, audible: Bool) {
+    public init(store: ClipStore, mediaID: UUID, url: URL, audible: Bool) {
+        playback = store.previewPlayback
+        self.mediaID = mediaID
         self.url = url
         self.audible = audible
     }
@@ -53,9 +117,11 @@ public struct MoviePreview: View {
                 guard looper == nil else { return }
                 player.isMuted = !audible
                 looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: url))
+                playback.start(mediaID, player: player)
                 player.play()
             }
             .onDisappear {
+                playback.stop(mediaID, player: player)
                 player.pause()
                 looper?.disableLooping()
                 player.removeAllItems()
@@ -86,7 +152,7 @@ public struct TouchMoviePreview: ViewModifier {
             if let media, !store.selecting, phase == .active, store.isUnlocked {
                 ZStack(alignment: .topTrailing) {
                     if playing, let file {
-                        MoviePreview(url: file, audible: audible).id(file)
+                        MoviePreview(store: store, mediaID: media.id, url: file, audible: audible).id(file)
                     }
                     HStack(spacing: 4) {
                         if playing && file != nil {

@@ -198,7 +198,7 @@ struct HoverMovie: ViewModifier {
                     if let animation, active {
                         AnimatedGIFView(data: animation).allowsHitTesting(false)
                     } else if let file, active {
-                        MoviePreview(url: file, audible: sound && hovered).id(file)
+                        MoviePreview(store: store, mediaID: video.id, url: file, audible: sound && hovered).id(file)
                     }
                 }
                 .onHover { hovered = $0 }

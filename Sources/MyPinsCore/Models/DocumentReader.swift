@@ -177,7 +177,19 @@ public struct PinPlayer: View {
             }.controlSize(.small)
             if !status.isEmpty { Text(status).font(.caption) }
         }
-        .onDisappear { player.pause() }
+        .onAppear {
+            guard media.kind == .video, store.isUnlocked,
+                  let resume = store.previewPlayback.take(media.id) else { return }
+            muted = resume.muted
+            player.isMuted = muted
+            player.seek(to: CMTime(seconds: resume.seconds, preferredTimescale: 600),
+                        toleranceBefore: .zero, toleranceAfter: .zero)
+            if resume.playing { player.play() }
+        }
+        .onDisappear {
+            player.pause()
+            if store.isUnlocked { store.previewPlayback.restore(media.id) }
+        }
     }
 
     private func saveStill() {

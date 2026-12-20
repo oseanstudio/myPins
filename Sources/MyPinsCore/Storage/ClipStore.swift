@@ -56,6 +56,7 @@ public struct AppPreferences: Codable, Sendable {
 /// PostExtractor (link/post/@username/media capture), and decrypted media previews.
 @MainActor
 public final class ClipStore: ObservableObject {
+    let previewPlayback = PreviewPlayback()
     @Published private(set) var searches: [String:String] = [:]
     func saveSearch(_ name: String, query: String?) async {
         guard let vault, isUnlocked else { return }
@@ -326,6 +327,7 @@ public final class ClipStore: ObservableObject {
         #if os(macOS)
         assistant.stop()
         #endif
+        previewPlayback.clear()
         isUnlocked = false
         selecting = false
         clips = []
@@ -403,6 +405,7 @@ public final class ClipStore: ObservableObject {
             #if os(macOS)
             assistant.stop()
             #endif
+            self.previewPlayback.clear()
             self.isUnlocked = false
             try? await searchIndex.replaceAll(with: [])
             guard self.vault === vault, revision == vaultRevision, !self.isUnlocked else { return }

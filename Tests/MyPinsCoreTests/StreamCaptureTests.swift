@@ -93,6 +93,23 @@ final class StreamCaptureTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: file) }
         let movie = try await StreamCapture(http: http, limit: 100000).movie(source)
         try movie.write(to: file)
+        await MainActor.run {
+            let handoff = PreviewPlayback()
+            let id = UUID()
+            let player = AVPlayer(url: file)
+            player.isMuted = true
+            let now = ContinuousClock.now
+            handoff.start(id, player: player)
+            handoff.stop(id, player: player, now: now)
+            XCTAssertEqual(handoff.take(id, now: now)?.muted, true)
+            XCTAssertNil(handoff.take(id))
+            handoff.start(id, player: player)
+            handoff.stop(id, player: player, now: now)
+            XCTAssertNil(handoff.take(id, now: now.advanced(by: .seconds(4))))
+            handoff.start(id, player: player)
+            handoff.clear()
+            XCTAssertNil(handoff.take(id))
+        }
         let still = try await MovieStill.png(url: file, at: CMTime(seconds: 1, preferredTimescale: 600))
         XCTAssertEqual(Array(still.prefix(8)), [137,80,78,71,13,10,26,10])
         let asset = AVURLAsset(url: file)
