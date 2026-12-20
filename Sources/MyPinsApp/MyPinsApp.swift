@@ -382,8 +382,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             let destination = index > 0 ? folders[index - 1] : nil
             if links.count > 1 {
                 await BrowserImport(links.count).run(links, into: destination, store: store, sourcePage: sourcePage)
-            } else if await store.savePost(rawURL: link.absoluteString, folder: destination, archiveInBackground: true, sourcePage: sourcePage) == nil {
-                showCapture()
+            } else {
+                BrowserImport.notice("Saving to myPins…")
+                let saved = await store.savePost(rawURL: link.absoluteString, folder: destination,
+                                                 archiveInBackground: true, sourcePage: sourcePage,
+                                                 archiveFinished: { pin in
+                    guard let pin else { BrowserImport.notice("Couldn’t finish archiving media"); return }
+                    BrowserImport.notice(pin.media.isEmpty ? "Link saved without media" : "Attached files saved · \(pin.media.count)")
+                })
+                if saved == nil { showCapture() }
             }
         }
     }

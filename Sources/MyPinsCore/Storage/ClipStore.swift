@@ -743,7 +743,8 @@ public final class ClipStore: ObservableObject {
         attachedFile: PinAttachment? = nil,
         archiveInBackground: Bool = false,
         sourcePage: URL? = nil,
-        pinID: UUID = UUID()
+        pinID: UUID = UUID(),
+        archiveFinished: (@MainActor (Clip?) -> Void)? = nil
     ) async -> Clip? {
         guard !isBusy, let vault else { return nil }
         isBusy = true
@@ -894,7 +895,8 @@ public final class ClipStore: ObservableObject {
                 Task { [weak self] in
                     guard let self else { return }
                     defer { self.pendingArchives -= 1 }
-                    await self.archiveCapture(clip, from: url, preview: preview, options: options, in: vault)
+                    let result = await self.archiveCapture(clip, from: url, preview: preview, options: options, in: vault)
+                    if self.vault === vault && self.isUnlocked { archiveFinished?(result) }
                 }
             }
             return clip
@@ -934,7 +936,7 @@ public final class ClipStore: ObservableObject {
     private func archiveCapture(
         _ original: Clip, from url: URL, preview: LivePostPreview?,
         options: ExtractionOptions, in vault: EncryptedVault
-    ) async {
+    ) async -> Clip? {
         let draft: ExtractedPostDraft
         let media: [ArchivedMedia]
         if let preview {
@@ -961,11 +963,13 @@ public final class ClipStore: ObservableObject {
                 clip.usedStructuredExtraction = draft.usedStructuredExtraction
                 clip.media += media
                 clip.archiveStatus = clip.media.isEmpty ? draft.archiveStatus : .complete
-            }), self.vault === vault else { return }
+            }), self.vault === vault else { return nil }
             await indexSavedClip(updated, in: vault)
             if self.vault === vault { scheduleSnapshot(updated) }
+            return updated
         } catch {
             if self.vault === vault { self.lastError = "Pin saved. Media archiving failed. \(error.localizedDescription)" }
+            return nil
         }
     }
 

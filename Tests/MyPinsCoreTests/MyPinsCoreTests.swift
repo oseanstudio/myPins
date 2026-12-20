@@ -2323,7 +2323,9 @@ final class MyPinsCoreTests: XCTestCase {
 
         // Saving a prepared preview must persist the link even if the site stops responding.
         mock.responses.removeAll()
-        let saved = await store.savePost(rawURL: page.absoluteString, archiveInBackground: true)
+        var feedback = [Int]()
+        let saved = await store.savePost(rawURL: page.absoluteString, archiveInBackground: true,
+                                         archiveFinished: { feedback.append($0?.media.count ?? -1) })
         let pin = try XCTUnwrap(saved)
         XCTAssertEqual(pin.title, "Featured Pin")
         XCTAssertTrue(pin.media.isEmpty)
@@ -2333,9 +2335,11 @@ final class MyPinsCoreTests: XCTestCase {
         store.searchQuery = "does not match"
         try await store.reloadSearchResults()
         XCTAssertTrue(store.clips.isEmpty)
-        for _ in 0..<100 where store.recentClips.first?.media.isEmpty != false {
+        for _ in 0..<100 where feedback.isEmpty {
             try await Task.sleep(for: .milliseconds(20))
         }
+        XCTAssertEqual(feedback, [1])
+        XCTAssertEqual(store.recentClips.first?.media.count, 1)
         let archive = try await store.basicClipsArchive()
         XCTAssertEqual(archive?.clips.count, 1)
         XCTAssertEqual(archive?.clips.first?.id, pin.id)

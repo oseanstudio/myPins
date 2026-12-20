@@ -285,3 +285,11 @@ Open a playing video to continue from the preview position with its current mute
 Under Layout → Link Previews → Website Snapshots, turn on Automatically Capture Links to capture new and visible links shown as snapshots. Each website sees the visit. myPins uses a private WebKit session without JavaScript and keeps the image in your encrypted library. The setting is local to this library and device.
 
 Use Capture Missing Snapshots to fill the library once. You can close the panel during capture and return for progress. Stop Snapshots cancels the queue and turns off automatic capture. Locking or switching libraries clears the queue. A failed page gets one retry. Use Retake Snapshot on a pin to refresh it manually.
+
+### Sharing pins
+
+Right-click a pin on Mac or hold it on iPhone or iPad and choose **Share Pins…**. For several pins, select them first, then choose **Share Pins…** in the selection menu or Quick Actions. Mac shows available sharing services and **More…**. On iPhone and iPad, tap **Share Pins…** in the preview to open the system share sheet.
+
+Each attached file is included once. Pins without attachments contribute their web address or the text of a saved note. Check the file count before sending, especially when offline. **Share References** is separate and can include personal annotations and tags.
+
+When you save a web link from the extension, myPins confirms whether it archived media or only saved the link. Batch imports show the number of attached files before closing.
