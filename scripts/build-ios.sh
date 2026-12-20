@@ -7,7 +7,7 @@ dist="$root/dist"
 stage="$(mktemp -d "${TMPDIR:-/tmp}/mypins-ios.XXXXXX")"
 trap 'rm -rf -- "$stage"' EXIT
 
-version="${MYPINS_IOS_VERSION:-0.6.27}"
+version="${MYPINS_IOS_VERSION:-0.6.28}"
 if [[ "${GITHUB_REF:-}" == refs/tags/ios-v* ]]; then
     tag_version="${GITHUB_REF#refs/tags/ios-v}"
     version="${tag_version%%-*}"

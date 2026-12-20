@@ -3,8 +3,10 @@ import SwiftUI
 import UniformTypeIdentifiers
 import UIKit
 import PhotosUI
+import Combine
+import ImageIO
 
-/// Only inspect types and system pattern matches until the user taps the system Paste control.
+/// Keep the preview in memory only. Do not fetch links or queue content until Save.
 struct QuickPinShelf: View {
     @ObservedObject var library: MobileLibrary
     let folder: String?
@@ -49,6 +51,10 @@ struct QuickPinShelf: View {
         }
     }
 
+    @State private var previewText: String?
+    @State private var previewImage: UIImage?
+    @State private var previewSource: NSItemProvider?
+
     private func refresh() {
         guard phase == .active else { return }
         let board = UIPasteboard.general
@@ -56,30 +62,108 @@ struct QuickPinShelf: View {
         guard revision != current else { return }
         revision = current
         saved = false
+        previewText = nil
+        previewImage = nil
+        previewSource = nil
         if board.contains(pasteboardTypes: [UTType.fileURL.identifier, UTType.movie.identifier]) {
             suggestion = .file
         } else if board.hasURLs { suggestion = .link }
         else if board.hasImages { suggestion = .image }
-        else if board.hasStrings {
-            suggestion = .text
-            board.detectPatterns(for: [\.probableWebURL]) { result in
-                guard case .success(let matches) = result, !matches.isEmpty else { return }
-                Task { @MainActor in
-                    if revision == current { suggestion = .link }
+        else if board.hasStrings { suggestion = .text }
+        else { suggestion = nil }
+    }
+
+    private func preview() async {
+        let token = revision
+        guard token >= 0, token != dismissed, suggestion != nil, phase == .active,
+              let item = UIPasteboard.general.itemProviders.first else { return }
+        let types = item.registeredTypeIdentifiers.compactMap { UTType($0) }
+        var title: String?
+        var thumbnail: UIImage?
+        var kind = suggestion
+        if item.hasItemConformingToTypeIdentifier(UTType.url.identifier),
+           let url = try? await PinProvider.loadURL(from: item), ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
+            kind = .link
+            title = url.absoluteString
+        } else if let type = types.first(where: { $0.conforms(to: .image) }) {
+            kind = .image
+            thumbnail = await Self.thumbnail(item, type)
+        } else if item.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
+            title = await withCheckedContinuation { continuation in
+                _ = item.loadObject(ofClass: NSString.self) { @Sendable value, _ in
+                    let string = (value as? NSString).map { $0 as String }
+                    continuation.resume(returning: string?.trimmingCharacters(in: .whitespacesAndNewlines))
                 }
             }
-        } else { suggestion = nil }
+            if let title, let scheme = URL(string: title)?.scheme?.lowercased(), ["http", "https"].contains(scheme) {
+                kind = .link
+            } else { kind = .text }
+        } else {
+            title = item.suggestedName
+        }
+        guard !Task.isCancelled, token == revision, token == UIPasteboard.general.changeCount,
+              token != dismissed, (title?.isEmpty == false || thumbnail != nil) else { return }
+        previewText = title.map { String($0.prefix(160)) }
+        previewImage = thumbnail
+        suggestion = kind
+        previewSource = item
+    }
+
+    private static func thumbnail(_ item: NSItemProvider, _ type: UTType) async -> UIImage? {
+        await withCheckedContinuation { continuation in
+            _ = item.loadFileRepresentation(forTypeIdentifier: type.identifier) { @Sendable file, _ in
+                guard let file, let source = CGImageSourceCreateWithURL(file as CFURL, nil),
+                      let thumb = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                        kCGImageSourceCreateThumbnailFromImageAlways: true,
+                        kCGImageSourceCreateThumbnailWithTransform: true,
+                        kCGImageSourceThumbnailMaxPixelSize: 160
+                      ] as CFDictionary) else { continuation.resume(returning: nil); return }
+                continuation.resume(returning: UIImage(cgImage: thumb))
+            }
+        }
+    }
+
+    private func save(_ providers: [NSItemProvider]) {
+        guard !busy, !providers.isEmpty else { return }
+        guard revision == UIPasteboard.general.changeCount else { refresh(); return }
+        let token = revision
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                for provider in providers { try await library.paste(provider, folder: folder) }
+                guard token == revision else { return }
+                saved = true
+                try? await Task.sleep(for: .seconds(1.2))
+                if revision == token { dismissed = token; clearPreview() }
+            } catch { failure = error.localizedDescription }
+        }
+    }
+
+    private func clearPreview() {
+        previewSource = nil
+        previewText = nil
+        previewImage = nil
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            if let suggestion, dismissed != revision, !searching {
+            if let suggestion, dismissed != revision, !searching, phase == .active {
                 HStack(spacing: 10) {
-                    Image(systemName: saved ? "checkmark.circle.fill" : suggestion.icon)
-                        .font(.body.weight(.semibold)).foregroundStyle(saved ? Color.green : Color.accentColor)
-                        .frame(width: 26)
+                    if let previewImage, !saved {
+                        Image(uiImage: previewImage).resizable().scaledToFill().frame(width: 42, height: 42)
+                            .clipShape(.rect(cornerRadius: 12)).accessibilityLabel(suggestion.title)
+                    } else {
+                        Image(systemName: saved ? "checkmark.circle.fill" : suggestion.icon)
+                            .font(.body.weight(.semibold)).foregroundStyle(saved ? Color.green : Color.accentColor)
+                            .frame(width: 26)
+                    }
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(saved ? "Saved" : suggestion.title).font(.subheadline.weight(.semibold))
+                        if let previewText, !saved {
+                            Text(verbatim: previewText).font(.subheadline.weight(.medium)).lineLimit(2).privacySensitive()
+                        } else {
+                            Text(saved ? "Saved" : suggestion.title).font(.subheadline.weight(.semibold))
+                        }
                         if let folder { Text(verbatim: folder).font(.caption).foregroundStyle(.secondary) }
                         else { Text("Inbox").font(.caption).foregroundStyle(.secondary) }
                     }.lineLimit(1)
@@ -87,24 +171,15 @@ struct QuickPinShelf: View {
                     if busy {
                         ProgressView().padding(.trailing)
                     } else if !saved {
-                        PasteButton(supportedContentTypes: [.url, .image, .plainText, .movie, .fileURL]) { providers in
-                            guard !busy, !providers.isEmpty else { return }
-                            let token = revision
-                            busy = true
-                            Task {
-                                defer { busy = false }
-                                do {
-                                    for provider in providers { try await library.paste(provider, folder: folder) }
-                                    guard token == revision else { return }
-                                    saved = true
-                                    try? await Task.sleep(for: .seconds(1.2))
-                                    if revision == token { dismissed = token }
-                                } catch { failure = error.localizedDescription }
-                            }
+                        if let previewSource {
+                            Button("Save") { save([previewSource]) }
+                                .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).fixedSize()
+                        } else {
+                            PasteButton(supportedContentTypes: [.url, .image, .plainText, .movie, .fileURL]) { save($0) }
+                                .buttonBorderShape(.capsule)
+                                .accessibilityHint(suggestion.title)
                         }
-                        .buttonBorderShape(.capsule)
-                        .accessibilityHint(suggestion.title)
-                        Button { dismissed = revision } label: {
+                        Button { dismissed = revision; clearPreview() } label: {
                             Image(systemName: "xmark").font(.footnote.bold()).foregroundStyle(.secondary)
                                 .frame(width: 44, height: 44).contentShape(Rectangle())
                         }.accessibilityLabel("Close")
@@ -119,8 +194,9 @@ struct QuickPinShelf: View {
         }
         .animation(.snappy, value: dismissed)
         .sensoryFeedback(.success, trigger: saved) { _, value in value }
+        .task(id: revision) { await preview() }
         .onChange(of: phase, initial: true) { _, _ in refresh() }
-        .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification)) { _ in refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification).receive(on: DispatchQueue.main)) { _ in refresh() }
         .alert("New Pin", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
             Button("OK") { failure = nil }
         } message: { Text(failure ?? "") }

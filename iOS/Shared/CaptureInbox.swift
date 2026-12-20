@@ -108,7 +108,7 @@ enum PinProvider {
         }) {
             let name = provider.suggestedName
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
-                _ = provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { file, error in
+                _ = provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { @Sendable file, error in
                     do {
                         guard let file else { throw error ?? IncomingPin.CaptureError.unsupported }
                         try IncomingPin.queue(file: file, type: type, name: name, folder: folder, in: inbox)
@@ -126,7 +126,7 @@ enum PinProvider {
             return
         }
         let text: String = try await withCheckedThrowingContinuation { continuation in
-            _ = provider.loadObject(ofClass: NSString.self) { value, error in
+            _ = provider.loadObject(ofClass: NSString.self) { @Sendable value, error in
                 if let value = value as? NSString { continuation.resume(returning: value as String) }
                 else { continuation.resume(throwing: error ?? IncomingPin.CaptureError.unsupported) }
             }
@@ -134,9 +134,9 @@ enum PinProvider {
         try IncomingPin.queue(text: text, folder: folder, in: inbox)
     }
 
-    private static func loadURL(from provider: NSItemProvider, type: UTType = .url) async throws -> URL {
+    static func loadURL(from provider: NSItemProvider, type: UTType = .url) async throws -> URL {
         try await withCheckedThrowingContinuation { continuation in
-            provider.loadItem(forTypeIdentifier: type.identifier, options: nil) { value, error in
+            provider.loadItem(forTypeIdentifier: type.identifier, options: nil) { @Sendable value, error in
                 if let url = value as? URL {
                     continuation.resume(returning: url)
                 } else if let data = value as? Data, let url = URL(dataRepresentation: data, relativeTo: nil) {

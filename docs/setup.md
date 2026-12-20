@@ -4,7 +4,7 @@
 
 Tap **+** to write a note or paste a link. Hold **+** to choose a photo, video or file. The selected collection is the destination. Without a selected collection, new pins go to Inbox.
 
-When you copy something, a small control above search shows the kind of content and where it will go. Tap **Paste** to save it or **×** to hide the suggestion until the clipboard changes. Detection uses system patterns and available formats. The app only receives the content when you paste. Suggestions stay hidden while searching, selecting or using Canvas.
+When the library opens or the clipboard changes, myPins tries to preview the first copied item above search. iOS may ask for paste access. Text, URLs and image thumbnails stay in memory until you tap **Save** to pin the item. No link is requested for the preview. If an automatic preview is unavailable, use the system **Paste** button. Tap **×** to dismiss the suggestion. Suggestions stay hidden while searching, selecting or using Canvas.
 
 Use the sidebar icon for collections, Info and Sync. The sliders open layout, thumbnail size and filters. The ellipsis opens Library Tools.
 
