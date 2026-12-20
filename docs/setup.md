@@ -1,5 +1,13 @@
 # myPins setup
 
+## iPhone and iPad quick capture
+
+Tap **+** to write a note or paste a link. Hold **+** to choose a photo, video or file. The selected collection is the destination. Without a selected collection, new pins go to Inbox.
+
+When you copy something, a small control above search shows the kind of content and where it will go. Tap **Paste** to save it or **×** to hide the suggestion until the clipboard changes. Detection uses system patterns and available formats. The app only receives the content when you paste. Suggestions stay hidden while searching, selecting or using Canvas.
+
+Use the sidebar icon for collections, Info and Sync. The sliders open layout, thumbnail size and filters. The ellipsis opens Library Tools.
+
 ## Library appearance
 
 Choose System, Light or Dark under Layout → Library Appearance. Background can override the gallery separately. Each library remembers these choices on this device. On Mac, use the connected folder menu to turn Read Finder Tags on or off. Switching it rescans that folder without changing any files. Eagle tags still come from Eagle metadata.

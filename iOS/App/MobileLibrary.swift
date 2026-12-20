@@ -143,6 +143,13 @@ final class MobileLibrary: ObservableObject {
         }
     }
 
+    func importFile(_ url: URL, folder: String?) async throws {
+        try await Task.detached(priority: .userInitiated) {
+            try IncomingPin.queue(file: url, folder: folder, in: IncomingPin.appInbox())
+        }.value
+        await drainInbox()
+    }
+
     func paste(_ provider: NSItemProvider, folder: String?) async throws {
         try await PinProvider.save(provider, folder: folder, to: IncomingPin.appInbox())
         await drainInbox()

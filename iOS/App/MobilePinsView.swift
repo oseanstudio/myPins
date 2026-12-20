@@ -154,7 +154,7 @@ struct MobilePinsView: View {
                     }
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Add Pin", systemImage: "plus") { showsComposer = true }
+                MobileAddPin(library: library, folder: store.selectedFolder) { showsComposer = true }
             }
         }
         .onChange(of: store.selectedFolder) { _, _ in

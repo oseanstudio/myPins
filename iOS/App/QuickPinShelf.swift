@@ -2,6 +2,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 import UIKit
+import PhotosUI
 
 /// Only inspect types and system pattern matches until the user taps the system Paste control.
 struct QuickPinShelf: View {
@@ -123,5 +124,81 @@ struct QuickPinShelf: View {
         .alert("New Pin", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
             Button("OK") { failure = nil }
         } message: { Text(failure ?? "") }
+    }
+}
+
+private struct PhotoCapture: UIViewControllerRepresentable {
+    let pick: (NSItemProvider?) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(pick) }
+    func makeUIViewController(context: Context) -> PHPickerViewController {
+        var configuration = PHPickerConfiguration()
+        configuration.filter = .any(of: [.images, .videos])
+        configuration.preferredAssetRepresentationMode = .current
+        let picker = PHPickerViewController(configuration: configuration)
+        picker.delegate = context.coordinator
+        return picker
+    }
+    func updateUIViewController(_ controller: PHPickerViewController, context: Context) {}
+
+    @MainActor final class Coordinator: NSObject, PHPickerViewControllerDelegate {
+        let pick: (NSItemProvider?) -> Void
+        init(_ pick: @escaping (NSItemProvider?) -> Void) { self.pick = pick }
+        func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+            pick(results.first?.itemProvider)
+        }
+    }
+}
+
+struct MobileAddPin: View {
+    @ObservedObject var library: MobileLibrary
+    let folder: String?
+    let compose: () -> Void
+    @State private var photos = false
+    @State private var files = false
+    @State private var busy = false
+    @State private var saved = false
+    @State private var failure: String?
+
+    var body: some View {
+        Menu {
+            Button("Link or note", systemImage: "square.and.pencil", action: compose)
+            Button("Photos", systemImage: "photo.on.rectangle") { photos = true }
+            Button("Files", systemImage: "folder") { files = true }
+        } label: {
+            if busy { ProgressView() }
+            else { Label("Add Pin", systemImage: saved ? "checkmark" : "plus") }
+        } primaryAction: { compose() }
+        .disabled(busy)
+        .sensoryFeedback(.success, trigger: saved) { _, value in value }
+        .sheet(isPresented: $photos) {
+            PhotoCapture { item in
+                photos = false
+                if let item { capture { try await library.paste(item, folder: folder) } }
+            }.ignoresSafeArea()
+        }
+        .fileImporter(isPresented: $files, allowedContentTypes: [.data]) { result in
+            capture { try await library.importFile(result.get(), folder: folder) }
+        }
+        .alert("Add Pin", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+            Button("OK") { failure = nil }
+        } message: { Text(failure ?? "") }
+    }
+
+    private func capture(_ operation: @escaping @MainActor () async throws -> Void) {
+        guard !busy else { return }
+        busy = true
+        Task {
+            do {
+                try await operation()
+                busy = false
+                saved = true
+                try? await Task.sleep(for: .seconds(1))
+                saved = false
+            } catch {
+                failure = error.localizedDescription
+                busy = false
+            }
+        }
     }
 }
