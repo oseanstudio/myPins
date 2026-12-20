@@ -199,21 +199,12 @@ final class PinCaptureDraft: ObservableObject {
                     let saved: Clip?
                     switch item {
                     case .folder(let url):
-                        let scoped = url.startAccessingSecurityScopedResource()
-                        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
                         pasteFeedback = "Reading folder…"
-                        let files = try await Task.detached { try ReferenceItem.scan(url) }.value
-                        for (i, file) in files.enumerated() {
-                            pasteFeedback = "Saving \(i + 1) of \(files.count)"
-                            do {
-                                let data = try await Task.detached { try PinAttachment.load(from: file.id) }.value
-                                guard store.isUnlocked, store.vaultStatus?.vaultURL == root else { return }
-                                let path = [target, url.lastPathComponent, file.folders.first].compactMap { $0 }.joined(separator: "/")
-                                if await store.savePost(rawURL: Clip.clipboardFileURL, tags: file.tags, folder: path, attachedFile: data) != nil {
-                                    count += 1
-                                } else { failures += 1 }
-                            } catch { failures += 1 }
+                        let result = try await store.importFolder(url, destination: target, asCollection: false) { i, total in
+                            self.pasteFeedback = "Saving \(i) of \(total)"
                         }
+                        count += result.saved
+                        failures += result.failed
                         continue
                     case .text(let text):
                         saved = await store.savePost(rawURL: text, folder: target)

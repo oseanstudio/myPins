@@ -315,6 +315,7 @@ public struct LibrarySidebar: View {
                                 Button("Alphabetical", systemImage: alphabetical ? "checkmark" : "textformat.abc") { alphabetical = true }
                             } label: { Image(systemName: "arrow.up.arrow.down") }.fixedSize().accessibilityLabel("Sort collections")
                         }.padding(.vertical, 5)
+                        .modifier(CollectionFolderDrop(store: store))
                         let parents = Set(store.folders.compactMap { item in item.lastIndex(of: "/").map { String(item[..<$0]) } })
                         ForEach(visible, id: \.self) { path in row(path, branch: parents.contains(path)).id(path) }
                         Button("New Collection", systemImage: "folder.badge.plus") { edit("") }

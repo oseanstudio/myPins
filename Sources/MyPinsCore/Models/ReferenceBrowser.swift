@@ -111,7 +111,7 @@ public struct ReferenceItem: Identifiable, Sendable {
                 if attrs.isPackage == true || ["info", "library"].contains(url.pathExtension.lowercased()) {
                     files.skipDescendants()
                 } else {
-                    folders.insert(url.pathComponents.dropFirst(root.pathComponents.count).joined(separator: "/"))
+                    folders.insert(url.pathComponents.suffix(files.level).joined(separator: "/"))
                 }
                 continue
             }
@@ -125,7 +125,7 @@ public struct ReferenceItem: Identifiable, Sendable {
                       item.isDeleted != true else { continue }
                 items.append(Self(id: url, title: item.name, folders: (item.folders ?? []).compactMap { paths[$0] }, tags: item.tags ?? []))
             } else {
-                let relative = dir.pathComponents.dropFirst(root.pathComponents.count).joined(separator: "/")
+                let relative = dir.pathComponents.suffix(max(0, files.level - 1)).joined(separator: "/")
                 var tags = [String]()
                 #if os(macOS)
                 if readFinderTags { tags = (try? url.resourceValues(forKeys: [.tagNamesKey]).tagNames) ?? [] }
@@ -359,6 +359,11 @@ public struct ReferenceBrowser<PickerView: View>: View {
                 options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
             if !files.isEmpty { addFiles(files) }
         }.keyboardShortcut("v", modifiers: .command)
+        #else
+        PasteButton(payloadType: URL.self) { urls in
+            let files = urls.filter(\.isFileURL)
+            if !files.isEmpty { addFiles(files) }
+        }
         #endif
         if let move = moves.last {
             Button("Undo", systemImage: "arrow.uturn.backward") { change(.undo(move)) }

@@ -54,11 +54,24 @@ struct ReferenceFiles: Sendable {
 
     private func validateParent(_ file: URL) throws {
         let parent = file.deletingLastPathComponent().pathComponents
+        // Foundation's enumerator can expand the system /var alias to /private/var.
+        // Only normalize the trusted root. Check every component below it for links.
         let base = root.pathComponents
-        guard file.isFileURL, parent.starts(with: base),
+        let relative: ArraySlice<String>
+        if parent.starts(with: base) {
+            relative = parent.dropFirst(base.count)
+        } else if base.starts(with: ["/", "var"]), parent.starts(with: ["/", "private", "var"]),
+                  parent.dropFirst(2).starts(with: base.dropFirst()) {
+            relative = parent.dropFirst(base.count + 1)
+        } else {
+            throw CocoaError(.fileWriteNoPermission)
+        }
+        guard file.isFileURL,
               !file.pathComponents.contains(".."),
               !file.lastPathComponent.hasPrefix(".") else { throw CocoaError(.fileWriteNoPermission) }
-        _ = try directory(parent == base ? nil : parent.dropFirst(base.count).joined(separator: "/"))
+        let checked = try directory(relative.isEmpty ? nil : relative.joined(separator: "/"))
+        guard checked.resolvingSymlinksInPath().path == file.deletingLastPathComponent().resolvingSymlinksInPath().path
+        else { throw CocoaError(.fileWriteNoPermission) }
     }
 
     func move(_ item: ReferenceItem, into path: String?, rename: String? = nil) throws -> Move {

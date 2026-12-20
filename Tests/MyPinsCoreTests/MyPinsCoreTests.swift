@@ -729,6 +729,28 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(free.map(\.id), [inbox.id])
     }
 
+    @MainActor
+    func testGalleryAndSidebarFolderDestinations() async throws {
+        let root = try makeTempDir().appendingPathComponent("Art", isDirectory: true)
+        let nested = root.appendingPathComponent("Sketches", isDirectory: true)
+        try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+        let file = nested.appendingPathComponent("idea.md")
+        try Data("First".utf8).write(to: file)
+        let store = try ClipStore(appSupportDirectory: makeTempDir(), httpClient: MockHTTPClient())
+        await store.refreshStateFromVault()
+        var counts = [Int]()
+        let gallery = try await store.importFolder(root, destination: "Inbox Art", asCollection: false) { n, _ in counts.append(n) }
+        XCTAssertEqual(gallery.saved, 1)
+        XCTAssertEqual(counts, [1])
+        XCTAssertTrue(store.recentClips.contains { $0.folder == "Inbox Art" })
+        try Data("Second".utf8).write(to: file)
+        let sidebar = try await store.importFolder(root, destination: nil, asCollection: true) { _, _ in }
+        XCTAssertEqual(sidebar.saved, 1)
+        XCTAssertTrue(store.recentClips.contains { $0.folder == "Art/Sketches" })
+        XCTAssertTrue(store.folders.contains("Art"))
+        XCTAssertEqual(try Data(contentsOf: file), Data("Second".utf8))
+    }
+
     func testReferenceFolderInventoryMovesAndUndo() throws {
         let root = try makeTempDir()
         let files = ReferenceFiles(root: root)
