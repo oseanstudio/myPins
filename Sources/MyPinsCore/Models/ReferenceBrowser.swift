@@ -21,7 +21,8 @@ public struct ReferenceItem: Identifiable, Sendable {
         let folders, tags: [String]?
         let isDeleted: Bool?
     }
-    public static func matches(_ items: [Self], query: String, byMeaning: Bool) throws -> [Self] {
+    public static func matches(_ items: [Self], query: String, byMeaning: Bool,
+                               imageTerms: [URL: String] = [:], limit: Int = 50) throws -> [Self] {
         let phrase = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !phrase.isEmpty else { return items }
         let model = byMeaning ? NLEmbedding.sentenceEmbedding(for: .english) : nil
@@ -30,7 +31,8 @@ public struct ReferenceItem: Identifiable, Sendable {
         var scores = [(Self, Double)]()
         for item in items {
             try Task.checkCancellation()
-            let text = ([item.title] + item.tags + item.folders).joined(separator: " ")
+            let terms = byMeaning ? imageTerms[item.id] ?? "" : ""
+            let text = ([item.title] + item.tags + item.folders + [terms]).joined(separator: " ")
             if text.localizedCaseInsensitiveContains(phrase) { direct.append(item); continue }
             guard let target, let vector = model?.vector(for: String(text.prefix(768))) else { continue }
             var dot = 0.0, left = 0.0, right = 0.0
@@ -39,7 +41,9 @@ public struct ReferenceItem: Identifiable, Sendable {
             }
             scores.append((item, dot / max(sqrt(left*right), 0.000001)))
         }
-        return direct + scores.sorted { $0.1 > $1.1 }.prefix(50).map(\.0)
+        guard byMeaning else { return direct }
+        let count = MeaningLimit.value(limit)
+        return Array(direct.prefix(count)) + scores.sorted { $0.1 > $1.1 }.prefix(max(0, count - direct.count)).map(\.0)
     }
 
     static func acceptsCopies(_ folder: URL) -> Bool {
@@ -170,6 +174,9 @@ public struct ReferenceBrowser<PickerView: View>: View {
     @State private var items: [ReferenceItem] = []
     @State private var search = ""
     @State private var byMeaning = false
+    @State private var analyzer = ReferenceSearch()
+    @State private var progressLabel = ""
+    @AppStorage("meaningMatchLimit") private var matchLimit = 50
     @State private var results: [ReferenceItem] = []
     @State private var searching = false
     @State private var scanID = UUID()
@@ -177,9 +184,10 @@ public struct ReferenceBrowser<PickerView: View>: View {
         let id: UUID
         let search: String
         let meaning: Bool
+        let limit: Int
         let collection: String?
     }
-    private var request: Request { Request(id: scanID, search: search, meaning: byMeaning, collection: collection) }
+    private var request: Request { Request(id: scanID, search: search, meaning: byMeaning, limit: matchLimit, collection: collection) }
     @State private var collection: String?
     @State private var folders = [String]()
     @State private var writable = false
@@ -211,6 +219,7 @@ public struct ReferenceBrowser<PickerView: View>: View {
         if scoped { folder?.stopAccessingSecurityScopedResource() }
         scoped = false
         folder = nil
+        analyzer = ReferenceSearch()
         writable = false
         moves = []
         selecting = false
@@ -490,6 +499,7 @@ public struct ReferenceBrowser<PickerView: View>: View {
                         if folder != nil {
                             if writable { fileCommands }
                             Toggle("Search by Meaning", isOn: $byMeaning)
+                            if byMeaning { MeaningLimitPicker() }
                             #if os(macOS)
                             if let folder, ReferenceItem.acceptsCopies(folder) {
                                 Toggle("Read Finder Tags", isOn: $readFinderTags)
@@ -521,7 +531,12 @@ public struct ReferenceBrowser<PickerView: View>: View {
                     }.pickerStyle(.menu).labelsHidden()
                 }.padding(.horizontal)
                 if selecting { selectionBar } else if writable { destinations }
-                if !status.isEmpty { Text(status).font(.caption).foregroundStyle(.secondary) }
+                if !progressLabel.isEmpty {
+                    HStack {
+                        Text(verbatim: progressLabel).font(.caption)
+                        Button("Stop") { byMeaning = false }
+                    }
+                } else if !status.isEmpty { Text(status).font(.caption).foregroundStyle(.secondary) }
                 if folder == nil {
                     ContentUnavailableView {
                         Label("Connected Folders", systemImage: "folder.badge.plus")
@@ -597,16 +612,35 @@ public struct ReferenceBrowser<PickerView: View>: View {
                 selected = []
                 searching = true
                 results = []
-                defer { if input == request { searching = false } }
+                progressLabel = ""
+                defer { if input == request { searching = false; progressLabel = "" } }
                 if !input.search.isEmpty { try? await Task.sleep(for: .milliseconds(240)) }
                 guard !Task.isCancelled else { return }
                 let snapshot = items
+                let scope = snapshot.filter { item in input.collection.map { path in item.folders.contains { $0 == path || $0.hasPrefix(path + "/") } } ?? true }
+                let phrase = input.search.trimmingCharacters(in: .whitespacesAndNewlines)
+                let initial = Task.detached(priority: .userInitiated) {
+                    try ReferenceItem.matches(scope, query: phrase, byMeaning: false)
+                }
+                let direct = try? await withTaskCancellationHandler { try await initial.value } onCancel: { initial.cancel() }
+                guard !Task.isCancelled, input == request else { return }
+                results = input.meaning && !phrase.isEmpty ? Array((direct ?? []).prefix(input.limit)) : direct ?? []
+                guard input.meaning, !phrase.isEmpty, let folder else { return }
+                let access = folder.startAccessingSecurityScopedResource()
+                defer { if access { folder.stopAccessingSecurityScopedResource() } }
+                let known = Set(results.map(\.id))
+                let lookup = Dictionary(scope.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                guard let terms = try? await analyzer.terms(for: scope, root: folder, progress: { done, total, hits in
+                    guard input == request, !Task.isCancelled else { return }
+                    progressLabel = AppLanguage.text("Search by Meaning") + " · \(done)/\(total)"
+                    let remaining = max(0, input.limit - results.count)
+                    results += hits.filter { !known.contains($0) }.compactMap { lookup[$0] }.prefix(remaining)
+                }, query: phrase), !Task.isCancelled, input == request else { return }
                 let work = Task.detached(priority: .userInitiated) {
-                    let scope = snapshot.filter { item in input.collection.map { path in item.folders.contains { $0 == path || $0.hasPrefix(path + "/") } } ?? true }
-                    return try ReferenceItem.matches(scope, query: input.search, byMeaning: input.meaning)
+                    try ReferenceItem.matches(scope, query: phrase, byMeaning: true, imageTerms: terms, limit: input.limit)
                 }
                 let matches = try? await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
-                if !Task.isCancelled && request == input { results = matches ?? [] }
+                if !Task.isCancelled && request == input, let matches { results = matches }
             }
             .onChange(of: readFinderTags) { _, _ in refresh = UUID() }
             .task(id: refresh) {
@@ -619,6 +653,7 @@ public struct ReferenceBrowser<PickerView: View>: View {
                     }
                     let result = try await withTaskCancellationHandler { try await scan.value } onCancel: { scan.cancel() }
                     guard !Task.isCancelled, folder == self.folder else { return }
+                    analyzer = ReferenceSearch()
                     items = result.items
                     folders = result.folders
                     writable = result.acceptsChanges

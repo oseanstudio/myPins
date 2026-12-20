@@ -312,7 +312,7 @@
 "Library Tools" = "资料库工具";
 "Describe what you want to find" = "描述要查找的内容";
 "Search" = "搜索";
-"Ranks up to 50 pins using English text and image labels on this device. Uses exact text if the language model is unavailable." = "在本设备上根据英文文本和图像标签对最多 50 个收藏项排序。如果语言模型不可用，则使用精确文本搜索。";
+"Ranks pins using English text and image labels on this device. Uses exact text if the language model is unavailable." = "在本设备上根据英文文本和图像标签对收藏项排序。如果语言模型不可用，则使用精确文本搜索。";
 "New Smart Collection" = "新建智能合集";
 "Match this search across all active pins." = "在所有活跃收藏项中搜索。";
 "Delete Permanently" = "永久删除";
@@ -522,3 +522,4 @@
 "Paste Files" = "粘贴文件";
 "Reading folder…" = "正在读取文件夹…";
 "Use a short name without path separators." = "请使用不含路径分隔符的短名称。";
+"Matches per Search" = "每次搜索的匹配数";

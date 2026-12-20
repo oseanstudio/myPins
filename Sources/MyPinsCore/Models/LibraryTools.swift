@@ -6,6 +6,15 @@ import AppKit
 import UIKit
 #endif
 
+struct MeaningLimitPicker: View {
+    @AppStorage("meaningMatchLimit") private var limit = 50
+    var body: some View {
+        Picker("Matches per Search", selection: $limit) {
+            ForEach(MeaningLimit.options, id: \.self) { n in Text(verbatim: String(n)).tag(n) }
+        }.pickerStyle(.menu)
+    }
+}
+
 struct LibraryTools: View {
     @ObservedObject var store: ClipStore
     let openPin: (Clip) -> Void
@@ -54,6 +63,7 @@ struct LibraryTools: View {
             Button("Gallery Shortcuts", systemImage: "keyboard") { keys = true }
             Button("Quick Actions", systemImage: "command") { commands = true }
             Button("Search by Meaning", systemImage: "sparkle.magnifyingglass") { finding = true }
+            MeaningLimitPicker()
             Button("Select Pins", systemImage: "checkmark.circle") { store.selecting = true }
             Menu("Sort", systemImage: "arrow.up.arrow.down") {
                 ForEach(SortMode.browseModes) { mode in
@@ -172,7 +182,7 @@ struct LibraryTools: View {
             TextField("Describe what you want to find", text: $phrase)
             Button("Cancel", role: .cancel) {}
             Button("Search") { search("similar:" + phrase) }.disabled(phrase.trimmingCharacters(in: .whitespaces).isEmpty)
-        } message: { Text("Ranks up to 50 pins using English text and image labels on this device. Uses exact text if the language model is unavailable.") }
+        } message: { Text("Ranks pins using English text and image labels on this device. Uses exact text if the language model is unavailable.") }
         .alert("New Smart Collection", isPresented: $naming) {
             TextField("Name", text: $name)
             Button("Cancel", role: .cancel) {}

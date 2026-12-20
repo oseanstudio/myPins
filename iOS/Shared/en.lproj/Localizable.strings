@@ -312,7 +312,7 @@
 "Library Tools" = "Library Tools";
 "Describe what you want to find" = "Describe what you want to find";
 "Search" = "Search";
-"Ranks up to 50 pins using English text and image labels on this device. Uses exact text if the language model is unavailable." = "Ranks up to 50 pins using English text and image labels on this device. Uses exact text if the language model is unavailable.";
+"Ranks pins using English text and image labels on this device. Uses exact text if the language model is unavailable." = "Ranks pins using English text and image labels on this device. Uses exact text if the language model is unavailable.";
 "New Smart Collection" = "New Smart Collection";
 "Match this search across all active pins." = "Match this search across all active pins.";
 "Delete Permanently" = "Delete Permanently";
@@ -522,3 +522,4 @@
 "Paste Files" = "Paste Files";
 "Reading folder…" = "Reading folder…";
 "Use a short name without path separators." = "Use a short name without path separators.";
+"Matches per Search" = "Matches per Search";

@@ -1981,6 +1981,32 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(file.previewTime, 0)
     }
 
+    func testFolderSearchUsesOnlyLocalImagesInsideRootAndCachesResults() async throws {
+        let root = try makeTempDir()
+        let other = try makeTempDir()
+        defer {
+            try? FileManager.default.removeItem(at: root)
+            try? FileManager.default.removeItem(at: other)
+        }
+        let urls = [root.appendingPathComponent("001.png"), root.appendingPathComponent("note.txt"),
+                    other.appendingPathComponent("002.png"), root.appendingPathComponent("alias.png")]
+        for url in urls.prefix(3) { try Data([0]).write(to: url) }
+        try FileManager.default.createSymbolicLink(at: urls[3], withDestinationURL: urls[2])
+        let items = urls.map { ReferenceItem(id: $0, title: $0.lastPathComponent, folders: [], tags: []) }
+        let index = ReferenceSearch { url in
+            (try? Data(contentsOf: url)) == Data([0]) ? "sunflower" : "changed"
+        }
+        let terms = try await index.terms(for: items, root: root, progress: { _,_,_ in }, query: "sunflower")
+        XCTAssertEqual(terms, [urls[0]: "sunflower"])
+        try Data([1]).write(to: urls[0])
+        let again = try await index.terms(for: items, root: root, progress: { _,_,_ in }, query: "flower")
+        XCTAssertEqual(again, terms)
+        XCTAssertTrue(try ReferenceItem.matches(items, query: "flower", byMeaning: false, imageTerms: terms).isEmpty)
+        XCTAssertEqual(try ReferenceItem.matches(items, query: "flower", byMeaning: true, imageTerms: terms).first?.id, urls[0])
+        let many = Array(repeating: items[0], count: 15)
+        XCTAssertEqual(try ReferenceItem.matches(many, query: "flower", byMeaning: true, imageTerms: terms, limit: 10).count, 10)
+    }
+
     func testVisualRankingUsesLabelsAndPaletteAndKeepsTiesStable() {
         var red = Clip(url: "red"), blue = Clip(url: "blue"), close = Clip(url: "close")
         red.visual = VisualInfo(text: "", labels: ["fabric"], colors: ["FF0000"], width: 10, height: 10)

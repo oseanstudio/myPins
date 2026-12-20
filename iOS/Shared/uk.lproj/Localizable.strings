@@ -312,7 +312,7 @@
 "Library Tools" = "Інструменти бібліотеки";
 "Describe what you want to find" = "Опишіть, що шукаєте";
 "Search" = "Пошук";
-"Ranks up to 50 pins using English text and image labels on this device. Uses exact text if the language model is unavailable." = "Сортує до 50 пінів на пристрої за англійським текстом і мітками зображень. Без мовної моделі шукає точний текст.";
+"Ranks pins using English text and image labels on this device. Uses exact text if the language model is unavailable." = "Сортує пінів на пристрої за англійським текстом і мітками зображень. Без мовної моделі шукає точний текст.";
 "New Smart Collection" = "Нова розумна колекція";
 "Match this search across all active pins." = "Шукати серед усіх активних пінів.";
 "Delete Permanently" = "Видалити назавжди";
@@ -522,3 +522,4 @@
 "Paste Files" = "Вставити файли";
 "Reading folder…" = "Читання папки…";
 "Use a short name without path separators." = "Введіть коротке ім’я без роздільників шляху.";
+"Matches per Search" = "Результатів за пошук";

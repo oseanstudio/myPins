@@ -312,7 +312,7 @@
 "Library Tools" = "ライブラリツール";
 "Describe what you want to find" = "探しているものを説明";
 "Search" = "検索";
-"Ranks up to 50 pins using English text and image labels on this device. Uses exact text if the language model is unavailable." = "端末上で英語のテキストと画像ラベルを使い最大50件を並べ替えます。言語モデルがない場合は完全一致で検索します。";
+"Ranks pins using English text and image labels on this device. Uses exact text if the language model is unavailable." = "端末上で英語のテキストと画像ラベルを使いピンを並べ替えます。言語モデルがない場合は完全一致で検索します。";
 "New Smart Collection" = "新規スマートコレクション";
 "Match this search across all active pins." = "有効なすべてのピンを検索します。";
 "Delete Permanently" = "完全に削除";
@@ -522,3 +522,4 @@
 "Paste Files" = "ファイルをペースト";
 "Reading folder…" = "フォルダを読み込み中…";
 "Use a short name without path separators." = "パス区切り文字のない短い名前を入力してください。";
+"Matches per Search" = "検索ごとの一致件数";

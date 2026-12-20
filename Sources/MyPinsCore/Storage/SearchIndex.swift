@@ -280,7 +280,7 @@ public actor SearchIndex {
 
     private func related(_ clips: [Clip], to phrase: String) -> [Clip] {
         let fallback = clips.filter { $0.reference.localizedCaseInsensitiveContains(phrase) }
-        guard let embedding, let target = embedding.vector(for: phrase) else { return fallback }
+        guard let embedding, let target = embedding.vector(for: phrase) else { return Array(fallback.prefix(MeaningLimit.current)) }
         var scored = [(Clip, Double)]()
         for pin in clips {
             let terms = [pin.displayTitle, pin.context ?? "", pin.tags.joined(separator: " "),
@@ -295,7 +295,7 @@ public actor SearchIndex {
             let score = dot / max(sqrt(left*right), 0.000001)
             scored.append((pin, text.localizedCaseInsensitiveContains(phrase) ? 2 : score))
         }
-        return scored.sorted { $0.1 > $1.1 }.prefix(50).map(\.0)
+        return scored.sorted { $0.1 > $1.1 }.prefix(MeaningLimit.current).map(\.0)
     }
 
     public func upsert(_ clip: Clip) throws {
