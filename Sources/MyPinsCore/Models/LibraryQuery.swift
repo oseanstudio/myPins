@@ -7,6 +7,7 @@ public struct VisualInfo: Codable, Hashable, Sendable {
     public var colors: [String]
     public var coverage: [Double]?
     public var capturedAt: Date?
+    var imageSignature: Data?
 
     func colorScore(_ target: Int) -> Double {
         var score = 0.0

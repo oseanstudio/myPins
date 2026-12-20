@@ -163,10 +163,44 @@ public final class ClipStore: ObservableObject {
     @Published public internal(set) var lastError: String?
 
     @Published private(set) var similarPin: UUID?
+    private var matchingTask: Task<Void, Never>?
+    private var localSignatures: [String:Data] = [:]
+
+    private func clearMatches() {
+        matchingTask?.cancel()
+        matchingTask = nil
+        similarPin = nil
+        localSignatures.removeAll()
+    }
+
+    // Older pins already have a palette and labels. Refine these matches
+    // without downloading originals, writing vault records or changing Undo.
+    private func refineMatches(_ seed: Clip, in source: EncryptedVault) async {
+        let snapshot = clips
+        var updated = false
+        for pin in [seed] + snapshot where pin.visual != nil && pin.visual?.imageSignature == nil {
+            guard !Task.isCancelled, similarPin == seed.id, vault === source, isUnlocked else { return }
+            guard let item = pin.media.first(where: { $0.kind == .image }),
+                  item.byteSize < 32_000_000, localSignatures[item.sha256] == nil,
+                  localSignatures.count < 8192, let data = try? await source.residentMedia(item),
+                  let signature = await ImageSignature.describe(data) else { continue }
+            guard !Task.isCancelled, similarPin == seed.id, vault === source, isUnlocked else { return }
+            localSignatures[item.sha256] = signature
+            updated = true
+        }
+        if updated, !Task.isCancelled, similarPin == seed.id, vault === source, isUnlocked {
+            try? await reloadSearchResults()
+        }
+    }
+
     public func rankSimilar(to pin: Clip?) {
         resetShuffle()
+        matchingTask?.cancel()
         similarPin = pin?.id
-        Task { try? await reloadSearchResults() }
+        matchingTask = Task(priority: .utility) {
+            try? await reloadSearchResults()
+            if let pin, let vault { await refineMatches(pin, in: vault) }
+        }
     }
     @Published private(set) var stackPath: [String] = []
     @Published private(set) var stackChildren: [StackGroup] = []
@@ -367,6 +401,7 @@ public final class ClipStore: ObservableObject {
         isUnlocked = false
         selecting = false
         clips = []
+        clearMatches()
         originalOrder = []; isShuffled = false
         sidebarCounts = SidebarCounts()
         stackPath = []; stackChildren = []; similarPin = nil
@@ -452,6 +487,7 @@ public final class ClipStore: ObservableObject {
             tagFolders = TagFolders()
             galleryMemory.clear()
             self.clips = []
+            clearMatches()
             originalOrder = []; isShuffled = false
             self.stackPath = []; self.stackChildren = []; self.similarPin = nil
             self.recentClips = []
@@ -628,8 +664,9 @@ public final class ClipStore: ObservableObject {
             let nextScope = GalleryScope(filter: selectedFilter, folders: folderSelection, stack: stackPath, query: searchQuery)
             let normal: [Clip]
             if let seed = similarPin, scope.pins.contains(where: { $0.id == seed && $0.visual != nil }) {
+                let local = localSignatures
                 let ranked = await Task.detached(priority: .userInitiated) {
-                    VisualRank.ordered(scope.pins, around: seed)
+                    VisualRank.ordered(scope.pins, around: seed, local: local)
                 }.value
                 guard revision == searchRevision, isUnlocked, similarPin == seed else { return }
                 normal = ranked

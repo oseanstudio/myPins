@@ -40,26 +40,35 @@ public struct CaptureRules: View {
     }
 }
 
-private struct RuleFields: View {
+struct RuleFields: View {
+    var search = SettingSearch()
     @AppStorage("askBeforeTrash") private var askTrash = false
     @AppStorage("youtubeHeight") private var height = 0
     @AppStorage("capture.service.YouTube") private var youtube = CaptureMode.media
 
     var body: some View {
         ForEach(CaptureService.allCases, id: \.self) { service in
-            ServicePicker(service: service)
+            if search.matches(service.rawValue, "capture service links media " + (service == .x ? "twitter" : "")) {
+                ServicePicker(service: service)
+            }
         }
-        if youtube != .link {
+        if youtube != .link && search.matches("YouTube Video", "download quality resolution preview height") {
             Picker("YouTube Video", selection: $height) {
                 Text("Preview Only").tag(0)
                 ForEach([360, 480, 720, 1080, 2160], id: \.self) { value in
-                    Text(verbatim: "? " + String(value) + "p").tag(value)
+                    Text(verbatim: "\u{2264} " + String(value) + "p").tag(value)
                 }
             }.pickerStyle(.menu)
         }
-        Toggle("Ask Before Moving to Trash", isOn: $askTrash)
-        DuplicatePicker(key: "reuseLocalFiles", label: "Duplicate Files")
-        DuplicatePicker(key: "reuseWebLinks", label: "Duplicate Links")
+        if search.matches("Ask Before Moving to Trash", "delete confirmation") {
+            Toggle("Ask Before Moving to Trash", isOn: $askTrash)
+        }
+        if search.matches("Duplicate Files", "reuse copies") {
+            DuplicatePicker(key: "reuseLocalFiles", label: "Duplicate Files")
+        }
+        if search.matches("Duplicate Links", "reuse copies") {
+            DuplicatePicker(key: "reuseWebLinks", label: "Duplicate Links")
+        }
     }
 }
 

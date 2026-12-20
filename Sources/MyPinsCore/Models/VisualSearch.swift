@@ -3,6 +3,57 @@ import SwiftUI
 import Vision
 import ImageIO
 
+// Vision revision 2 supplies a normalized floating point descriptor. Scale
+// each to signed bytes so a 768-component observation needs only 768 bytes.
+// Stored solely as part of the encrypted pin, with no source pixels.
+enum ImageSignature {
+    static func encode(_ values: [Float]) -> Data? {
+        guard values.count == 768, values.allSatisfy(\.isFinite),
+              let peak = values.map({ abs($0) }).max(), peak > 0 else { return nil }
+        return Data(values.map { UInt8(bitPattern: Int8(($0 / peak * 127).rounded())) })
+    }
+
+    static func describe(_ bytes: Data) async -> Data? {
+        guard !Task.isCancelled,
+              let source = CGImageSourceCreateWithData(bytes as CFData, nil),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 512
+              ] as CFDictionary) else { return nil }
+        return read(VNImageRequestHandler(cgImage: image, options: [:]))
+    }
+
+    static func read(_ handler: VNImageRequestHandler) -> Data? {
+        let request = VNGenerateImageFeaturePrintRequest()
+        request.revision = VNGenerateImageFeaturePrintRequestRevision2
+        request.imageCropAndScaleOption = .scaleFit
+        guard (try? handler.perform([request])) != nil, let feature = request.results?.first,
+              feature.elementType == .float, feature.elementCount == 768,
+              feature.data.count == 768 * MemoryLayout<Float>.size else { return nil }
+        return feature.data.withUnsafeBytes { bytes in
+            encode((0..<768).map { bytes.loadUnaligned(fromByteOffset: $0 * 4, as: Float.self) })
+        }
+    }
+
+    static func similarity(_ a: Data?, _ b: Data?) -> Double? {
+        guard let a, let b, a.count == 768, b.count == a.count else { return nil }
+        var dot = 0, left = 0, right = 0
+        a.withUnsafeBytes { (lhs: UnsafeRawBufferPointer) in
+            b.withUnsafeBytes { (rhs: UnsafeRawBufferPointer) in
+                for i in 0..<768 {
+                    let x = Int(Int8(bitPattern: lhs[i])), y = Int(Int8(bitPattern: rhs[i]))
+                    dot += x*y
+                    left += x*x
+                    right += y*y
+                }
+            }
+        }
+        guard left > 0, right > 0 else { return nil }
+        return max(0, min(1, Double(dot) / sqrt(Double(left) * Double(right))))
+    }
+}
+
 extension VisualInfo {
     static func analyze(_ data: Data) async throws -> Self {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
@@ -37,7 +88,7 @@ extension VisualInfo {
         let colors = top.map { String(format: "%06X", $0.key) }
         let total = max(1, buckets.values.reduce(0, +))
         let coverage = top.map { Double($0.value) / Double(total) }
-        return Self(text: words, labels: names, colors: colors, coverage: coverage, capturedAt: PinAttachment.photoDate(data), width: width, height: height)
+        return Self(text: words, labels: names, colors: colors, coverage: coverage, capturedAt: PinAttachment.photoDate(data), imageSignature: ImageSignature.read(handler), width: width, height: height)
     }
 }
 
@@ -143,7 +194,9 @@ enum VisualRank {
         let colors: [Int]
         let labels: Set<String>
         let aspect: Double
+        let signature: Data?
         init(_ info: VisualInfo) {
+            signature = info.imageSignature
             colors = info.colors.prefix(6).compactMap { $0.count == 6 ? Int($0, radix: 16) : nil }
             labels = Set(info.labels)
             aspect = log(Double(max(1, info.width)) / Double(max(1, info.height)))
@@ -167,16 +220,26 @@ enum VisualRank {
                 weight += importance
             }
             let overlap = Double(labels.intersection(other.labels).count) / Double(max(1, labels.union(other.labels).count))
-            return 0.5 * overlap + 0.4 * palette / max(weight, 1) + 0.1 / (1 + abs(aspect - other.aspect))
+            let fallback = 0.5 * overlap + 0.4 * palette / max(weight, 1) + 0.1 / (1 + abs(aspect - other.aspect))
+            guard let match = ImageSignature.similarity(signature, other.signature) else { return fallback }
+            return 0.8 * match + 0.2 * fallback
         }
     }
 
-    static func ordered(_ pins: [Clip], around id: UUID) -> [Clip] {
-        guard let base = pins.first(where: { $0.id == id })?.visual else { return pins }
+    static func ordered(_ pins: [Clip], around id: UUID, local: [String:Data] = [:]) -> [Clip] {
+        func visual(_ pin: Clip) -> VisualInfo? {
+            guard var info = pin.visual else { return nil }
+            if info.imageSignature == nil, !local.isEmpty,
+               let image = pin.media.first(where: { $0.kind == .image }) {
+                info.imageSignature = local[image.sha256]
+            }
+            return info
+        }
+        guard let selected = pins.first(where: { $0.id == id }), let base = visual(selected) else { return pins }
         let seed = Features(base)
         let scores = pins.map { pin -> Double in
             if pin.id == id { return 2 }
-            guard let info = pin.visual else { return -1 }
+            guard let info = visual(pin) else { return -1 }
             return seed.score(Features(info))
         }
         return pins.indices.sorted { scores[$0] == scores[$1] ? $0 < $1 : scores[$0] > scores[$1] }.map { pins[$0] }

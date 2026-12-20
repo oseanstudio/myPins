@@ -35,6 +35,14 @@ import Foundation
         }
         print("Search",q,count,"median ms",results.sorted()[6])
     }
+    var full = [Double]()
+    for _ in 0..<7 {
+        start = clock.now
+        let rows = try await index.search(query:"",limit:.max,sort:.newest)
+        precondition(rows.count == pins.count - 500)
+        full.append(milliseconds(start.duration(to: clock.now)))
+    }
+    print("Full gallery query median ms",full.sorted()[3])
     let ratios = (0..<10000).map { CGFloat(5 + ($0 % 17)) / 10 }
     for width: CGFloat in [390,1440] {
         for mode in GalleryViewMode.allCases {

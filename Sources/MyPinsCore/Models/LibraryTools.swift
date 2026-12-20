@@ -156,7 +156,7 @@ struct LibraryTools: View {
                         Button("Index Images on Device", systemImage: "text.viewfinder") {
                             scanning = true
                             progress = 0
-                            let clips = store.clips.filter { $0.visual == nil }
+                            let clips = store.clips.filter { $0.visual?.imageSignature == nil }
                             task = Task {
                                 defer { scanning = false }
                                 for clip in clips {

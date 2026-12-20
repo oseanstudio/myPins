@@ -671,16 +671,6 @@ public struct PinCaption: View {
 public struct GalleryControls: View {
     let store: ClipStore
     @State private var snapshotSettings = false
-    @AppStorage("libraryTheme") private var theme = 0
-    @AppStorage("keepCollectionView") private var keepCollectionView = true
-    @AppStorage("previewOnHover") private var previews = true
-    @AppStorage("previewAlways") private var always = false
-    @AppStorage("previewSound") private var sound = false
-    @AppStorage("galleryDetail") private var detail: CaptionDetail = .none
-    @AppStorage("galleryCaptions") private var captions = true
-    @AppStorage("galleryGap") private var gap = 10.0
-    @AppStorage("galleryRadius") private var radius = 10.0
-    @AppStorage("gallerySurface") private var surface = 0
     @Binding var mode: GalleryViewMode
     @Binding var size: Double
     let count: Int
@@ -707,37 +697,12 @@ public struct GalleryControls: View {
                 }
                 Divider()
                 #if os(macOS)
-                OpenBehaviorPicker()
-                Toggle("Play Videos and GIFs on Hover", isOn: $previews).disabled(always)
-                Toggle("Always Play Videos and GIFs", isOn: $always)
-                Toggle("Sound on Hover", isOn: $sound).disabled(!previews && !always)
+                PlaybackOptions()
                 #endif
                 Menu("Settings", systemImage: "gearshape") {
-                    Toggle("Keep View When Switching Collections", isOn: $keepCollectionView)
                     MediaAppearance()
                     LinkAppearancePicker(settings: $snapshotSettings)
-                    Toggle("Show Captions", isOn: $captions)
-                    if captions {
-                        Picker("Caption Detail", selection: $detail) {
-                            ForEach(CaptionDetail.allCases, id: \.self) { option in Text(LocalizedStringKey(option.rawValue)).tag(option) }
-                        }.pickerStyle(.menu)
-                    }
-                    Picker("Spacing", selection: $gap) {
-                        ForEach([0.0, 4, 10, 18, 24, 32, 48, 64, 80, 96], id: \.self) { Text("\(Int($0)) pt").tag($0) }
-                    }.pickerStyle(.menu)
-                    Picker("Corners", selection: $radius) {
-                        ForEach([0.0, 6, 10, 18], id: \.self) { Text("\(Int($0)) pt").tag($0) }
-                    }.pickerStyle(.menu)
-                    Picker("Library Appearance", selection: $theme) {
-                        Text("System").tag(0)
-                        Text("Light").tag(1)
-                        Text("Dark").tag(2)
-                    }.pickerStyle(.menu)
-                    Picker("Background", selection: $surface) {
-                        Text("System").tag(0)
-                        Text("Light").tag(1)
-                        Text("Dark").tag(2)
-                    }.pickerStyle(.menu)
+                    GalleryOptions().pickerStyle(.menu)
                 }
             } label: {
                 Label(LocalizedStringKey(displayed.localizedName), systemImage: displayed.systemImage).fixedSize()

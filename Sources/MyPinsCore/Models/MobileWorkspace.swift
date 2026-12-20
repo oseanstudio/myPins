@@ -16,27 +16,20 @@ public struct MobileWorkspace<Settings: View>: View {
     @State private var naming = false
     @State private var name = ""
     @State private var analyzing = false
-    @AppStorage("showSiteIcons") private var icons = true
-    @AppStorage("galleryCaptions") private var captions = true
-    @AppStorage("galleryDetail") private var detail: CaptionDetail = .none
-    @AppStorage("galleryGap") private var gap = 10.0
-    @AppStorage("galleryRadius") private var radius = 10.0
-    @AppStorage("gallerySurface") private var surface = 0
-    @AppStorage("libraryTheme") private var theme = 0
-    @AppStorage("keepCollectionView") private var keep = true
-    private let settings: Settings
+    @State private var settingsQuery = ""
+    private let settings: (SettingSearch) -> Settings
     private let open: (UUID) -> Void
     private let folders: () -> Void
 
     public init(store: ClipStore, mode: Binding<GalleryViewMode>, size: Binding<Double>,
                 open: @escaping (UUID) -> Void, folders: @escaping () -> Void,
-                @ViewBuilder settings: () -> Settings) {
+                @ViewBuilder settings: @escaping (SettingSearch) -> Settings) {
         self.store = store
         _mode = mode
         _size = size
         self.open = open
         self.folders = folders
-        self.settings = settings()
+        self.settings = settings
     }
 
     private enum Tool: Int, Identifiable {
@@ -50,30 +43,29 @@ public struct MobileWorkspace<Settings: View>: View {
                 if page == 0 { appearance }
                 else if page == 1 { actions }
                 else {
-                    settings
-                    Section("Library and Capture") { CaptureRules(store: store) }
-                    Section {
-                        Button("Clean Up Library", systemImage: "externaldrive") { tool = .cleanup }
-                        Button("Gallery Shortcuts", systemImage: "keyboard") { tool = .keys }
-                        Button("Rebuild Search Index", systemImage: "arrow.triangle.2.circlepath") {
-                            busy = true
-                            Task { await store.refreshStateFromVault(rebuild: true); busy = false }
-                        }.disabled(busy || store.isBusy)
-                        Button("Index Images on Device", systemImage: "text.viewfinder") { analyzing.toggle() }
-                            .overlay(alignment: .trailing) { if analyzing { ProgressView() } }
-                            .task(id: analyzing) {
-                                guard analyzing else { return }
-                                for pin in store.clips where pin.visual == nil {
-                                    guard store.isUnlocked, !Task.isCancelled else { return }
-                                    await store.analyzeImage(pin)
-                                }
-                                analyzing = false
+                    let search = SettingSearch(settingsQuery)
+                    TextField("Search settings", text: $settingsQuery)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                    settings(search)
+                    if search.isEmpty {
+                        Section("Library and Capture") { CaptureRules(store: store) }
+                    } else {
+                        LibrarySettingResults(store: store, search: search)
+                        if search.matches("Sort", "browse order") {
+                            Picker("Sort", selection: Binding(get: { store.preferences.sortMode }, set: { store.setSortMode($0) })) {
+                                ForEach(SortMode.browseModes) { value in Text(value.title).tag(value) }
                             }
+                        }
+                    }
+                    if search.matches("Clean Up Library", "duplicate gallery shortcuts keyboard rebuild search index images on device") {
+                        maintenance
                     }
                 }
             }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+
                 ToolbarItem(placement: .principal) {
                     Picker("Library", selection: $page) {
                         Text("View").tag(0)
@@ -114,6 +106,27 @@ public struct MobileWorkspace<Settings: View>: View {
         }
     }
 
+    private var maintenance: some View {
+        Section {
+            Button("Clean Up Library", systemImage: "externaldrive") { tool = .cleanup }
+            Button("Gallery Shortcuts", systemImage: "keyboard") { tool = .keys }
+            Button("Rebuild Search Index", systemImage: "arrow.triangle.2.circlepath") {
+                busy = true
+                Task { await store.refreshStateFromVault(rebuild: true); busy = false }
+            }.disabled(busy || store.isBusy)
+            Button("Index Images on Device", systemImage: "text.viewfinder") { analyzing.toggle() }
+                .overlay(alignment: .trailing) { if analyzing { ProgressView() } }
+                .task(id: analyzing) {
+                    guard analyzing else { return }
+                    for pin in store.clips where pin.visual?.imageSignature == nil {
+                        guard store.isUnlocked, !Task.isCancelled else { return }
+                        await store.analyzeImage(pin)
+                    }
+                    analyzing = false
+                }
+        }
+    }
+
     @ViewBuilder private var appearance: some View {
         Section {
             Picker("Layout", selection: $mode) {
@@ -131,33 +144,14 @@ public struct MobileWorkspace<Settings: View>: View {
                 ForEach(SortMode.browseModes) { value in Text(value.title).tag(value) }
             }
             MediaAppearance()
-            Toggle("Website Icons", isOn: $icons)
             Button("Reshuffle", systemImage: "shuffle") { store.shuffleView(); dismiss() }
                 .disabled(store.clips.count < 2)
             if store.isShuffled {
                 Button("Reset Shuffle", systemImage: "arrow.uturn.backward") { store.resetShuffle(); dismiss() }
             }
-            Toggle("Show Captions", isOn: $captions)
-            if captions {
-                Picker("Caption Detail", selection: $detail) {
-                    ForEach(CaptionDetail.allCases, id: \.self) { value in Text(LocalizedStringKey(value.rawValue)).tag(value) }
-                }
-            }
         }
         Section {
-            Picker("Spacing", selection: $gap) {
-                ForEach([0.0,4,8,10,14,18,24,32,48,64,80,96], id: \.self) { Text("\(Int($0)) pt").tag($0) }
-            }
-            Picker("Corners", selection: $radius) {
-                ForEach([0.0,6,10,18], id: \.self) { Text("\(Int($0)) pt").tag($0) }
-            }
-            Picker("Library Appearance", selection: $theme) {
-                Text("System").tag(0); Text("Light").tag(1); Text("Dark").tag(2)
-            }
-            Picker("Background", selection: $surface) {
-                Text("System").tag(0); Text("Light").tag(1); Text("Dark").tag(2)
-            }
-            Toggle("Keep View When Switching Collections", isOn: $keep)
+            GalleryOptions()
             Button("Website Snapshots", systemImage: "globe") { tool = .snapshots }
         }
     }

@@ -297,11 +297,12 @@ public actor SearchIndex {
     private lazy var embedding = NLEmbedding.sentenceEmbedding(for: .english)
     private var vectors: [UUID: [Double]] = [:]
 
-    private func related(_ clips: [Clip], to phrase: String) -> [Clip] {
+    private func related(_ clips: [Clip], to phrase: String) throws -> [Clip] {
         var exact = [Clip]()
         let target = embedding?.vector(for: phrase)
         var scored = [(Clip, Double)]()
         for pin in clips {
+            try Task.checkCancellation()
             let terms = [pin.displayTitle, pin.context ?? "", pin.tags.joined(separator: " "),
                          (pin.visual?.labels ?? []).joined(separator: " "), pin.notes, pin.postText, pin.visual?.text ?? ""]
             if pin.reference.localizedCaseInsensitiveContains(phrase) || terms.contains(where: { $0.localizedCaseInsensitiveContains(phrase) }) {
@@ -601,7 +602,13 @@ public actor SearchIndex {
 
 
         let json = "CAST(c.json_blob AS TEXT)"
-        conditions.append("json_extract(\(json), '$.trashedAt') IS " + (filter == .trash ? "NOT NULL" : "NULL"))
+        // After a complete scan the actor owns the current records. Let SQLite
+        // order IDs and handle FTS, without parsing every attachment and note.
+        let cache = indexed
+        let projection = cache == nil ? "c.json_blob" : "c.id"
+        if cache == nil {
+            conditions.append("json_extract(\(json), '$.trashedAt') IS " + (filter == .trash ? "NOT NULL" : "NULL"))
+        }
         if folder != nil {
             conditions.append("""
             (c.folder = ?3 OR instr(c.folder, ?3 || '/') = 1 OR EXISTS (
@@ -634,7 +641,7 @@ public actor SearchIndex {
             conditions.append("clips_fts MATCH ?1")
             let whereClause = conditions.joined(separator: " AND ")
             sql = """
-            SELECT c.json_blob
+            SELECT \(projection)
             FROM clips c
             JOIN clips_fts ON c.id = clips_fts.id
             WHERE \(whereClause)
@@ -644,7 +651,7 @@ public actor SearchIndex {
         } else {
             let whereClause = conditions.isEmpty ? "1=1" : conditions.joined(separator: " AND ")
             sql = """
-            SELECT c.json_blob
+            SELECT \(projection)
             FROM clips c
             WHERE \(whereClause)
             ORDER BY \(orderBy)
@@ -659,7 +666,7 @@ public actor SearchIndex {
             Self.bindText(stmt, index: 1, value: ftsQuery)
         }
         let fullScan = !folders.isEmpty || !similar.isEmpty || !request.terms.isEmpty || [.nameAscending, .nameDescending, .largest, .created, .duration, .random].contains(sort)
-        sqlite3_bind_int64(stmt, 2, fullScan ? -1 : Int64(limit))
+        sqlite3_bind_int64(stmt, 2, fullScan || cache != nil ? -1 : Int64(limit))
         if let folder { Self.bindText(stmt, index: 3, value: folder) }
 
         let decoder = JSONDecoder()
@@ -667,9 +674,22 @@ public actor SearchIndex {
         var results: [Clip] = []
         var result = sqlite3_step(stmt)
         while result == SQLITE_ROW {
-            if let clip = Self.decodeClip(stmt, column: 0, decoder: decoder),
+            try Task.checkCancellation()
+            let record: Clip?
+            if let cache {
+                guard let raw = sqlite3_column_text(stmt, 0), let id = UUID(uuidString: String(cString: raw)) else {
+                    throw SearchIndexError.stepFailed("Invalid pin identifier")
+                }
+                record = cache[id]
+            } else {
+                record = Self.decodeClip(stmt, column: 0, decoder: decoder)
+            }
+            if let clip = record, (clip.trashedAt != nil) == (filter == .trash),
                folders.isEmpty || clip.paths.contains(where: { path in folders.contains { path == $0 || path.hasPrefix($0 + "/") } }) {
                 results.append(clip)
+                if !fullScan, limit > 0, results.count == limit {
+                    return request.apply(results, folder: folder, filter: filter, sort: ftsQuery == nil ? sort : .relevance, limit: limit)
+                }
             }
             result = sqlite3_step(stmt)
         }
@@ -677,7 +697,7 @@ public actor SearchIndex {
             throw SearchIndexError.stepFailed(String(cString: sqlite3_errmsg(db)))
         }
         if !similar.isEmpty {
-            let ranked = related(results, to: similar)
+            let ranked = try related(results, to: similar)
             return limit < 0 ? ranked : Array(ranked.prefix(limit))
         }
         return request.apply(results, folder: folder, filter: filter, sort: ftsQuery == nil ? sort : .relevance, limit: limit)

@@ -194,21 +194,21 @@ struct MobilePinsView: View {
             if syncAfterDismiss { syncAfterDismiss = false; showSync() }
         }) {
             MobileWorkspace(store: store, mode: $mode, size: $thumbnailSize,
-                            open: { queued = $0 }, folders: { openFolders = true }) {
-                Section {
+                            open: { queued = $0 }, folders: { openFolders = true }) { search in
+                if search.matches("Sync", "icloud cloud library updates github language") {
                     Button("Sync", systemImage: "icloud") { syncAfterDismiss = true; viewOptions = false }
                     #if LIVECONTAINER
                     MobileUpdateButton()
                     #endif
                     LanguagePicker()
                 }
-                Section {
+                if search.matches("Automatic Clipboard Preview", "paste permissions") {
                     Toggle("Automatic Clipboard Preview", isOn: $automaticPreview)
                     Button("Paste Permissions", systemImage: "hand.raised") {
                         if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                     }
                 }
-                Section {
+                if search.matches("Send Feedback", "report issue") {
                     Link(destination: URL(string: "https://github.com/oseanstudio/myPins/issues/new")!) {
                         Label("Send Feedback", systemImage: "bubble.left")
                     }

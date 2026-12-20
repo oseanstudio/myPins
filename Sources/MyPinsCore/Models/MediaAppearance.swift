@@ -5,7 +5,7 @@ import CoreImage
 import UniformTypeIdentifiers
 
 enum SelectionTint: String, CaseIterable {
-    case system, orange, blue, purple, pink, green
+    case system, orange, blue, purple, pink, green, gray
     var color: Color {
         switch self {
         case .system: .accentColor
@@ -14,6 +14,7 @@ enum SelectionTint: String, CaseIterable {
         case .purple: .purple
         case .pink: .pink
         case .green: .green
+        case .gray: Color(white: 0.76)
         }
     }
 }
@@ -23,30 +24,145 @@ struct OpenBehaviorPicker: View {
     var body: some View { Toggle("One-Click Open", isOn: $enabled) }
 }
 
+
+public struct SettingSearch {
+    let words: [Substring]
+    public init(_ text: String = "") { words = text.split(whereSeparator: { $0.isWhitespace }) }
+    public var isEmpty: Bool { words.isEmpty }
+    public func matches(_ title: String, _ synonyms: String = "") -> Bool {
+        guard !words.isEmpty else { return true }
+        let terms = title + " " + AppLanguage.text(title) + " " + synonyms
+        return words.allSatisfy { terms.localizedCaseInsensitiveContains(String($0)) }
+    }
+}
+
+public struct LibrarySettingResults: View {
+    @ObservedObject var store: ClipStore
+    let search: SettingSearch
+    public init(store: ClipStore, search: SettingSearch) {
+        self.store = store
+        self.search = search
+    }
+    public var body: some View {
+        Group {
+            #if os(macOS)
+            PlaybackOptions(search: search)
+            #endif
+            MediaAppearance(search: search)
+            GalleryOptions(search: search)
+            RuleFields(search: search)
+        }
+        .defaultAppStorage(store.appearance)
+        .id(ObjectIdentifier(store.appearance))
+    }
+}
+
+struct PlaybackOptions: View {
+    var search = SettingSearch()
+    @AppStorage("previewOnHover") private var previews = true
+    @AppStorage("previewAlways") private var always = false
+    @AppStorage("previewSound") private var sound = false
+    var body: some View {
+        if search.matches("One-Click Open", "single double click") {
+            OpenBehaviorPicker()
+        }
+        if search.matches("Play Videos and GIFs on Hover", "autoplay preview") {
+            Toggle("Play Videos and GIFs on Hover", isOn: $previews).disabled(always)
+        }
+        if search.matches("Always Play Videos and GIFs", "autoplay preview") {
+            Toggle("Always Play Videos and GIFs", isOn: $always)
+        }
+        if search.matches("Sound on Hover", "audio volume mute") {
+            Toggle("Sound on Hover", isOn: $sound).disabled(!previews && !always)
+        }
+    }
+}
+
+struct GalleryOptions: View {
+    var search = SettingSearch()
+    @AppStorage("showSiteIcons") private var icons = true
+    @AppStorage("galleryCaptions") private var captions = true
+    @AppStorage("galleryDetail") private var detail: CaptionDetail = .none
+    @AppStorage("galleryGap") private var gap = 10.0
+    @AppStorage("galleryRadius") private var radius = 10.0
+    @AppStorage("gallerySurface") private var surface = 0
+    @AppStorage("libraryTheme") private var theme = 0
+    @AppStorage("keepCollectionView") private var keep = true
+    var body: some View {
+        #if os(iOS)
+        if search.matches("Website Icons", "favicon site link") {
+            Toggle("Website Icons", isOn: $icons)
+        }
+        #endif
+        if search.matches("Show Captions", "caption detail labels title filename") {
+            Toggle("Show Captions", isOn: $captions)
+            if captions {
+                Picker("Caption Detail", selection: $detail) {
+                    ForEach(CaptionDetail.allCases, id: \.self) { value in Text(LocalizedStringKey(value.rawValue)).tag(value) }
+                }
+            }
+        }
+        if search.matches("Spacing", "gap padding grid") {
+            Picker("Spacing", selection: $gap) {
+                ForEach([0.0,4,8,10,14,18,24,32,48,64,80,96], id: \.self) { Text("\(Int($0)) pt").tag($0) }
+            }
+        }
+        if search.matches("Corners", "radius rounded grid") {
+            Picker("Corners", selection: $radius) {
+                ForEach([0.0,6,10,18], id: \.self) { Text("\(Int($0)) pt").tag($0) }
+            }
+        }
+        if search.matches("Library Appearance", "theme light dark system") {
+            Picker("Library Appearance", selection: $theme) {
+                Text("System").tag(0); Text("Light").tag(1); Text("Dark").tag(2)
+            }
+        }
+        if search.matches("Background", "surface light dark system") {
+            Picker("Background", selection: $surface) {
+                Text("System").tag(0); Text("Light").tag(1); Text("Dark").tag(2)
+            }
+        }
+        if search.matches("Keep View When Switching Collections", "remember folder layout") {
+            Toggle("Keep View When Switching Collections", isOn: $keep)
+        }
+    }
+}
+
 struct MediaAppearance: View {
+    var search = SettingSearch()
     @AppStorage("pictureOpenMode") private var zoom = PictureMode.fit
     @AppStorage("sidebarIncludesSources") private var sources = true
     @AppStorage("sidebarIncludesCollections") private var collections = true
     @AppStorage("selectionTint") private var tint = SelectionTint.system
     @AppStorage("rawDevelop") private var develop = false
     var body: some View {
-        Picker("Zoom on Open", selection: $zoom) {
-            ForEach(PictureMode.allCases, id: \.self) { option in
-                Text(verbatim: option == .original ? option.rawValue : AppLanguage.text(option.rawValue)).tag(option)
-            }
-        }.pickerStyle(.menu)
-        Picker("Selection Color", selection: $tint) {
-            ForEach(SelectionTint.allCases, id: \.self) { item in
-                Label(LocalizedStringKey(item.rawValue.capitalized), systemImage: "circle.fill")
-                    .foregroundStyle(item.color).tag(item)
-            }
-        }.pickerStyle(.menu)
-        Picker("RAW Photos", selection: $develop) {
-            Text("As Shot").tag(false)
-            Text("Develop RAW").tag(true)
-        }.pickerStyle(.menu)
-        Toggle("Show Sources", isOn: $sources)
-        Toggle("Show Collections", isOn: $collections)
+        if search.matches("Zoom on Open", "fit fill original 100%") {
+            Picker("Zoom on Open", selection: $zoom) {
+                ForEach(PictureMode.allCases, id: \.self) { option in
+                    Text(verbatim: option == .original ? option.rawValue : AppLanguage.text(option.rawValue)).tag(option)
+                }
+            }.pickerStyle(.menu)
+        }
+        if search.matches("Selection Color", "tint gray highlight") {
+            Picker("Selection Color", selection: $tint) {
+                ForEach(SelectionTint.allCases, id: \.self) { item in
+                    Label(LocalizedStringKey(item.rawValue.capitalized), systemImage: "circle.fill")
+                        .foregroundStyle(item.color).tag(item)
+                }
+            }.pickerStyle(.menu)
+        }
+        if search.matches("RAW Photos", "as shot develop camera") {
+            Picker("RAW Photos", selection: $develop) {
+                Text("As Shot").tag(false)
+                Text("Develop RAW").tag(true)
+            }.pickerStyle(.menu)
+        }
+        if search.matches("Show Sources", "sidebar hide") {
+            Toggle("Show Sources", isOn: $sources)
+        }
+        if search.matches("Show Collections", "sidebar hide folders") {
+            Toggle("Show Collections", isOn: $collections)
+        }
     }
 }
 

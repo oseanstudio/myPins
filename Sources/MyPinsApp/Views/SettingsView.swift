@@ -50,7 +50,11 @@ struct SettingsView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
-            if matches("advanced library capture instagram pinterest youtube twitter services links duplicates save sort order public post APIs") {
+            let search = SettingSearch(query)
+            if !search.isEmpty {
+                LibrarySettingResults(store: store, search: search)
+                if matches("browse order sort public post APIs images maximum download") { libraryOptions }
+            } else {
                 Section("Advanced") {
                     DisclosureGroup("Library and Capture") {
                         CaptureRules(store: store)

@@ -1,4 +1,4 @@
-# Atlas workflow coverage in myPins 0.6.35
+# Atlas workflow coverage in myPins 0.6.36
 
 This is a release checklist for the [Atlas feature overview](https://atlasformac.com/) and [release notes](https://atlasformac.com/release-notes). See the [myPins guide](setup.md) for controls and setup.
 
@@ -7,6 +7,8 @@ On iPhone the collection name opens the sidebar. The bottom bar puts search, can
 ### Measuring library speed
 
 Run `bash scripts/benchmark-library.sh 25000` on a Mac. The benchmark creates an in-memory index with synthetic pins, edits 500, removes 500, then times searches and layouts. No personal library is read. With the same workload on XOX, the first 25,000-pin build took 53.019 s on 0.6.32 and 0.361 s on 0.6.33. The old implementation scanned the full-text table once per pin. The new one reuses prepared statements and writes each entry by row ID. This test excludes decryption, cloud downloads, view rendering and phone hardware.
+
+The full gallery query on XOX returned the remaining 24,500 pins in a median of 207.2 ms on 0.6.35 and 36.3 ms on 0.6.36. This measures seven newest-first queries after the edits and removals. The index and library were already in memory. It does not measure scrolling or app launch.
 
 ### Workflow checklist
 
@@ -43,6 +45,12 @@ Library Tools → Send Feedback (⌘⌥F) opens a public GitHub issue draft afte
 Run `bash scripts/benchmark-library.sh` on macOS to time an in-memory index of 10,000 synthetic pins, 200-result searches and frame generation at 390 and 1440 points. These measurements exclude disk sync, decoding, drawing and gesture latency.
 
 The mobile share inbox accepts up to 64 MiB per file. YouTube metadata and preview images depend on the provider. Capture defaults to Preview Only. A height limit opts into downloading a publicly supplied combined MP4 up to the chosen size and library byte limit. If the watch page offers only separate tracks, encrypted URLs or no direct movie, the pin retains its preview. Browser captures use a confirmation step for external requests. The Safari build check does not sign or publish an extension. A LiveContainer guest cannot register the standalone iOS share extension.
+
+## Similar images and settings search
+
+Show Similar Images uses on-device Vision feature prints alongside labels, palette and shape. Older pins use the original ranking immediately. The current view is refined using locally readable images under 32 MB, with temporary matches cleared when the library closes. Ranking does not fetch cloud-only originals. Explicit Index Images on Device can read originals for the current view.
+
+Search settings on Mac or in the mobile Settings tab for controls such as spacing, RAW, selection color, and capture quality. Results use the same library preferences as the gallery.
 
 ## Library controls
 

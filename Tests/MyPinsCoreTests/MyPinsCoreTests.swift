@@ -2174,6 +2174,72 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertLessThanOrEqual(try ReferenceItem.matches(many, query: "garden", byMeaning: true, imageTerms: terms, limit: 10).count, 10)
     }
 
+    func testVisionDescriptionFromPixels() async throws {
+        let png = try XCTUnwrap(ColorChip("#113399")).png()
+        let info = try await VisualInfo.analyze(png)
+        let signature = try XCTUnwrap(info.imageSignature)
+        XCTAssertEqual(signature.count, 768)
+        XCTAssertEqual(ImageSignature.similarity(signature, signature), 1)
+        let decoded = try JSONDecoder().decode(VisualInfo.self, from: JSONEncoder().encode(info))
+        XCTAssertEqual(decoded, info)
+    }
+
+    func testVisualMatchBeatsPaletteAndRejectsInvalidData() throws {
+        var seed = Clip(url: "a"), lookalike = Clip(url: "b"), samePalette = Clip(url: "c")
+        let vector = [Float](repeating: 0.25, count: 768)
+        let descriptor = try XCTUnwrap(ImageSignature.encode(vector))
+        seed.visual = VisualInfo(text: "", labels: ["fabric"], colors: ["FF0000"], imageSignature: descriptor, width: 20, height: 10)
+        lookalike.visual = VisualInfo(text: "", labels: [], colors: ["0000FF"], imageSignature: descriptor, width: 10, height: 20)
+        samePalette.visual = seed.visual
+        samePalette.visual?.imageSignature = ImageSignature.encode(vector.map { -$0 })
+        XCTAssertEqual(VisualRank.ordered([samePalette, lookalike, seed], around: seed.id).map(\.url), ["a","b","c"])
+        let names = ["c","b","a"]
+        let cached = Dictionary(uniqueKeysWithValues: [samePalette, lookalike, seed].map { ($0.url, $0.visual!.imageSignature!) })
+        let old = [samePalette, lookalike, seed].map { pin in
+            var copy = pin
+            copy.media = [ArchivedMedia(originalURL: "", encryptedFilename: "", mimeType: "image/png", byteSize: 1, sha256: copy.url)]
+            copy.visual?.imageSignature = nil
+            return copy
+        }
+        XCTAssertEqual(VisualRank.ordered(old, around: seed.id, local: cached).map(\.url), names.reversed().map { $0 })
+        XCTAssertTrue(old.allSatisfy { $0.visual?.imageSignature == nil })
+        XCTAssertNil(ImageSignature.similarity(Data([1]), descriptor))
+        XCTAssertNil(ImageSignature.similarity(Data(count: 768), descriptor))
+        XCTAssertNil(ImageSignature.encode([Float](repeating: .nan, count: 768)))
+    }
+
+    func testSettingSearchMatchesAllWordsAcrossTitleAndAliases() {
+        XCTAssertTrue(SettingSearch("   ").isEmpty)
+        XCTAssertTrue(SettingSearch("zoom FIT").matches("Zoom on Open", "fit fill"))
+        XCTAssertFalse(SettingSearch("zoom RAW").matches("Zoom on Open", "fit fill"))
+    }
+
+    func testResidentSearchAndReopenedDatabaseAgree() async throws {
+        let path = try makeTempDir().appendingPathComponent("search.sqlite")
+        let index = try SearchIndex(databaseURL: path)
+        var pins = (0..<9).map { Clip(url: "https://example.org/\($0)", title: "Tile \($0)") }
+        for i in pins.indices {
+            if i % 3 == 0 { pins[i].folder = "Root/Child" }
+            if i % 2 == 0 { pins[i].trashedAt = Date() }
+        }
+        try await index.replaceAll(with: pins)
+        pins[1].title = "Updated"
+        try await index.upsert(pins[1])
+        try await index.delete(id: pins[3].id)
+        let disk = try SearchIndex(databaseURL: path)
+        for filter: ClipFilter in [.all, .trash, .inbox] {
+            for query in ["", "Tile", "Updated", "is:untagged"] {
+                for limit in [0, 1, 2, -1] {
+                    let cached = try await index.search(query: query, filter: filter, limit: limit, sort: .newest)
+                    let original = try await disk.search(query: query, filter: filter, limit: limit, sort: .newest)
+                    XCTAssertEqual(cached.map(\.id), original.map(\.id))
+                }
+            }
+        }
+        let child = try await index.search(query: "", folder: "Root")
+        XCTAssertTrue(child.isEmpty)
+    }
+
     func testVisualRankingUsesLabelsAndPaletteAndKeepsTiesStable() {
         var red = Clip(url: "red"), blue = Clip(url: "blue"), close = Clip(url: "close")
         red.visual = VisualInfo(text: "", labels: ["fabric"], colors: ["FF0000"], width: 10, height: 10)
