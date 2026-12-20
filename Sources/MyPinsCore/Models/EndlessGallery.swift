@@ -13,6 +13,13 @@ struct EndlessTile: Identifiable {
     let index: Int
     let center: CGPoint
 
+    static func zoomOffset(_ offset: CGSize, anchor: CGPoint, from: CGFloat, to: CGFloat) -> CGSize {
+        guard from > 0, to > 0, from != to else { return offset }
+        let factor = to / from
+        return CGSize(width: anchor.x + (offset.width - anchor.x) * factor,
+                      height: anchor.y + (offset.height - anchor.y) * factor)
+    }
+
     static func visible(in viewport: CGSize, offset: CGSize, pitch: CGFloat, count: Int) -> [Self] {
         guard count > 0, pitch >= 40, pitch.isFinite,
               viewport.width > 0, viewport.height > 0, viewport.width.isFinite, viewport.height.isFinite,
@@ -43,12 +50,18 @@ struct EndlessGallery<Card: View>: View {
     @State private var pan = CGSize.zero
     @GestureState private var drag = CGSize.zero
     @State private var scale = 1.0
-    @GestureState private var pinch = 1.0
+    @GestureState private var pinch: MagnifyGesture.Value?
 
     var body: some View {
         GeometryReader { geo in
-            let side = min(680, max(80, size * scale * pinch))
-            let offset = CGSize(width: pan.width + drag.width, height: pan.height + drag.height)
+            let location: (UnitPoint) -> CGPoint = { anchor in
+                CGPoint(x: anchor.x * geo.size.width, y: anchor.y * geo.size.height)
+            }
+            let base = min(680, max(80, size * scale))
+            let side = min(680, max(80, base * (pinch?.magnification ?? 1)))
+            let origin = EndlessTile.zoomOffset(pan, anchor: location(pinch?.startAnchor ?? .center),
+                                                from: base + gap, to: side + gap)
+            let offset = CGSize(width: origin.width + drag.width, height: origin.height + drag.height)
             let clips = store.clips
             ZStack(alignment: .topLeading) {
                 Color.clear
@@ -70,8 +83,20 @@ struct EndlessGallery<Card: View>: View {
                     pan.height += value.translation.height
                 })
             .simultaneousGesture(MagnifyGesture()
-                .updating($pinch) { value, state, _ in state = value.magnification }
-                .onEnded { scale = max(80 / size, min(680 / size, scale * $0.magnification)) })
+                .updating($pinch) { value, state, _ in state = value }
+                .onEnded { value in
+                    let next = min(680, max(80, base * value.magnification))
+                    pan = EndlessTile.zoomOffset(pan, anchor: location(value.startAnchor), from: base + gap, to: next + gap)
+                    scale = next / max(1, size)
+                })
+            #if os(macOS)
+            .overlay {
+                GalleryWheel { delta in
+                    pan.width += delta.width
+                    pan.height += delta.height
+                }
+            }
+            #endif
             .overlay(alignment: .bottomTrailing) {
                 Button("Reset view", systemImage: "scope") { pan = .zero; scale = 1 }
                     .labelStyle(.iconOnly).buttonStyle(.bordered).padding()
@@ -79,3 +104,27 @@ struct EndlessGallery<Card: View>: View {
         }
     }
 }
+
+#if os(macOS)
+private struct GalleryWheel: NSViewRepresentable {
+    let move: (CGSize) -> Void
+
+    final class Surface: NSView {
+        var move: ((CGSize) -> Void)?
+
+        // Let the original SwiftUI cards handle clicks, menus, drags and magnification.
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            guard NSApp.currentEvent?.type == .scrollWheel else { return nil }
+            return super.hitTest(point)
+        }
+
+        override func scrollWheel(with event: NSEvent) {
+            let unit: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 24
+            move?(CGSize(width: event.scrollingDeltaX * unit, height: event.scrollingDeltaY * unit))
+        }
+    }
+
+    func makeNSView(context: Context) -> Surface { Surface(frame: .zero) }
+    func updateNSView(_ view: Surface, context: Context) { view.move = move }
+}
+#endif

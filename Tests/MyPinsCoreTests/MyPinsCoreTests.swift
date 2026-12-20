@@ -530,6 +530,14 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(replaced.map(\.id), [other.request.id])
     }
 
+    func testInfinityZoomKeepsPointerOnSameTile() {
+        let pan = CGSize(width: -240, height: 60)
+        let point = CGPoint(x: 120, y: 180)
+        let next = EndlessTile.zoomOffset(pan, anchor: point, from: 120, to: 180)
+        XCTAssertEqual(next, CGSize(width: -420, height: 0))
+        XCTAssertEqual(EndlessTile.zoomOffset(next, anchor: point, from: 180, to: 120), pan)
+    }
+
     func testInfinityFallsBackForSingleResultsAndAlternatesTwoPins() {
         let preferred = GalleryViewMode.infinity
         XCTAssertEqual([0, 1, 2, 1, 7].map { preferred.available(for: $0) }, [.grid, .grid, .infinity, .grid, .infinity])
