@@ -729,6 +729,61 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(free.map(\.id), [inbox.id])
     }
 
+    func testReferenceFolderInventoryMovesAndUndo() throws {
+        let root = try makeTempDir()
+        let files = ReferenceFiles(root: root)
+        let top = try files.create("Design", under: nil)
+        let child = try files.create("Sketches", under: top)
+        XCTAssertEqual(child, "Design/Sketches")
+        let inventory = try ReferenceItem.inventory(root)
+        XCTAssertTrue(inventory.acceptsChanges)
+        XCTAssertEqual(inventory.folders, [top, child])
+        let source = root.appendingPathComponent("cover.md")
+        let original = Data("sample".utf8)
+        try original.write(to: source)
+        let item = try XCTUnwrap(ReferenceItem.scan(root).first)
+        let move = try files.move(item, into: child)
+        XCTAssertEqual(try Data(contentsOf: move.to), original)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: source.path))
+        let moved = try XCTUnwrap(ReferenceItem.scan(root).first)
+        XCTAssertEqual(moved.folders, [child])
+        let rename = try files.move(moved, into: child, rename: "Thumbnail")
+        XCTAssertEqual(rename.to.lastPathComponent, "Thumbnail.md")
+        try files.undo(rename)
+        try Data("collision".utf8).write(to: source)
+        XCTAssertThrowsError(try files.undo(move))
+        XCTAssertEqual(try Data(contentsOf: source), Data("collision".utf8))
+        try FileManager.default.removeItem(at: source)
+        try files.undo(move)
+        XCTAssertEqual(try Data(contentsOf: source), original)
+        let copy = try ReferenceItem.copy(source, to: files.directory(child))
+        XCTAssertEqual(copy.path, move.to.path)
+        XCTAssertThrowsError(try files.move(item, into: child))
+        XCTAssertThrowsError(try files.move(item, into: nil, rename: "other/name"))
+    }
+
+    func testReferenceFolderRejectsEscapesReplacementsAndEagle() throws {
+        let root = try makeTempDir()
+        let other = try makeTempDir()
+        let files = ReferenceFiles(root: root)
+        let fm = FileManager.default
+        try fm.createSymbolicLink(at: root.appendingPathComponent("alias"), withDestinationURL: other)
+        for path in ["alias", "..", "a/b", ".hidden", " ", "Test.library", "Test.info", "/tmp"] {
+            XCTAssertThrowsError(try files.create("child", under: path))
+        }
+        XCTAssertFalse(fm.fileExists(atPath: other.appendingPathComponent("child").path))
+        let original = root.appendingPathComponent("first.txt")
+        try Data("first".utf8).write(to: original)
+        let item = try XCTUnwrap(ReferenceItem.scan(root).first)
+        let moved = try files.move(item, into: nil, rename: "second")
+        try fm.moveItem(at: moved.to, to: root.appendingPathComponent("third.txt"))
+        try Data("replacement".utf8).write(to: moved.to)
+        XCTAssertThrowsError(try files.undo(moved))
+        XCTAssertFalse(fm.fileExists(atPath: original.path))
+        try Data("{}".utf8).write(to: root.appendingPathComponent("metadata.json"))
+        XCTAssertThrowsError(try files.create("child", under: nil))
+    }
+
     func testReadOnlyEagleReferences() throws {
         let root = try makeTempDir().appendingPathComponent("Ideas.library")
         let dir = root.appendingPathComponent("images/test.info")

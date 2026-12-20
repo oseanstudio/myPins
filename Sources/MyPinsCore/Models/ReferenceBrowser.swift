@@ -64,6 +64,16 @@ public struct ReferenceItem: Identifiable, Sendable {
     }
 
     public static func scan(_ root: URL, readFinderTags: Bool = true) throws -> [Self] {
+        try inventory(root, readFinderTags: readFinderTags).items
+    }
+
+    struct Inventory: Sendable {
+        var items: [ReferenceItem]
+        var folders: [String]
+        var acceptsChanges: Bool
+    }
+
+    static func inventory(_ root: URL, readFinderTags: Bool = true) throws -> Inventory {
         let fm = FileManager.default
         func metadata<T: Decodable>(_ type: T.Type, at url: URL) -> T? {
             guard let info = try? url.resourceValues(forKeys: [.isSymbolicLinkKey, .isRegularFileKey, .fileSizeKey]),
@@ -83,7 +93,8 @@ public struct ReferenceItem: Identifiable, Sendable {
         if let library { visit(library.folders, parent: "") }
         let eagle = library != nil || root.pathExtension.lowercased() == "library"
         let source = eagle ? root.appendingPathComponent("images") : root
-        let keys: Set<URLResourceKey> = [.isSymbolicLinkKey, .isRegularFileKey, .isDirectoryKey]
+        var folders = Set(paths.values)
+        let keys: Set<URLResourceKey> = [.isSymbolicLinkKey, .isRegularFileKey, .isDirectoryKey, .isPackageKey]
         guard try source.resourceValues(forKeys: keys).isSymbolicLink != true,
               let files = fm.enumerator(at: source, includingPropertiesForKeys: Array(keys),
                                         options: [.skipsHiddenFiles, .skipsPackageDescendants]) else {
@@ -94,6 +105,14 @@ public struct ReferenceItem: Identifiable, Sendable {
             try Task.checkCancellation()
             guard let attrs = try? url.resourceValues(forKeys: keys), attrs.isSymbolicLink != true else {
                 files.skipDescendants()
+                continue
+            }
+            if attrs.isDirectory == true, !eagle {
+                if attrs.isPackage == true || ["info", "library"].contains(url.pathExtension.lowercased()) {
+                    files.skipDescendants()
+                } else {
+                    folders.insert(url.pathComponents.dropFirst(root.pathComponents.count).joined(separator: "/"))
+                }
                 continue
             }
             guard attrs.isRegularFile == true, let type = UTType(filenameExtension: url.pathExtension),
@@ -114,13 +133,14 @@ public struct ReferenceItem: Identifiable, Sendable {
                 items.append(Self(id: url, title: url.lastPathComponent, folders: relative.isEmpty ? [] : [relative], tags: tags))
             }
         }
-        return items.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        return Inventory(items: items.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending },
+                         folders: folders.sorted { $0.localizedStandardCompare($1) == .orderedAscending },
+                         acceptsChanges: !eagle && acceptsCopies(root))
     }
 }
 
 private struct ReferencePreview: View {
     let file: URL
-    @State private var reload = UUID()
     @State private var image: CGImage?
     var body: some View {
         ZStack {
@@ -129,10 +149,7 @@ private struct ReferencePreview: View {
             else { Image(systemName: "doc").foregroundStyle(.secondary) }
         }
         .frame(height: 128).clipShape(.rect(cornerRadius: 9))
-        .contextMenu {
-            Button("Refresh Thumbnail", systemImage: "arrow.clockwise") { reload = UUID() }
-        }
-        .task(id: reload) {
+        .task(id: file) {
             image = nil
             let request = QLThumbnailGenerator.Request(fileAt: file, size: CGSize(width: 320, height: 256), scale: 1, representationTypes: .thumbnail)
             let result = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).cgImage
@@ -164,6 +181,13 @@ public struct ReferenceBrowser<PickerView: View>: View {
     }
     private var request: Request { Request(id: scanID, search: search, meaning: byMeaning, collection: collection) }
     @State private var collection: String?
+    @State private var folders = [String]()
+    @State private var writable = false
+    @State private var moves = [ReferenceFiles.Move]()
+    @State private var naming = false
+    @State private var renaming: ReferenceItem?
+    @State private var newName = ""
+    @State private var dragToken = UUID()
     @State private var preview: URL?
     @State private var editingNote: ReferenceItem?
     @State private var status = ""
@@ -185,6 +209,12 @@ public struct ReferenceBrowser<PickerView: View>: View {
         if scoped { folder?.stopAccessingSecurityScopedResource() }
         scoped = false
         folder = nil
+        writable = false
+        moves = []
+        dragToken = UUID()
+        folders = []
+        copyMessage = ""
+        refresh = UUID()
         items = []
         results = []
         scanID = UUID()
@@ -216,7 +246,8 @@ public struct ReferenceBrowser<PickerView: View>: View {
     }
 
     private func addFiles(_ urls: [URL]) {
-        guard let folder, importing == nil else { return }
+        guard let folder, writable, importing == nil else { return }
+        let path = collection
         importing = Task {
             let scoped = folder.startAccessingSecurityScopedResource()
             defer {
@@ -226,7 +257,11 @@ public struct ReferenceBrowser<PickerView: View>: View {
             var copied = 0
             for url in urls {
                 if Task.isCancelled { break }
-                if (try? await Task.detached(priority: .utility) { try ReferenceItem.copy(url, to: folder) }.value) != nil {
+                status = "\(copied) of \(urls.count) copied"
+                if (try? await Task.detached(priority: .utility) {
+                    let target = try ReferenceFiles(root: folder).directory(path)
+                    return try ReferenceItem.copy(url, to: target)
+                }.value) != nil {
                     copied += 1
                 }
             }
@@ -269,6 +304,118 @@ public struct ReferenceBrowser<PickerView: View>: View {
         }
     }
 
+    private enum Change: Sendable {
+        case create(String, String?)
+        case move(ReferenceItem, String?, String?)
+        case undo(ReferenceFiles.Move)
+    }
+
+    private func change(_ action: Change) {
+        guard let folder, writable, importing == nil else { return }
+        importing = Task {
+            defer { importing = nil }
+            let work = Task.detached(priority: .userInitiated) { () throws -> (ReferenceFiles.Move?, String?) in
+                let scope = folder.startAccessingSecurityScopedResource()
+                defer { if scope { folder.stopAccessingSecurityScopedResource() } }
+                let files = ReferenceFiles(root: folder)
+                switch action {
+                case let .create(name, parent):
+                    return (nil, try files.create(name, under: parent))
+                case let .move(item, path, name):
+                    return (try files.move(item, into: path, rename: name), nil)
+                case let .undo(move):
+                    try files.undo(move)
+                    return (nil, nil)
+                }
+            }
+            do {
+                let (move, created) = try await work.value
+                guard folder == self.folder, !Task.isCancelled else { return }
+                if let move { moves.append(move) }
+                if case .undo = action { _ = moves.popLast() }
+                if let created {
+                    if !folders.contains(created) { folders.append(created) }
+                    collection = created
+                }
+                refresh = UUID()
+            } catch {
+                if !Task.isCancelled { status = error.localizedDescription }
+            }
+        }
+    }
+
+    private func startNaming(_ file: ReferenceItem?) {
+        renaming = file
+        newName = file?.id.deletingPathExtension().lastPathComponent ?? ""
+        naming = true
+    }
+
+    @ViewBuilder private var fileCommands: some View {
+        Button("Copy Files Here…", systemImage: "doc.on.doc") { copying = true }
+        Button("New Folder…", systemImage: "folder.badge.plus") { startNaming(nil) }
+        #if os(macOS)
+        Button("Paste Files", systemImage: "doc.on.clipboard") {
+            let files = NSPasteboard.general.readObjects(forClasses: [NSURL.self],
+                options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+            if !files.isEmpty { addFiles(files) }
+        }.keyboardShortcut("v", modifiers: .command)
+        #endif
+        if let move = moves.last {
+            Button("Undo", systemImage: "arrow.uturn.backward") { change(.undo(move)) }
+                .keyboardShortcut("z", modifiers: .command)
+        }
+    }
+
+    private func dragID(_ item: ReferenceItem) -> String {
+        dragToken.uuidString + ":" + VaultCrypto.sha256Hex(Data(item.id.path.utf8))
+    }
+
+    private func destination(_ path: String?, title: String) -> some View {
+        Button { collection = path } label: {
+            Label(title, systemImage: path == collection ? "folder.fill" : "folder").lineLimit(1)
+        }
+        .dropDestination(for: String.self) { values, _ in
+            guard importing == nil, values.count == 1, let token = values.first,
+                  token.hasPrefix(dragToken.uuidString + ":"),
+                  let item = items.first(where: { dragID($0) == token }),
+                  item.folders.first != path else { return false }
+            change(.move(item, path, nil))
+            return true
+        }
+    }
+
+    private var destinations: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            LazyHStack {
+                destination(nil, title: folder?.lastPathComponent ?? AppLanguage.text("All"))
+                ForEach(folders, id: \.self) { path in destination(path, title: path) }
+                Button("New Folder…", systemImage: "folder.badge.plus") { startNaming(nil) }
+                    .labelStyle(.iconOnly)
+            }.buttonStyle(.bordered).padding(.horizontal)
+        }.frame(height: 42).disabled(importing != nil)
+    }
+
+    @ViewBuilder private func thumbnail(_ item: ReferenceItem) -> some View {
+        let tile = Button { preview = item.id } label: {
+            ReferencePreview(file: item.id).id(refresh)
+        }.buttonStyle(.plain)
+        if writable {
+            tile.draggable(dragID(item))
+                .contextMenu {
+                    Button("Rename", systemImage: "pencil") { startNaming(item) }
+                    Menu("Move to Folder", systemImage: "folder") {
+                        if item.folders.first != nil, let folder {
+                            Button(folder.lastPathComponent) { change(.move(item, nil, nil)) }
+                        }
+                        ForEach(folders.filter { $0 != item.folders.first }, id: \.self) { path in
+                            Button(path) { change(.move(item, path, nil)) }
+                        }
+                    }
+                    Button("Refresh Thumbnail", systemImage: "arrow.clockwise") { refresh = UUID() }
+                }
+        } else { tile.contextMenu { Button("Refresh Thumbnail", systemImage: "arrow.clockwise") { refresh = UUID() } } }
+    }
+
     private var filtered: [ReferenceItem] { results }
     public var body: some View {
         NavigationStack {
@@ -280,9 +427,7 @@ public struct ReferenceBrowser<PickerView: View>: View {
                             if let url = resolve(data) { Button(url.lastPathComponent) { open([url]) } }
                         }
                         if folder != nil {
-                            if let folder, ReferenceItem.acceptsCopies(folder) {
-                                Button("Copy Files Here…", systemImage: "doc.on.doc") { copying = true }
-                            }
+                            if writable { fileCommands }
                             Toggle("Search by Meaning", isOn: $byMeaning)
                             #if os(macOS)
                             if let folder, ReferenceItem.acceptsCopies(folder) {
@@ -311,9 +456,10 @@ public struct ReferenceBrowser<PickerView: View>: View {
                     }
                     Picker("Collection", selection: $collection) {
                         Text("All").tag(nil as String?)
-                        ForEach(Set(items.flatMap(\.folders)).sorted(), id: \.self) { Text($0).tag(Optional($0)) }
+                        ForEach(folders, id: \.self) { Text($0).tag(Optional($0)) }
                     }.pickerStyle(.menu).labelsHidden()
                 }.padding(.horizontal)
+                if writable { destinations }
                 if !status.isEmpty { Text(status).font(.caption).foregroundStyle(.secondary) }
                 if folder == nil {
                     ContentUnavailableView {
@@ -328,7 +474,7 @@ public struct ReferenceBrowser<PickerView: View>: View {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 138))]) {
                             ForEach(filtered) { item in
                                 VStack {
-                                    Button { preview = item.id } label: { ReferencePreview(file: item.id).id(refresh) }.buttonStyle(.plain)
+                                    thumbnail(item)
                                     HStack {
                                         Text(item.title).lineLimit(1).font(.caption)
                                         Spacer()
@@ -351,10 +497,23 @@ public struct ReferenceBrowser<PickerView: View>: View {
                 do { addFiles(try result.get()) } catch { status = error.localizedDescription }
             }
             .dropDestination(for: URL.self) { urls, _ in
-                guard importing == nil, urls.count == 1, let root = urls.first, root.isFileURL,
+                guard importing == nil, !urls.isEmpty, urls.allSatisfy(\.isFileURL) else { return false }
+                if writable, urls.allSatisfy({ (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true }) {
+                    addFiles(urls)
+                    return true
+                }
+                guard urls.count == 1, let root = urls.first,
                       (try? root.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { return false }
                 open(urls)
                 return true
+            }
+            .alert(LocalizedStringKey(renaming == nil ? "New Folder" : "Rename"), isPresented: $naming) {
+                TextField(renaming == nil ? AppLanguage.text("Folder Name") : AppLanguage.text("Rename"), text: $newName)
+                Button("Cancel", role: .cancel) {}
+                Button("Save") {
+                    if let item = renaming { change(.move(item, item.folders.first, newName)) }
+                    else { change(.create(newName, collection)) }
+                }.disabled(newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             .searchable(text: $search)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
@@ -375,7 +534,7 @@ public struct ReferenceBrowser<PickerView: View>: View {
                 guard !Task.isCancelled else { return }
                 let snapshot = items
                 let work = Task.detached(priority: .userInitiated) {
-                    let scope = snapshot.filter { item in input.collection.map { item.folders.contains($0) } ?? true }
+                    let scope = snapshot.filter { item in input.collection.map { path in item.folders.contains { $0 == path || $0.hasPrefix(path + "/") } } ?? true }
                     return try ReferenceItem.matches(scope, query: input.search, byMeaning: input.meaning)
                 }
                 let matches = try? await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
@@ -388,15 +547,26 @@ public struct ReferenceBrowser<PickerView: View>: View {
                 do {
                     let includeTags = readFinderTags
                     let scan = Task.detached(priority: .userInitiated) {
-                        try ReferenceItem.scan(folder, readFinderTags: includeTags)
+                        try ReferenceItem.inventory(folder, readFinderTags: includeTags)
                     }
                     let result = try await withTaskCancellationHandler { try await scan.value } onCancel: { scan.cancel() }
                     guard !Task.isCancelled, folder == self.folder else { return }
-                    items = result
+                    items = result.items
+                    folders = result.folders
+                    writable = result.acceptsChanges
+                    if let collection, !folders.contains(collection) { self.collection = nil }
                     scanID = UUID()
                     status = copyMessage.isEmpty ? "\(items.count) items" : copyMessage
                     copyMessage = ""
-                } catch { if !Task.isCancelled { status = error.localizedDescription } }
+                } catch {
+                    guard !Task.isCancelled, self.folder == folder else { return }
+                    items = []
+                    folders = []
+                    collection = nil
+                    writable = false
+                    scanID = UUID()
+                    status = error.localizedDescription
+                }
             }
         }
         #if os(macOS)
