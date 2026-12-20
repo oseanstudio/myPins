@@ -1,4 +1,4 @@
-# Atlas workflow coverage in myPins 0.6.22
+# Atlas workflow coverage in myPins 0.6.24
 
 This is a release checklist for the [Atlas feature overview](https://atlasformac.com/) and [release notes](https://atlasformac.com/release-notes). See the [myPins guide](setup.md) for controls and setup.
 
@@ -12,7 +12,7 @@ This is a release checklist for the [Atlas feature overview](https://atlasformac
 | Share | Pin menus, multi-selection and Quick Actions share attachments, web links and text notes. Mac offers compatible AirDrop, Mail and Messages services. | Verify delivery with an actual recipient separately. Private tags and notes are excluded from this action. Share References includes metadata. |
 | View and edit | PDFs, inline video previews with playback handoff, precision scrubbing, frame capture, covers, Quick Look, slideshows, crop and rotate | Crop and rotation can update an attachment with an encrypted original or save a copy. Quick Look displays the first attachment. Live, encrypted and discontinuous HLS are excluded. |
 | Search | Quick Actions pin results, text, OCR, labels, colors, site, source, duration, dimensions and similarity | New palettes rank hex matches by pixel coverage. Older ones use swatch order. Recognition depends on media availability and device support. |
-| Storage | Encrypted local and iCloud Drive vaults, connected folders, Eagle browsing, pin and collection tree transfers | LiveContainer may require a first folder grant. A successful package build cannot verify two-device sync. |
+| Storage | Encrypted local and iCloud Drive vaults, nested folder import, connected folder copy, move, rename and undo, Eagle browsing, pin and collection tree transfers | Finder tags are read on Mac. File changes affect the original connected folder. File provider and offline drive behavior need device checks. LiveContainer may require a first folder grant. A successful package build cannot verify two-device sync. |
 | Drawing | Mac and touch canvas transforms, independent collection layouts, nested layout duplication, groups and library-wide synced ink | Merge and geometry tests run in CI. Pencil and live device round trips need physical hardware. |
 | Assistants | Export tools plus opt-in live MCP and CLI for pins, notes, image edits, collections, tag groups and import receipts | Live sessions require an unlocked Mac and expire after 15 minutes. Folder imports require a separate folder grant. |
 | Browser distribution | Chrome ZIP, Firefox development ZIP, Safari build from source | Safari CI verifies an unsigned extension bundle. Signed Safari distribution remains open. |

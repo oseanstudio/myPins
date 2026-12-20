@@ -62,7 +62,11 @@ Use **New Collection** beside the folder strip. Right-click or long-press a coll
 
 Open **Connected Folders** from the Mac library toolbar or the iPhone filter menu. Select a folder or an Eagle library containing images and metadata.json. Browse the originals, preview them, or use **+** to save an encrypted copy. For Eagle, the selected myPins collection takes priority over the first Eagle folder. Source bookmarks are device-specific. Disconnecting leaves the originals alone.
 
-In **References**, drop a folder to connect it. Choose **Search by Meaning** in the folder menu to rank names, tags and paths using the on-device English language model. Exact matches come first. If the model is unavailable, search falls back to text. **Copy Files Here** adds files to the root of an ordinary connected folder. Existing filenames are skipped and Eagle libraries stay read-only.
+In **References**, drop a folder to connect it. Choose **Search by Meaning** in the folder menu to rank names, tags and paths using the on-device English language model. Exact matches come first. If the model is unavailable, search falls back to text. Eagle libraries stay read-only.
+
+In an ordinary connected folder, choose a destination in the horizontal folder bar. The first button shows the whole tree and targets the root. **New Folder…** creates a child of the selected folder. **Copy Files Here…**, a file drop or pasting file URLs copies files into that destination. Existing names are skipped. To move an existing file on disk, drag its thumbnail onto a folder button or open its context menu and choose **Move to Folder**. **Rename** keeps the file extension. The folder menu’s **Undo** reverses moves and renames while that folder remains connected and open. It refuses to replace a different file.
+
+Drop a folder on the Mac gallery to import supported files into the current destination. Drop it on the **Collections** heading to create a collection named after the folder and preserve nested folders. Both import actions copy files into the encrypted library and leave the source folder intact.
 
 ## Inspect and edit
 
