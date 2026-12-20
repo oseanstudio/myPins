@@ -1337,6 +1337,13 @@ final class MyPinsCoreTests: XCTestCase {
         trashed.trashedAt = Date()
         trashed.media[0].sha256 = "b"
         XCTAssertEqual(ShareOriginals.originals([trashed, pin, pin]), [media])
+        let note = Clip(url: Clip.clipboardTextURL, title: "Title", postText: "Body", notes: "Private")
+        let link = Clip(url: "https://example.org/", tags: ["private"])
+        trashed.media = []
+        let items = ShareOriginals.accompanyingItems([note, link, pin, trashed, Clip(url: "https://user:pw@example.org")])
+        XCTAssertEqual(items.count, 2)
+        XCTAssertEqual(items.first as? String, "Title\nBody")
+        XCTAssertEqual(items.last as? URL, URL(string: link.url))
     }
 
     @MainActor

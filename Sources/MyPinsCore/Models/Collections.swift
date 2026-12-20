@@ -247,6 +247,7 @@ private struct MobilePinActions: ViewModifier {
     let clip: Clip
     @State private var transfer: [Clip]?
     @State private var captureWebsite = false
+    @State private var sharingPin = false
 
     func body(content: Content) -> some View {
         content.contextMenu {
@@ -273,6 +274,7 @@ private struct MobilePinActions: ViewModifier {
                 }
                 if names.isEmpty { Text("Add tags in Edit Pin") }
             }
+            Button("Share Pins…", systemImage: "square.and.arrow.up") { sharingPin = true }
             ShareLink(item: clip.reference) { Label("Share Reference", systemImage: "square.and.arrow.up") }
             if clip.visual != nil {
                 Button("Show Similar Images First", systemImage: "photo.stack") { store.rankSimilar(to: clip) }
@@ -288,6 +290,7 @@ private struct MobilePinActions: ViewModifier {
                 }
             }
         }.pinTransferSheet($transfer, store: store)
+        .sheet(isPresented: $sharingPin) { ShareOriginals(store: store, pins: [clip]) }
         .snapshotConfirmation($captureWebsite, clip: clip, store: store)
     }
 }

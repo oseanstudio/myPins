@@ -81,6 +81,7 @@ private struct PinFolderMenu: ViewModifier {
     @State private var newFolderName = ""
     @State private var showsNewFolder = false
     @State private var editing = false
+    @State private var sharingPin = false
     @State private var transfer: [Clip]?
     @State private var captureWebsite = false
 
@@ -147,6 +148,7 @@ private struct PinFolderMenu: ViewModifier {
                     Link("Open Original", destination: url)
                     ShareLink(item: url) { Text("Share Link") }
                 }
+                Button("Share Pins…", systemImage: "square.and.arrow.up") { sharingPin = true }
                 Menu("Copy", systemImage: "doc.on.doc") {
                     Button("Item Link") { copy("mypins://item/" + clip.id.uuidString) }
                     Button("Reference for Agent") { copy(clip.reference) }
@@ -174,6 +176,7 @@ private struct PinFolderMenu: ViewModifier {
             }
             .pinTransferSheet($transfer, store: store)
             .snapshotConfirmation($captureWebsite, clip: clip, store: store)
+            .sheet(isPresented: $sharingPin) { ShareOriginals(store: store, pins: [clip]) }
             .sheet(isPresented: $editing) { PinEditor(store: store, pins: [clip]) }
             .newFolderAlert(visible: $showsNewFolder, name: $newFolderName, choose: move)
     }

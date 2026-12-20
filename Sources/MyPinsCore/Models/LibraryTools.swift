@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import SwiftUI
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
 
 struct LibraryTools: View {
     @ObservedObject var store: ClipStore
@@ -18,6 +23,8 @@ struct LibraryTools: View {
     @State private var finding = false
     @State private var phrase = ""
     @State private var commands = false
+    @State private var queuedShare = false
+    @State private var sharingSelection = false
     @State private var naming = false
     @State private var name = ""
     @State private var scanning = false
@@ -149,10 +156,18 @@ struct LibraryTools: View {
         .fullScreenCover(isPresented: $slideshow) { SlideDeck(store: store) }
         #endif
         .sheet(isPresented: $commands, onDismiss: {
+            if queuedShare {
+                queuedShare = false
+                sharingSelection = store.isUnlocked
+                return
+            }
             guard let id = requested else { return }
             requested = nil
             Task { if let pin = await store.linkedPin(id) { openPin(pin) } }
-        }) { LibraryCommands(store: store, requested: $requested) }
+        }) { LibraryCommands(store: store, requested: $requested, queuedShare: $queuedShare) }
+        .sheet(isPresented: $sharingSelection) {
+            ShareOriginals(store: store, pins: store.clips.filter { store.selection.contains($0.id) })
+        }
         .alert("Search by Meaning", isPresented: $finding) {
             TextField("Describe what you want to find", text: $phrase)
             Button("Cancel", role: .cancel) {}
@@ -236,9 +251,7 @@ struct BatchBar: View {
                     Button(LocalizedStringKey(archive ? "Archive" : "Unarchive")) {
                         Task { _ = await store.batch(ids) { _, pin in pin.isArchived = archive } }
                     }
-                    if pins.contains(where: { !$0.media.isEmpty }) {
-                        Button("Share Original Files…", systemImage: "square.and.arrow.up") { sharingFiles = true }
-                    }
+                    Button("Share Pins…", systemImage: "square.and.arrow.up") { sharingFiles = true }
                     ShareLink(item: pins.map(\.reference).joined(separator: "\n\n")) { Text("Share References") }
                     Button("Move to Trash", role: .destructive) {
                         Task { _ = await store.batch(ids) { _, pin in pin.trashedAt = Date() } }
@@ -278,7 +291,50 @@ struct BatchBar: View {
     }
 }
 
-struct ShareOriginals: View {
+#if os(macOS)
+private struct SystemShareButton: NSViewRepresentable {
+    let items: [Any]
+    @MainActor final class Coordinator: NSObject {
+        var items: [Any] = []
+        var picker: NSSharingServicePicker?
+        @objc func choose(_ sender: NSButton) {
+            picker = NSSharingServicePicker(items: items)
+            picker?.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
+        }
+    }
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeNSView(context: Context) -> NSButton {
+        NSButton(title: AppLanguage.text("More…"), target: context.coordinator, action: #selector(Coordinator.choose(_:)))
+    }
+    func updateNSView(_ button: NSButton, context: Context) { context.coordinator.items = items }
+}
+#else
+private struct SystemShareSheet: UIViewControllerRepresentable {
+    let items: [Any]
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
+#endif
+
+public struct ShareOriginals: View {
+    public init(store: ClipStore, pins: [Clip]) {
+        self.store = store
+        self.pins = pins
+    }
+    @State private var presenting = false
+    static func accompanyingItems(_ pins: [Clip]) -> [Any] {
+        var result = [Any]()
+        for pin in pins where pin.trashedAt == nil && pin.media.isEmpty {
+            if pin.url == Clip.clipboardTextURL, !pin.postText.isEmpty {
+                result.append([pin.title, pin.postText].filter { !$0.isEmpty }.joined(separator: "\n"))
+            } else if let link = WebSnapshot.link(pin) {
+                result.append(link)
+            }
+        }
+        return result
+    }
     @ObservedObject var store: ClipStore
     let pins: [Clip]
     @Environment(\.dismiss) private var dismiss
@@ -292,22 +348,37 @@ struct ShareOriginals: View {
             .filter { seen.insert($0.sha256).inserted }
     }
 
-    var body: some View {
+    public var body: some View {
         let media = Self.originals(pins)
+        let extras = Self.accompanyingItems(pins)
+        let items: [Any] = files.map { $0 as Any } + extras
         let ready = processed == media.count
         VStack(spacing: 16) {
-            Text("Share Original Files").font(.headline)
-            Text("Files you share leave the encrypted library. Duplicate files are included once.")
+            Text("Share Pins…").font(.headline)
+            Text("Share original files, links and notes outside your library. Duplicate files are included once.")
                 .foregroundStyle(.secondary).multilineTextAlignment(.center)
             if ready && store.isUnlocked {
                 if files.count < media.count {
                     Text("\(media.count - files.count) files unavailable. Check iCloud and try again.")
                     Button("Retry") { attempt += 1 }
                 }
-                if !files.isEmpty {
-                    ShareLink(items: files) {
-                        Label("Share \(files.count) Files", systemImage: "square.and.arrow.up")
-                    }.buttonStyle(.borderedProminent)
+                if !items.isEmpty {
+                    Text("\(files.count) files · \(extras.count) links and notes").font(.caption)
+                    #if os(macOS)
+                    HStack {
+                        ForEach([NSSharingService.Name.sendViaAirDrop, .composeMessage, .composeEmail], id: \.rawValue) { name in
+                            if let service = NSSharingService(named: name), service.canPerform(withItems: items) {
+                                Button(service.title) { if store.isUnlocked { service.perform(withItems: items) } }
+                            }
+                        }
+                        SystemShareButton(items: items).fixedSize()
+                    }
+                    #else
+                    Button("Share Pins…") { presenting = true }.buttonStyle(.borderedProminent)
+                        .sheet(isPresented: $presenting) { SystemShareSheet(items: items) }
+                    #endif
+                } else if media.isEmpty {
+                    Text("No Pins Yet")
                 }
             } else {
                 ProgressView(value: Double(processed), total: Double(max(1, media.count))) {
@@ -457,6 +528,7 @@ private struct LibraryCommands: View {
     @State private var highlighted = 0
     @State private var tagNames = [String]()
     @Binding var requested: UUID?
+    @Binding var queuedShare: Bool
     @State private var hits = [SearchIndex.QuickMatch]()
     @State private var matchedQuery = ""
 
@@ -488,6 +560,9 @@ private struct LibraryCommands: View {
             Action("Toggle Sidebar", "sidebar.left") { store.showsSidebar.toggle() },
             Action("Toggle Collection Bar", "folder") { collections.toggle() }
         ]
+        if !store.selection.isEmpty && store.selectedFilter != .trash {
+            result.insert(Action(AppLanguage.text("Share Pins…"), "square.and.arrow.up") { queuedShare = true }, at: 0)
+        }
         for filter in ClipFilter.allCases {
             result.append(Action("Show " + filter.localizedTitle, "line.3.horizontal.decrease.circle") { browse(filter) })
         }
