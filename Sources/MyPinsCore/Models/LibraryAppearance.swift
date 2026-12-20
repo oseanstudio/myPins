@@ -5,7 +5,7 @@ import SwiftUI
 enum LibraryAppearance {
     static let keys = ["previewOnHover", "previewAlways", "previewSound", "linkAppearance", "linkSiteBadge",
                        "galleryMode", "keepCollectionView", "gallerySize", "galleryCaptions", "galleryDetail", "galleryGap", "galleryRadius",
-                       "gallerySurface", "mobileGalleryMode", "mobileThumbnailSize", "mobileCanvas",
+                       "libraryTheme", "readFinderTags", "gallerySurface", "mobileGalleryMode", "mobileThumbnailSize", "mobileCanvas",
                        "showCollectionBar", "showLibraryOverview", "inkColor", "inkWidth", "drawWithFinger"]
 
     static func name(for url: URL) -> String {
@@ -25,10 +25,18 @@ enum LibraryAppearance {
     }
 }
 
+private struct LibraryTheme: ViewModifier {
+    @AppStorage("libraryTheme") private var theme = 0
+
+    func body(content: Content) -> some View {
+        content.preferredColorScheme(theme == 1 ? .light : theme == 2 ? .dark : nil)
+    }
+}
+
 private struct AppearanceScope: ViewModifier {
     @ObservedObject var store: ClipStore
     func body(content: Content) -> some View {
-        content.defaultAppStorage(store.appearance)
+        content.modifier(LibraryTheme()).defaultAppStorage(store.appearance)
             .id(ObjectIdentifier(store.appearance))
     }
 }

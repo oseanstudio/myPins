@@ -1,5 +1,9 @@
 # myPins setup
 
+## Library appearance
+
+Choose System, Light or Dark under Layout → Library Appearance. Background can override the gallery separately. Each library remembers these choices on this device. On Mac, use the connected folder menu to turn Read Finder Tags on or off. Switching it rescans that folder without changing any files. Eagle tags still come from Eagle metadata.
+
 ## Collection sidebar
 
 In the library, Option-Command-1 through 9 jump to All, Inbox, Favorites, Links, Colors, Notes, Media, Archived and Trash in that order. These shortcuts clear the current search and collection. Colors shows saved swatches. To search image palettes instead, use a hex code in All.

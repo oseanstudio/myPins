@@ -578,6 +578,7 @@ public struct PinCaption: View {
 public struct GalleryControls: View {
     let store: ClipStore
     @State private var snapshotSettings = false
+    @AppStorage("libraryTheme") private var theme = 0
     @AppStorage("keepCollectionView") private var keepCollectionView = true
     @AppStorage("previewOnHover") private var previews = true
     @AppStorage("previewAlways") private var always = false
@@ -626,6 +627,11 @@ public struct GalleryControls: View {
                 }.pickerStyle(.menu)
                 Picker("Corners", selection: $radius) {
                     ForEach([0.0, 6, 10, 18], id: \.self) { Text("\(Int($0)) pt").tag($0) }
+                }.pickerStyle(.menu)
+                Picker("Library Appearance", selection: $theme) {
+                    Text("System").tag(0)
+                    Text("Light").tag(1)
+                    Text("Dark").tag(2)
                 }.pickerStyle(.menu)
                 Picker("Background", selection: $surface) {
                     Text("System").tag(0)

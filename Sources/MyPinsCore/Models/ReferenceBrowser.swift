@@ -63,7 +63,7 @@ public struct ReferenceItem: Identifiable, Sendable {
         return target
     }
 
-    public static func scan(_ root: URL) throws -> [Self] {
+    public static func scan(_ root: URL, readFinderTags: Bool = true) throws -> [Self] {
         let fm = FileManager.default
         func metadata<T: Decodable>(_ type: T.Type, at url: URL) -> T? {
             guard let info = try? url.resourceValues(forKeys: [.isSymbolicLinkKey, .isRegularFileKey, .fileSizeKey]),
@@ -109,7 +109,7 @@ public struct ReferenceItem: Identifiable, Sendable {
                 let relative = dir.pathComponents.dropFirst(root.pathComponents.count).joined(separator: "/")
                 var tags = [String]()
                 #if os(macOS)
-                tags = (try? url.resourceValues(forKeys: [.tagNamesKey]).tagNames) ?? []
+                if readFinderTags { tags = (try? url.resourceValues(forKeys: [.tagNamesKey]).tagNames) ?? [] }
                 #endif
                 items.append(Self(id: url, title: url.lastPathComponent, folders: relative.isEmpty ? [] : [relative], tags: tags))
             }
@@ -170,6 +170,7 @@ public struct ReferenceBrowser<PickerView: View>: View {
     @State private var importing: Task<Void, Never>?
     @State private var confirming = false
     @State private var refresh = UUID()
+    @AppStorage("readFinderTags") private var readFinderTags = true
     private var key: String { "referenceSources." + VaultCrypto.sha256Hex(Data((store.vaultStatus?.vaultURL.path ?? "").utf8)) }
 
     public init(store: ClipStore, @ViewBuilder picker: @escaping (Binding<Bool>, @escaping ([URL]) -> Void) -> PickerView) {
@@ -283,6 +284,11 @@ public struct ReferenceBrowser<PickerView: View>: View {
                                 Button("Copy Files Here…", systemImage: "doc.on.doc") { copying = true }
                             }
                             Toggle("Search by Meaning", isOn: $byMeaning)
+                            #if os(macOS)
+                            if let folder, ReferenceItem.acceptsCopies(folder) {
+                                Toggle("Read Finder Tags", isOn: $readFinderTags)
+                            }
+                            #endif
                             Button("Refresh") { refresh = UUID() }
                             Button("Disconnect", role: .destructive) {
                                 bookmarks.removeAll { resolve($0) == folder }
@@ -375,11 +381,15 @@ public struct ReferenceBrowser<PickerView: View>: View {
                 let matches = try? await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
                 if !Task.isCancelled && request == input { results = matches ?? [] }
             }
+            .onChange(of: readFinderTags) { _, _ in refresh = UUID() }
             .task(id: refresh) {
                 guard let folder else { return }
                 status = "Reading folder…"
                 do {
-                    let scan = Task.detached(priority: .userInitiated) { try ReferenceItem.scan(folder) }
+                    let includeTags = readFinderTags
+                    let scan = Task.detached(priority: .userInitiated) {
+                        try ReferenceItem.scan(folder, readFinderTags: includeTags)
+                    }
                     let result = try await withTaskCancellationHandler { try await scan.value } onCancel: { scan.cancel() }
                     guard !Task.isCancelled, folder == self.folder else { return }
                     items = result
