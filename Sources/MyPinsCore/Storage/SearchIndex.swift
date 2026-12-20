@@ -191,6 +191,25 @@ public actor SearchIndex {
                 try executeSQL("ALTER TABLE clips ADD COLUMN folder TEXT NOT NULL DEFAULT '';", db: db)
             }
             try backfillSmartScoresIfNeeded(db: db)
+            // Older indexes generated FTS rowids independently. Re-key them in one
+            // transaction, including after VACUUM renumbers ordinary table rowids.
+            let mismatch = try prepare("""
+                SELECT 1 FROM clips_fts f LEFT JOIN clips c ON c.rowid = f.rowid
+                WHERE f.id IS NOT c.id LIMIT 1
+                """, db: db)
+            let result = sqlite3_step(mismatch)
+            sqlite3_finalize(mismatch)
+            if result == SQLITE_ROW {
+                try executeSQL("""
+                    CREATE TEMP TABLE old_search AS SELECT * FROM clips_fts;
+                    DELETE FROM clips_fts;
+                    INSERT INTO clips_fts(rowid,id,url,title,post_text,raw_extracted_text,uploader_handle,uploader_display_name,platform,tags,notes)
+                    SELECT c.rowid,f.* FROM old_search f JOIN clips c ON f.id = c.id;
+                    DROP TABLE old_search;
+                    """, db: db)
+            } else if result != SQLITE_DONE {
+                throw SearchIndexError.stepFailed(String(cString: sqlite3_errmsg(db)))
+            }
         }
     }
 
@@ -306,18 +325,17 @@ public actor SearchIndex {
     public func upsert(_ clip: Clip) throws {
         guard let db else { return }
         try Self.transaction(db: db) { db in
-            try Self.writeClip(clip, db: db)
+            try Self.writeClips([clip], db: db)
         }
         vectors[clip.id] = nil
         cachedSidebar = nil
         indexed?[clip.id] = clip
     }
 
-    private static func writeClip(_ clip: Clip, db: OpaquePointer) throws {
+    // Compile each statement once per transaction, not once per pin.
+    private static func writeClips<C: Sequence>(_ clips: C, db: OpaquePointer) throws where C.Element == Clip {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
-        let jsonData = try encoder.encode(clip)
-
         let upsertSQL = """
         INSERT INTO clips (
             id, url, title, post_text, raw_extracted_text,
@@ -346,64 +364,67 @@ public actor SearchIndex {
             folder = excluded.folder;
         """
 
+        let ftsSQL = """
+        INSERT OR REPLACE INTO clips_fts (rowid,
+            id, url, title, post_text, raw_extracted_text,
+            uploader_handle, uploader_display_name, platform, tags, notes
+        ) VALUES ((SELECT rowid FROM clips WHERE id = ?1), ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10);
+        """
         let stmt = try Self.prepare(upsertSQL, db: db)
         defer { sqlite3_finalize(stmt) }
 
-        let idStr = clip.id.uuidString
-        let handle = clip.uploaderHandle ?? ""
-        let displayName = clip.uploaderDisplayName ?? ""
-        let tagsJoined = clip.tags.joined(separator: " ")
-
-        bindText(stmt, index: 1, value: idStr)
-        bindText(stmt, index: 2, value: clip.url)
-        bindText(stmt, index: 3, value: clip.title)
-        bindText(stmt, index: 4, value: clip.postText)
-        bindText(stmt, index: 5, value: clip.rawExtractedText)
-        bindText(stmt, index: 6, value: handle)
-        bindText(stmt, index: 7, value: displayName)
-        bindText(stmt, index: 8, value: clip.platform)
-        bindText(stmt, index: 9, value: tagsJoined)
-        bindText(stmt, index: 10, value: clip.notes)
-        sqlite3_bind_int64(stmt, 11, Int64(clip.media.count))
-        sqlite3_bind_int64(stmt, 12, Int64(Self.smartBaseScore(for: clip)))
-        sqlite3_bind_int(stmt, 13, clip.isFavorite ? 1 : 0)
-        sqlite3_bind_int(stmt, 14, clip.isArchived ? 1 : 0)
-        sqlite3_bind_double(stmt, 15, clip.savedAt.timeIntervalSince1970)
-        sqlite3_bind_double(stmt, 16, clip.updatedAt.timeIntervalSince1970)
-        jsonData.withUnsafeBytes { bytes in
-            _ = sqlite3_bind_blob(stmt, 17, bytes.baseAddress, Int32(jsonData.count), sqliteTransient)
-        }
-        bindText(stmt, index: 18, value: clip.folder ?? "")
-
-        guard sqlite3_step(stmt) == SQLITE_DONE else {
-            throw SearchIndexError.stepFailed(String(cString: sqlite3_errmsg(db)))
-        }
-
-        // Sync FTS5 row
-        try deleteFTSRow(id: idStr, db: db)
-        let ftsSQL = """
-        INSERT INTO clips_fts (
-            id, url, title, post_text, raw_extracted_text,
-            uploader_handle, uploader_display_name, platform, tags, notes
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10);
-        """
         let ftsStmt = try Self.prepare(ftsSQL, db: db)
         defer { sqlite3_finalize(ftsStmt) }
 
-        bindText(ftsStmt, index: 1, value: idStr)
-        bindText(ftsStmt, index: 2, value: clip.url)
-        bindText(ftsStmt, index: 3, value: clip.title)
-        bindText(ftsStmt, index: 4, value: clip.postText)
-        bindText(ftsStmt, index: 5, value: clip.rawExtractedText)
-        bindText(ftsStmt, index: 6, value: handle)
-        bindText(ftsStmt, index: 7, value: displayName)
-        bindText(ftsStmt, index: 8, value: clip.platform)
-        bindText(ftsStmt, index: 9, value: tagsJoined)
-        let extra = [clip.notes, clip.context ?? "", clip.visual?.text ?? "", (clip.visual?.labels ?? []).joined(separator: " "), (clip.sourceLinks ?? []).joined(separator: " ")]
-        bindText(ftsStmt, index: 10, value: extra.joined(separator: " "))
+        for clip in clips {
+            let jsonData = try encoder.encode(clip)
+            sqlite3_reset(stmt)
+            sqlite3_reset(ftsStmt)
+            let idStr = clip.id.uuidString
+            let handle = clip.uploaderHandle ?? ""
+            let displayName = clip.uploaderDisplayName ?? ""
+            let tagsJoined = clip.tags.joined(separator: " ")
 
-        guard sqlite3_step(ftsStmt) == SQLITE_DONE else {
-            throw SearchIndexError.stepFailed(String(cString: sqlite3_errmsg(db)))
+            bindText(stmt, index: 1, value: idStr)
+            bindText(stmt, index: 2, value: clip.url)
+            bindText(stmt, index: 3, value: clip.title)
+            bindText(stmt, index: 4, value: clip.postText)
+            bindText(stmt, index: 5, value: clip.rawExtractedText)
+            bindText(stmt, index: 6, value: handle)
+            bindText(stmt, index: 7, value: displayName)
+            bindText(stmt, index: 8, value: clip.platform)
+            bindText(stmt, index: 9, value: tagsJoined)
+            bindText(stmt, index: 10, value: clip.notes)
+            sqlite3_bind_int64(stmt, 11, Int64(clip.media.count))
+            sqlite3_bind_int64(stmt, 12, Int64(Self.smartBaseScore(for: clip)))
+            sqlite3_bind_int(stmt, 13, clip.isFavorite ? 1 : 0)
+            sqlite3_bind_int(stmt, 14, clip.isArchived ? 1 : 0)
+            sqlite3_bind_double(stmt, 15, clip.savedAt.timeIntervalSince1970)
+            sqlite3_bind_double(stmt, 16, clip.updatedAt.timeIntervalSince1970)
+            jsonData.withUnsafeBytes { bytes in
+                _ = sqlite3_bind_blob(stmt, 17, bytes.baseAddress, Int32(jsonData.count), sqliteTransient)
+            }
+            bindText(stmt, index: 18, value: clip.folder ?? "")
+
+            guard sqlite3_step(stmt) == SQLITE_DONE else {
+                throw SearchIndexError.stepFailed(String(cString: sqlite3_errmsg(db)))
+            }
+
+            bindText(ftsStmt, index: 1, value: idStr)
+            bindText(ftsStmt, index: 2, value: clip.url)
+            bindText(ftsStmt, index: 3, value: clip.title)
+            bindText(ftsStmt, index: 4, value: clip.postText)
+            bindText(ftsStmt, index: 5, value: clip.rawExtractedText)
+            bindText(ftsStmt, index: 6, value: handle)
+            bindText(ftsStmt, index: 7, value: displayName)
+            bindText(ftsStmt, index: 8, value: clip.platform)
+            bindText(ftsStmt, index: 9, value: tagsJoined)
+            let extra = [clip.notes, clip.context ?? "", clip.visual?.text ?? "", (clip.visual?.labels ?? []).joined(separator: " "), (clip.sourceLinks ?? []).joined(separator: " ")]
+            bindText(ftsStmt, index: 10, value: extra.joined(separator: " "))
+
+            guard sqlite3_step(ftsStmt) == SQLITE_DONE else {
+                throw SearchIndexError.stepFailed(String(cString: sqlite3_errmsg(db)))
+            }
         }
     }
 
@@ -439,9 +460,7 @@ public actor SearchIndex {
             } else {
                 try Self.executeSQL("DELETE FROM clips; DELETE FROM clips_fts;", db: db)
             }
-            for clip in next.values where previous?[clip.id] != clip {
-                try Self.writeClip(clip, db: db)
-            }
+            try Self.writeClips(next.values.lazy.filter { previous?[$0.id] != $0 }, db: db)
         }
         vectors = vectors.filter { next[$0.key] != nil && previous?[$0.key] == next[$0.key] }
         cachedSidebar = nil
@@ -683,7 +702,7 @@ public actor SearchIndex {
     }
 
     private static func deleteFTSRow(id: String, db: OpaquePointer) throws {
-        let stmt = try Self.prepare("DELETE FROM clips_fts WHERE id = ?1;", db: db)
+        let stmt = try Self.prepare("DELETE FROM clips_fts WHERE rowid = (SELECT rowid FROM clips WHERE id = ?1);", db: db)
         defer { sqlite3_finalize(stmt) }
         bindText(stmt, index: 1, value: id)
         guard sqlite3_step(stmt) == SQLITE_DONE else {

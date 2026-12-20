@@ -569,3 +569,14 @@
 "Skipped" = "スキップしました";
 "Merge Duplicates" = "重複を統合";
 "Keep the oldest pin with all collections, tags, links and favorites. Other copies and their notes go to Trash." = "すべてのコレクション、タグ、リンク、お気に入りを最も古いピンにまとめます。他のコピーとそのメモはゴミ箱に移動します。";
+"Saved to Photos" = "写真に保存しました";
+"Share" = "共有";
+"Tools" = "ツール";
+"Image" = "画像";
+"Video" = "ビデオ";
+"Link" = "リンク";
+"Note" = "メモ";
+"PDF" = "PDF";
+"Audio" = "オーディオ";
+"GIF" = "GIF";
+"Document" = "書類";

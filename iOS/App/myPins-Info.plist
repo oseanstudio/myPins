@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <key>NSPhotoLibraryAddUsageDescription</key>
+    <string>Save images and videos you choose to Photos.</string>
     <key>NSPhotoLibraryUsageDescription</key>
     <string>When you tap Pin Latest, myPins reads your most recently added photo or video and saves it to your selected collection.</string>
     <key>CFBundleURLTypes</key>

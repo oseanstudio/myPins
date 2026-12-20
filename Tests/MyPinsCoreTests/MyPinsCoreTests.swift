@@ -2251,6 +2251,47 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(fresh.clips.count, 2)
     }
 
+    func testLegacyFullTextRowIDsSurviveUpdateRemovalAndReopen() async throws {
+        let url = try makeTempDir().appendingPathComponent("migrate.sqlite")
+        var a = Clip(url: "https://example.com/one", title: "Cobalt")
+        let b = Clip(url: "https://example.com/two", title: "Crimson")
+        do {
+            let index = try SearchIndex(databaseURL: url)
+            try await index.replaceAll(with: [a,b])
+        }
+        var db: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(url.path, &db), SQLITE_OK)
+        XCTAssertEqual(sqlite3_exec(db, "UPDATE clips_fts SET rowid=rowid+900;", nil,nil,nil), SQLITE_OK)
+        sqlite3_close(db)
+        let reopened = try SearchIndex(databaseURL: url)
+        a.title = "Lilac"
+        try await reopened.upsert(a)
+        try await reopened.delete(id: b.id)
+        let one = try await reopened.search(query: "Lilac")
+        let old = try await reopened.search(query: "Cobalt")
+        let removed = try await reopened.search(query: "Crimson")
+        XCTAssertEqual(one.map(\.id), [a.id])
+        XCTAssertTrue(old.isEmpty && removed.isEmpty)
+        try await reopened.upsert(b)
+        let restored = try await reopened.search(query: "Crimson")
+        XCTAssertEqual(restored.map(\.id), [b.id])
+    }
+
+    func testVaultActivityDetectsAtomicWritesAndHasFallback() async throws {
+        let root = try makeTempDir()
+        for dir in ["clips","media"] {
+            try FileManager.default.createDirectory(at: root.appendingPathComponent(dir), withIntermediateDirectories: true)
+        }
+        let now = ContinuousClock.now
+        let watch = VaultActivity(root: root, now: now)
+        XCTAssertFalse(watch.needsRefresh(now: now))
+        XCTAssertTrue(watch.needsRefresh(now: now.advanced(by: .seconds(31))))
+        try Data([1]).write(to: root.appendingPathComponent("clips/a"), options: .atomic)
+        for _ in 0..<100 where !watch.needsRefresh(now: now) { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(watch.needsRefresh(now: now))
+        XCTAssertTrue(VaultActivity(root: root.appendingPathComponent("missing")).needsRefresh())
+    }
+
     func testSearchIndexFTS5HandlesAtUsernamesAndDeadLinks() async throws {
         let dir = try makeTempDir()
         let index = try SearchIndex(databaseURL: dir.appendingPathComponent("index.sqlite"))

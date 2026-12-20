@@ -254,13 +254,104 @@ public struct MembershipMenu: View {
     }
 }
 
+#if os(iOS)
 public extension View {
     func mobileCollectionActions(_ clip: Clip, store: ClipStore) -> some View {
         modifier(MobilePinActions(store: store, clip: clip))
     }
 }
 
+import Photos
+
+public struct MobileMove: View {
+    @ObservedObject var store: ClipStore
+    let clip: Clip
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+    public init(store: ClipStore, clip: Clip) { self.store = store; self.clip = clip }
+    private func move(_ folder: String?) {
+        Task { await store.moveClip(clip, toFolder: folder); dismiss() }
+    }
+    public var body: some View {
+        NavigationStack {
+            List {
+                Button("Inbox", systemImage: "tray") { move(nil) }
+                ForEach(store.folders.filter { query.isEmpty || $0.localizedStandardContains(query) }, id: \.self) { folder in
+                    Button { move(folder) } label: {
+                        Label(folder, systemImage: folder == clip.folder ? "checkmark" : "folder")
+                    }
+                }
+            }
+            .searchable(text: $query)
+            .navigationTitle("Move to Collection").navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Cancel") { dismiss() } }
+        }.presentationDetents([.medium, .large])
+    }
+}
+
+public struct PhotoExport: View {
+    let store: ClipStore
+    let clip: Clip
+    @State private var exporting = false
+    public init(store: ClipStore, clip: Clip) { self.store = store; self.clip = clip }
+    public static func media(in clip: Clip) -> ArchivedMedia? {
+        let files = PinDownload.originals(clip.media)
+        return files.first { $0.kind == .video } ?? files.first { $0.kind == .image }
+    }
+    static func title(_ item: ArchivedMedia) -> LocalizedStringKey {
+        item.kind == .video ? "Save Video" : "Save Image"
+    }
+    public var body: some View {
+        if let item = Self.media(in: clip) {
+            Button(Self.title(item), systemImage: "square.and.arrow.down") { exporting = true }
+                .disabled(exporting)
+                .modifier(PhotoWriter(store: store, clip: clip, exporting: $exporting))
+        }
+    }
+}
+
+private struct PhotoWriter: ViewModifier {
+    let store: ClipStore
+    let clip: Clip
+    @Binding var exporting: Bool
+    @State private var result: String?
+    @State private var share = false
+    func body(content: Content) -> some View {
+        content.onChange(of: exporting) { _, active in
+            guard active, let item = PhotoExport.media(in: clip) else { return }
+            Task {
+                defer { exporting = false }
+                guard Bundle.main.object(forInfoDictionaryKey: "NSPhotoLibraryAddUsageDescription") != nil else {
+                    share = true
+                    return
+                }
+                let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+                guard status == .authorized || status == .limited else { share = true; return }
+                guard let url = await store.decryptedMediaTempURL(for: item) else {
+                    result = AppLanguage.text("Media unavailable")
+                    return
+                }
+                let video = item.kind == .video
+                do {
+                    try await PHPhotoLibrary.shared().performChanges {
+                        PHAssetCreationRequest.forAsset().addResource(with: video ? .video : .photo, fileURL: url, options: nil)
+                    }
+                    result = AppLanguage.text("Saved to Photos")
+                } catch { result = error.localizedDescription }
+            }
+        }
+        .sheet(isPresented: $share) { ShareOriginals(store: store, pins: [clip]) }
+        .alert(result ?? "", isPresented: Binding(get: { result != nil }, set: { if !$0 { result = nil } })) {
+            Button("OK") { result = nil }
+        }
+    }
+}
+
 private struct MobilePinActions: ViewModifier {
+    @State private var exporting = false
+    @State private var moving = false
+    @State private var details = false
+    @State private var editing = false
     @ObservedObject var store: ClipStore
     let clip: Clip
     @State private var transfer: [Clip]?
@@ -273,14 +364,19 @@ private struct MobilePinActions: ViewModifier {
             Button(LocalizedStringKey(clip.isFavorite ? "Remove Favorite" : "Favorite"), systemImage: "heart") {
                 Task { await store.toggleFavorite(clip) }
             }
-            Menu("Move to Collection", systemImage: "folder") {
-                Button("Inbox") { Task { await store.moveClip(clip, toFolder: nil) } }
-                ForEach(store.folders, id: \.self) { name in
-                    Button(name) { Task { await store.moveClip(clip, toFolder: name) } }
-                }
+            Button("Move to Collection", systemImage: "folder") { moving = true }
+            if let media = PhotoExport.media(in: clip) {
+                Button(PhotoExport.title(media), systemImage: "square.and.arrow.down") { exporting = true }
             }
-            Button("Share Pins…", systemImage: "square.and.arrow.up") { sharingPin = true }
-            Menu("More…", systemImage: "ellipsis.circle") {
+            Button("Share", systemImage: "square.and.arrow.up") { sharingPin = true }
+            Button("Details & Tools", systemImage: "info.circle") { details = true }
+        }
+        .modifier(PhotoWriter(store: store, clip: clip, exporting: $exporting))
+        .sheet(isPresented: $moving) { MobileMove(store: store, clip: clip) }
+        .sheet(isPresented: $details) {
+            NavigationStack {
+              List {
+                Button("Edit Pin", systemImage: "pencil") { editing = true }
                 RotationActions(store: store, pins: store.transferSelection(for: clip))
                 LinkCardMenu(clip: clip, store: store, capture: $captureWebsite)
                 if clip.trashedAt == nil {
@@ -312,9 +408,15 @@ private struct MobilePinActions: ViewModifier {
                 }
                 if !store.folders.isEmpty && clip.trashedAt == nil { MembershipMenu(store: store, clip: clip) }
             }
-        }.pinTransferSheet($transfer, store: store)
-        .renamePinsSheet($renameSelection, store: store)
+              .navigationTitle("Details & Tools").navigationBarTitleDisplayMode(.inline)
+              .toolbar { Button("Done") { details = false } }
+              .sheet(isPresented: $editing) { PinEditor(store: store, pins: [clip]) }
+              .pinTransferSheet($transfer, store: store)
+              .renamePinsSheet($renameSelection, store: store)
+              .snapshotConfirmation($captureWebsite, clip: clip, store: store)
+            }
+        }
         .sheet(isPresented: $sharingPin) { ShareOriginals(store: store, pins: [clip]) }
-        .snapshotConfirmation($captureWebsite, clip: clip, store: store)
     }
 }
+#endif

@@ -22,6 +22,9 @@ struct MobilePinsView: View {
     @AppStorage("galleryCaptions") private var captions = true
     @AppStorage("galleryRadius") private var radius = 10.0
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @State private var queued: UUID?
+    @State private var openFolders = false
+    @State private var syncAfterDismiss = false
     @State private var linked: Clip?
     @State private var references = false
     @State private var showsComposer = false
@@ -37,18 +40,38 @@ struct MobilePinsView: View {
         }
     }
 
+    private var header: some View {
+        HStack(spacing: 0) {
+            Button {
+                if canvas && sizeClass == .regular { canvas = false }
+                store.showsSidebar.toggle()
+            } label: {
+                HStack(spacing: 6) {
+                    Text(verbatim: store.selectedFolder?.split(separator: "/").last.map(String.init) ?? store.selectedFilter.localizedTitle)
+                        .font(.title2.bold()).lineLimit(1).truncationMode(.middle)
+                    Image(systemName: "chevron.down").font(.caption.weight(.bold)).foregroundStyle(.secondary)
+                    Text(store.clips.count, format: .number)
+                        .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                        .contentTransition(.numericText())
+                }.frame(minHeight: 44).contentShape(Rectangle())
+            }.accessibilityHint("Collections")
+            Spacer(minLength: 4)
+            #if LIVECONTAINER
+            MobileUpdateButton(onlyWhenAvailable: true)
+            #endif
+            if !canvas {
+                Button("Select Pins", systemImage: "checkmark.circle") { store.selecting = true }
+                    .disabled(store.clips.isEmpty)
+            }
+            Button("Settings", systemImage: "slider.horizontal.3") { viewOptions = true }
+        }
+        .buttonStyle(HomeButton()).labelStyle(.iconOnly)
+        .padding(.leading, 18).padding(.trailing, 8).padding(.bottom, 2)
+    }
+
     private var pins: some View {
         VStack(spacing: 0) {
-            if !store.selecting {
-                HStack(spacing: 8) {
-                    CollectionBar(store: store, sync: showSync, options: { viewOptions = true }) { linked = $0 }
-                    #if LIVECONTAINER
-                    MobileUpdateButton(onlyWhenAvailable: true)
-                    #endif
-                }
-                .padding(.horizontal, 16)
-                .frame(minHeight: 48)
-            }
+            if !store.selecting { header }
             if canvas {
                 MobileCanvas(store: store).id(store.canvasCollection)
             } else {
@@ -107,11 +130,13 @@ struct MobilePinsView: View {
             } else {
                 ZStack {
                     QuickPinShelf(library: library, folder: store.selectedFolder, canvas: $canvas,
-                                  search: { searching = true }, compose: { showsComposer = true })
+                                  search: { canvas = false; searching = true; searchFocused = true }, compose: { showsComposer = true })
                         .opacity(showSearch ? 0 : 1)
                         .allowsHitTesting(!showSearch).accessibilityHidden(showSearch)
                         .frame(height: showSearch ? 0 : nil)
                     if showSearch {
+                        VStack(spacing: 6) {
+                        if searchFocused { searchShortcuts }
                         HStack {
                             Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                             TextField("Search pins", text: $store.searchQuery)
@@ -127,6 +152,7 @@ struct MobilePinsView: View {
                         .padding(.leading, 16).padding(.trailing, 4).frame(height: 54)
                         .background(.regularMaterial, in: Capsule())
                         .frame(maxWidth: 500).padding(.horizontal, 14).padding(.vertical, 6)
+                        }
                     }
                 }
             }
@@ -159,37 +185,44 @@ struct MobilePinsView: View {
                 ContentUnavailableView("Pin Unavailable", systemImage: "pin.slash")
             }
         }
-        .sheet(isPresented: $viewOptions) {
-            NavigationStack {
-                Form {
-                    Section {
-                        GalleryControls(store: store, mode: $mode, size: $thumbnailSize, count: store.clips.count)
-                            .listRowInsets(EdgeInsets())
-                        Picker("Filter", selection: $store.selectedFilter) {
-                            ForEach(ClipFilter.allCases) { filter in Text(filter.localizedTitle).tag(filter) }
-                        }
-                    }
-                    Section {
-                        Button("Connected Folders", systemImage: "folder.badge.gearshape") {
-                            viewOptions = false
-                            references = true
-                        }
-                        NavigationLink("Settings") {
-                            Form {
-                                Toggle("Automatic Clipboard Preview", isOn: $automaticPreview)
-                                Button("Paste Permissions", systemImage: "gear") {
-                                    if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
-                                }
-                                LanguagePicker()
-                                Section("Library and Capture") { CaptureRules(store: store) }
-                            }.navigationTitle("Settings")
-                        }
+        .sheet(isPresented: $viewOptions, onDismiss: {
+            if let queued { library.linkedID = queued; self.queued = nil }
+            if openFolders { openFolders = false; references = true }
+            if syncAfterDismiss { syncAfterDismiss = false; showSync() }
+        }) {
+            MobileWorkspace(store: store, mode: $mode, size: $thumbnailSize,
+                            open: { queued = $0 }, folders: { openFolders = true }) {
+                Section {
+                    Button("Sync", systemImage: "icloud") { syncAfterDismiss = true; viewOptions = false }
+                    #if LIVECONTAINER
+                    MobileUpdateButton()
+                    #endif
+                    LanguagePicker()
+                }
+                Section {
+                    Toggle("Automatic Clipboard Preview", isOn: $automaticPreview)
+                    Button("Paste Permissions", systemImage: "hand.raised") {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                     }
                 }
-                .navigationTitle("View").navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { viewOptions = false } } }
-            }
-            .presentationDetents([.medium, .large])
+                Section {
+                    Link(destination: URL(string: "https://github.com/oseanstudio/myPins/issues/new")!) {
+                        Label("Send Feedback", systemImage: "bubble.left")
+                    }
+                }
+            }.presentationDetents([.medium, .large])
+        }
+        .sheet(isPresented: Binding(get: { sizeClass == .compact && store.showsSidebar },
+                                   set: { store.showsSidebar = $0 })) {
+            NavigationStack {
+                LibrarySidebar(store: store, compact: true)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Close", systemImage: "xmark") { store.showsSidebar = false }
+                        }
+                    }
+            }.presentationDetents([.medium, .large])
         }
         .onChange(of: store.selecting) { _, selecting in if selecting { canvas = false } }
         .onChange(of: store.selectedFolder) { _, _ in
@@ -243,6 +276,28 @@ struct MobilePinsView: View {
         .listStyle(.plain)
     }
 
+    private var searchShortcuts: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(["image","video","link","note","pdf","audio","gif","document"], id: \.self) { type in
+                    Button {
+                        let terms = store.searchQuery.split(whereSeparator: \.isWhitespace)
+                            .filter { !$0.hasPrefix("type:") }.map(String.init)
+                        store.searchQuery = (["type:" + type] + terms).joined(separator: " ")
+                        searchFocused = false
+                    } label: {
+                        Text(LocalizedStringKey(type == "pdf" || type == "gif" ? type.uppercased() : type.capitalized))
+                            .font(.subheadline.weight(.medium)).padding(.horizontal, 16).frame(minHeight: 44)
+                            .background(.regularMaterial, in: Capsule())
+                    }.buttonStyle(.plain)
+                }
+                Button("Search by Meaning") {
+                    store.searchQuery = "similar:" + store.searchQuery
+                }.buttonStyle(.bordered)
+            }.padding(.horizontal, 14)
+        }.frame(maxWidth: 520)
+    }
+
     private var showSearch: Bool { searching || !store.searchQuery.isEmpty }
 
     private func reload() {
@@ -257,6 +312,13 @@ struct MobilePinsView: View {
         case .document: "doc"
         case nil: clip.url == Clip.clipboardTextURL ? "text.alignleft" : "link"
         }
+    }
+}
+
+private struct HomeButton: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+            .opacity(configuration.isPressed ? 0.4 : 1)
     }
 }
 
@@ -302,6 +364,20 @@ private struct MobilePinComposer: View {
     @State private var text = ""
     @State private var saving = false
     @State var folder: String?
+    @FocusState private var focused: Bool
+    @State private var photos = false
+    @State private var files = false
+    @State private var failure: String?
+
+    private func capture(_ operation: @escaping @MainActor () async throws -> Void) {
+        guard !saving else { return }
+        saving = true
+        Task {
+            defer { saving = false }
+            do { try await operation(); dismiss() }
+            catch { failure = error.localizedDescription }
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -311,10 +387,33 @@ private struct MobilePinComposer: View {
                     ForEach(library.store?.folders ?? [], id: \.self) { Text($0).tag(Optional($0)) }
                 }
                 TextField("Link or note", text: $text, axis: .vertical).lineLimit(5...10)
-                PasteButton(payloadType: String.self) { strings in text = strings.first ?? "" }
+                    .focused($focused)
+                if text.isEmpty {
+                    HStack {
+                        Button("Photos", systemImage: "photo.on.rectangle") { photos = true }
+                        Spacer()
+                        Button("Files", systemImage: "folder") { files = true }
+                        Spacer()
+                        PasteButton(payloadType: String.self) { strings in text = strings.first ?? "" }.labelStyle(.iconOnly)
+                    }.buttonStyle(.borderless).disabled(saving)
+                }
+                if saving { ProgressView() }
+                if let failure { Text(failure).foregroundStyle(.secondary) }
                 if let error = library.error { Text(error).font(.footnote).foregroundStyle(.secondary) }
             }
             .navigationTitle("New Pin")
+            .onAppear { focused = true }
+            .sheet(isPresented: $photos) {
+                PhotoCapture { item in
+                    photos = false
+                    if let item { capture { try await library.paste(item, folder: folder) } }
+                }.ignoresSafeArea()
+            }
+            .fileImporter(isPresented: $files, allowedContentTypes: [.data]) { result in
+                if case .success(let url) = result {
+                    capture { try await library.importFile(url, folder: folder) }
+                } else if case .failure(let error) = result { failure = error.localizedDescription }
+            }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -339,6 +438,10 @@ private struct MobilePinDetail: View {
 
     @State private var expanded: ArchivedMedia?
     @State private var tools = false
+    @State private var sharing = false
+    @State private var moving = false
+    @State private var editing = false
+    private var current: Clip { store.clips.first { $0.id == clip.id } ?? clip }
     private var source: URL? {
         guard let url = URL(string: clip.url), ["http", "https"].contains(url.scheme ?? ""),
               let host = url.host, host != "clipboard.local" else { return nil }
@@ -351,10 +454,10 @@ private struct MobilePinDetail: View {
                 ForEach(clip.media) { media in
                     MobileMediaView(media: media, pinID: clip.id, store: store, tools: tools, expanded: $expanded)
                 }
-                Text(clip.displayTitle).font(.title3.bold()).textSelection(.enabled)
+                Text(current.displayTitle).font(.title3.bold()).textSelection(.enabled)
                 Text(clip.savedAt, format: .dateTime.month(.abbreviated).day().year())
                     .font(.subheadline).foregroundStyle(.secondary)
-                if let folder = clip.folder {
+                if let folder = current.folder {
                     Label(folder, systemImage: "folder").font(.subheadline)
                 }
                 if let source {
@@ -364,8 +467,11 @@ private struct MobilePinDetail: View {
                 if !clip.postText.isEmpty, clip.postText != clip.displayTitle {
                     LinkedText(store.clips.first { $0.id == clip.id }?.postText ?? clip.postText)
                 }
-                if !clip.notes.isEmpty { LinkedText(clip.notes) }
-                if tools { PinInfo(clip, store: store) }
+                if !current.notes.isEmpty { LinkedText(current.notes) }
+                if tools {
+                    RotationActions(store: store, pins: [current])
+                    PinInfo(current, store: store)
+                }
             }
             .frame(maxWidth: 720, alignment: .leading)
             .padding(20)
@@ -376,14 +482,29 @@ private struct MobilePinDetail: View {
         .rotationFailure(store)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            Menu("More…", systemImage: "ellipsis.circle") {
-                RotationActions(store: store, pins: [clip])
-                Toggle("Details & Tools", isOn: $tools)
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Details & Tools", systemImage: tools ? "info.circle.fill" : "info.circle") { tools.toggle() }
             }
-            Button(LocalizedStringKey(clip.isFavorite ? "Remove Favorite" : "Add Favorite"), systemImage: clip.isFavorite ? "heart.fill" : "heart") {
-                Task { await store.toggleFavorite(clip) }
+            ToolbarItemGroup(placement: .bottomBar) {
+                Button(LocalizedStringKey(current.isFavorite ? "Remove Favorite" : "Add Favorite"),
+                       systemImage: current.isFavorite ? "heart.fill" : "heart") {
+                    Task { await store.toggleFavorite(current) }
+                }
+                Spacer()
+                Button("Move to Collection", systemImage: "folder") { moving = true }
+                Spacer()
+                if PhotoExport.media(in: current) != nil {
+                    PhotoExport(store: store, clip: current)
+                    Spacer()
+                }
+                Button("Edit Pin", systemImage: "pencil") { editing = true }
+                Spacer()
+                Button("Share", systemImage: "square.and.arrow.up") { sharing = true }
             }
         }
+        .sheet(isPresented: $sharing) { ShareOriginals(store: store, pins: [current]) }
+        .sheet(isPresented: $moving) { MobileMove(store: store, clip: current) }
+        .sheet(isPresented: $editing) { PinEditor(store: store, pins: [current]) }
     }
 }
 

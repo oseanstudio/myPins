@@ -569,3 +569,14 @@
 "Skipped" = "Übersprungen";
 "Merge Duplicates" = "Duplikate zusammenführen";
 "Keep the oldest pin with all collections, tags, links and favorites. Other copies and their notes go to Trash." = "Der älteste Pin behält alle Sammlungen, Tags, Links und Favoriten. Andere Kopien samt Notizen kommen in den Papierkorb.";
+"Saved to Photos" = "In Fotos gesichert";
+"Share" = "Teilen";
+"Tools" = "Werkzeuge";
+"Image" = "Bild";
+"Video" = "Video";
+"Link" = "Link";
+"Note" = "Notiz";
+"PDF" = "PDF";
+"Audio" = "Audio";
+"GIF" = "GIF";
+"Document" = "Dokument";

@@ -310,6 +310,29 @@ final class MobileLibrary: ObservableObject {
         }
     }
 
+    private var activity: VaultActivity?
+    private weak var observedStore: ClipStore?
+
+    func poll() async {
+        guard !importing, !isConnecting else { return }
+        guard let store, store === observedStore, store.isUnlocked,
+              !store.isBusy, store.lastError == nil, activity?.needsRefresh() == false,
+              UserDefaults.standard.data(forKey: pendingFolderKey) == nil else {
+            await refresh()
+            return
+        }
+        // Pasted and shared items live outside the vault. Always drain those.
+        await drainInbox()
+        #if LIVECONTAINER
+        if isLocal, !maintaining {
+            maintaining = true
+            defer { maintaining = false }
+            do { try await receiveFromMac(store) }
+            catch { offlineStatus = error.localizedDescription }
+        }
+        #endif
+    }
+
     func refresh() async {
         guard !importing else { return }
         if store == nil {
@@ -330,6 +353,13 @@ final class MobileLibrary: ObservableObject {
             await checkCloud(store)
             guard self.store === store, store.isUnlocked else { return }
         } else {
+            if let current = store, current.isUnlocked, !current.isBusy, let root = current.vaultStatus?.vaultURL {
+                // Subscribe before the read. A write during the scan must cause another pass.
+                let next = await Task.detached(priority: .utility) { VaultActivity(root: root) }.value
+                guard current === store else { return }
+                activity = next
+                observedStore = current
+            } else { activity = nil }
             await store?.refreshStateFromVault()
         }
         if !isLocal, let store, !store.isUnlocked {
@@ -410,7 +440,8 @@ final class MobileLibrary: ObservableObject {
     }
 
     private func updatePendingCount() throws {
-        pendingCount = try inboxes().reduce(0) { try $0 + IncomingPin.pending(in: $1).count }
+        let count = try inboxes().reduce(0) { try $0 + IncomingPin.pending(in: $1).count }
+        if count != pendingCount { pendingCount = count }
     }
 
     private func drainInbox() async {

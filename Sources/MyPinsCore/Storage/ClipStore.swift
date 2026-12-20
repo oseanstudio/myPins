@@ -313,6 +313,9 @@ public final class ClipStore: ObservableObject {
         self.vault = newVault
         snapshots.reset()
         appearance = LibraryAppearance.open(url, sort: preferences.sortMode)
+        #if os(iOS)
+        appearance.register(defaults: ["galleryGap": 4.0, "galleryCaptions": false])
+        #endif
         if let value = appearance.string(forKey: "browseSort"), let mode = SortMode(rawValue: value),
            SortMode.browseModes.contains(mode) {
             preferences.sortMode = mode

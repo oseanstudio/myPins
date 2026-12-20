@@ -75,7 +75,7 @@ public struct PinThumbnail: View {
     @AppStorage("galleryCaptions") private var showsCaptions = true
     private var showLinkOverlay: Bool {
         #if os(iOS)
-        return siteBadge || !showsCaptions
+        return siteBadge && !showsCaptions
         #else
         return true
         #endif
@@ -98,8 +98,15 @@ public struct PinThumbnail: View {
         ZStack {
             Color.secondary.opacity(0.08)
             if let image, let cover {
+                #if os(iOS)
+                Color.clear.overlay {
+                    Image(decorative: image, scale: 1).resizable().scaledToFill()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: cover.id == clip.savedSnapshot?.id ? .top : .center)
+                }
+                #else
                 let snapshot = cover.id == clip.savedSnapshot?.id
                 Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: snapshot ? .fill : .fit)
+                #endif
             } else if let site = clip.siteName {
                 VStack(spacing: 6) {
                     Text(clip.displayTitle).font(.callout.weight(.medium)).lineLimit(3)
@@ -326,7 +333,9 @@ public struct PinGallery<Card: View>: View {
             let scope = store.galleryScope
             let engine = GalleryLayoutEngine(mode: mode == .infinity ? .grid : mode, metrics: .init(
                 targetSize: size, spacing: gap, insets: 10, captionHeight: captions ? 36 : 0, listRowHeight: 72))
-            let frames = engine.layout(aspectRatios: clips.map { $0.cardRatio(ratios[$0.id]) }, width: proxy.size.width).frames
+            let adaptive = mode == .masonry || mode == .justified
+            let sizes = adaptive ? clips.map { $0.cardRatio(ratios[$0.id]) } : Array(repeating: CGFloat(1), count: clips.count)
+            let frames = engine.layout(aspectRatios: sizes, width: proxy.size.width).frames
             let columns = mode == .masonry
             let groups = Dictionary(grouping: frames.indices) { columns ? frames[$0].minX : frames[$0].minY }
             let keys = groups.keys.sorted()
@@ -412,6 +421,7 @@ public struct PinGallery<Card: View>: View {
             let clip = clips[index]
             let frame = frames[index]
             card(clip, PinThumbnail(store: store, clip: clip) { ratio in
+                guard mode == .masonry || mode == .justified else { return }
                 if ratios[clip.id] != ratio { ratios[clip.id] = ratio }
             })
             .frame(width: max(1, frame.width), height: max(1, frame.height))

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import SwiftUI
+import MyPinsCore
 import UniformTypeIdentifiers
 import UIKit
 import PhotosUI
@@ -14,7 +15,6 @@ struct QuickPinShelf: View {
     let search: () -> Void
     let compose: () -> Void
     @Environment(\.scenePhase) private var phase
-    @Environment(\.isSearching) private var searching
     @AppStorage("automaticClipboardPreview", store: .standard) private var automaticPreview = true
     @AppStorage("lastClipboardPreviewAttempt", store: .standard) private var attempted = -1
     @State private var revision = -1
@@ -135,6 +135,7 @@ struct QuickPinShelf: View {
         guard !busy, !providers.isEmpty else { return }
         guard revision == UIPasteboard.general.changeCount else { refresh(); return }
         let token = revision
+        saved = false
         busy = true
         Task {
             defer { busy = false }
@@ -154,77 +155,79 @@ struct QuickPinShelf: View {
         previewImage = nil
     }
 
-    var body: some View {
-        VStack(spacing: 0) {
-            if !canvas, let suggestion, dismissed != revision, !searching, phase == .active, let previewSource {
-                HStack(spacing: 10) {
-                    if let previewImage, !saved {
-                        Image(uiImage: previewImage).resizable().scaledToFill().frame(width: 42, height: 42)
-                            .clipShape(.rect(cornerRadius: 12)).accessibilityLabel(suggestion.title)
+    @ViewBuilder private var capture: some View {
+        if busy && !saved {
+            ProgressView().frame(maxWidth: .infinity, minHeight: 44)
+        } else if saved && dismissed != revision {
+            Label("Saved", systemImage: "checkmark.circle.fill")
+                .foregroundStyle(.green).font(.subheadline.bold()).frame(maxWidth: .infinity, minHeight: 44)
+        } else if let item = previewSource, let suggestion, dismissed != revision, phase == .active {
+            Button { save([item]) } label: {
+                HStack(spacing: 7) {
+                    if let previewImage {
+                        Image(uiImage: previewImage).resizable().scaledToFill().frame(width: 32, height: 32)
+                            .clipShape(.rect(cornerRadius: 9)).privacySensitive()
                     } else {
-                        Image(systemName: saved ? "checkmark.circle.fill" : suggestion.icon)
-                            .font(.body.weight(.semibold)).foregroundStyle(saved ? Color.green : Color.accentColor)
-                            .frame(width: 26)
+                        Image(systemName: "pin.fill").font(.subheadline)
                     }
                     VStack(alignment: .leading, spacing: 1) {
-                        if let previewText, !saved {
-                            Text(verbatim: previewText).font(.subheadline.weight(.medium)).lineLimit(2).privacySensitive()
-                        } else {
-                            Text(saved ? "Saved" : suggestion.title).font(.subheadline.weight(.semibold))
+                        Text(suggestion.title).font(.subheadline.bold()).lineLimit(1)
+                        if let previewText {
+                            Text(verbatim: previewText).font(.caption).lineLimit(1)
+                                .truncationMode(.middle).privacySensitive().foregroundStyle(.secondary)
                         }
-                        if let folder { Text(verbatim: folder).font(.caption).foregroundStyle(.secondary) }
-                        else { Text("Inbox").font(.caption).foregroundStyle(.secondary) }
-                    }.lineLimit(1)
-                    Spacer(minLength: 0)
-                    if busy {
-                        ProgressView().padding(.trailing)
-                    } else if !saved {
-                        Button("Save") { save([previewSource]) }
-                            .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).fixedSize()
-                        Button { dismissed = revision; clearPreview() } label: {
-                            Image(systemName: "xmark").font(.footnote.bold()).foregroundStyle(.secondary)
-                                .frame(width: 44, height: 44).contentShape(Rectangle())
-                        }.accessibilityLabel("Close")
                     }
                 }
-                .padding(.leading, 14).padding(.trailing, 2).padding(.vertical, 5)
-                .frame(minHeight: 56)
-                .modifier(ShelfSurface())
-                .frame(maxWidth: 410).padding(.horizontal, 16).padding(.vertical, 6)
-                .transition(.opacity.combined(with: .move(edge: .bottom)))
+                .padding(.horizontal, 8).frame(maxWidth: .infinity, minHeight: 44)
+                .background(.tint.opacity(0.13), in: Capsule())
             }
+            .foregroundStyle(.tint)
+            .accessibilityHint(Text(verbatim: folder ?? AppLanguage.text("Inbox")))
+            .accessibilityAction(named: Text("Close")) { dismissSuggestion() }
+            .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded {
+                if $0.translation.height > 28 { dismissSuggestion() }
+            })
+            .contextMenu { Button("Close", systemImage: "xmark") { dismissSuggestion() } }
+        } else {
+            ViewThatFits(in: .horizontal) {
+                PasteButton(supportedContentTypes: [.url,.image,.plainText,.movie,.fileURL]) { save($0) }
+                    .labelStyle(.titleAndIcon).buttonBorderShape(.capsule).fixedSize()
+                PasteButton(supportedContentTypes: [.url,.image,.plainText,.movie,.fileURL]) { save($0) }
+                    .labelStyle(.iconOnly).buttonBorderShape(.circle)
+            }.frame(maxWidth: .infinity, minHeight: 44)
+        }
+    }
+
+    private func dismissSuggestion() {
+        dismissed = revision
+        clearPreview()
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
             HStack(spacing: 0) {
-                Button(action: search) {
-                    Label("Search", systemImage: "magnifyingglass")
-                        .frame(width: 44, height: 44).contentShape(Rectangle())
-                }
-                Spacer(minLength: 0)
-                Button { canvas.toggle() } label: {
+                Button("Search", systemImage: "magnifyingglass", action: search)
+                    .labelStyle(.iconOnly).frame(width: 44, height: 44).contentShape(Rectangle())
+                Button {
+                    canvas.toggle()
+                } label: {
                     Label(LocalizedStringKey(canvas ? "Library" : "Canvas"),
                           systemImage: canvas ? "square.grid.2x2" : "rectangle.on.rectangle.angled")
                         .frame(width: 44, height: 44).contentShape(Rectangle())
-                }
-                Spacer(minLength: 0)
-                if canvas || previewSource == nil || dismissed == revision {
-                    if busy { ProgressView().frame(width: 44, height: 44) }
-                    else {
-                        PasteButton(supportedContentTypes: [.url, .image, .plainText, .movie, .fileURL]) { save($0) }
-                            .buttonBorderShape(.circle).frame(width: 48, height: 44)
-                    }
-                    Spacer(minLength: 0)
-                }
+                }.labelStyle(.iconOnly)
+                capture
                 LatestPhotoButton(library: library, folder: folder)
-                    .frame(width: 44, height: 44)
-                Spacer(minLength: 0)
-                MobileAddPin(library: library, folder: folder, compose: compose)
-                    .frame(width: 44, height: 44).background(Color.accentColor, in: Circle())
-                    .foregroundStyle(.white)
+                    .labelStyle(.iconOnly).frame(width: 44, height: 44)
             }
-            .font(.title3.weight(.medium)).labelStyle(.iconOnly).buttonStyle(.plain)
-            .padding(.leading, 12).padding(.trailing, 6).frame(height: 56)
-            .modifier(ShelfSurface())
-            .frame(maxWidth: 410).padding(.horizontal, 16).padding(.vertical, 6)
+            .padding(.horizontal, 5).frame(minHeight: 56).modifier(ShelfSurface())
+            Button(action: compose) {
+                Image(systemName: "plus").font(.title2.weight(.semibold))
+                    .frame(width: 54, height: 54).background(Color.accentColor, in: Circle())
+                    .foregroundStyle(.white)
+            }.accessibilityLabel("Add Pin")
         }
+        .font(.title3.weight(.medium)).buttonStyle(.plain)
+        .frame(maxWidth: 510).padding(.horizontal, 12).padding(.vertical, 6)
         .animation(.snappy, value: dismissed)
         .sensoryFeedback(.success, trigger: saved) { _, value in value }
         .task(id: revision) { await preview() }
@@ -261,59 +264,6 @@ struct PhotoCapture: UIViewControllerRepresentable {
         init(_ pick: @escaping (NSItemProvider?) -> Void) { self.pick = pick }
         func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
             pick(results.first?.itemProvider)
-        }
-    }
-}
-
-struct MobileAddPin: View {
-    @ObservedObject var library: MobileLibrary
-    let folder: String?
-    let compose: () -> Void
-    @State private var photos = false
-    @State private var files = false
-    @State private var busy = false
-    @State private var saved = false
-    @State private var failure: String?
-
-    var body: some View {
-        Menu {
-            Button("Link or note", systemImage: "square.and.pencil", action: compose)
-            Button("Photos", systemImage: "photo.on.rectangle") { photos = true }
-            Button("Files", systemImage: "folder") { files = true }
-        } label: {
-            if busy { ProgressView() }
-            else { Label("Add Pin", systemImage: saved ? "checkmark" : "plus").frame(width: 44, height: 44).contentShape(Circle()) }
-        } primaryAction: { compose() }
-        .disabled(busy)
-        .sensoryFeedback(.success, trigger: saved) { _, value in value }
-        .sheet(isPresented: $photos) {
-            PhotoCapture { item in
-                photos = false
-                if let item { capture { try await library.paste(item, folder: folder) } }
-            }.ignoresSafeArea()
-        }
-        .fileImporter(isPresented: $files, allowedContentTypes: [.data]) { result in
-            capture { try await library.importFile(result.get(), folder: folder) }
-        }
-        .alert("Add Pin", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
-            Button("OK") { failure = nil }
-        } message: { Text(failure ?? "") }
-    }
-
-    private func capture(_ operation: @escaping @MainActor () async throws -> Void) {
-        guard !busy else { return }
-        busy = true
-        Task {
-            do {
-                try await operation()
-                busy = false
-                saved = true
-                try? await Task.sleep(for: .seconds(1))
-                saved = false
-            } catch {
-                failure = error.localizedDescription
-                busy = false
-            }
         }
     }
 }

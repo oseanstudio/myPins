@@ -19,10 +19,11 @@ struct MyPinsMobileApp: App {
                 }
                 .task(id: scenePhase) {
                     guard scenePhase == .active else { return }
+                    await library.refresh()
                     while !Task.isCancelled {
-                        await library.refresh()
                         do { try await Task.sleep(for: .seconds(library.cloudIdentifier == nil ? 10 : 3)) }
                         catch { return }
+                        await library.poll()
                     }
                 }
         }

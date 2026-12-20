@@ -5,7 +5,9 @@ import Foundation
 @main struct Bench {
  static func main() async throws {
     let index = try SearchIndex(databaseURL: URL(fileURLWithPath: "/dev/null"), inMemory: true)
-    let pins = (0..<10_000).map { i in
+    let count = max(2000, Int(CommandLine.arguments.dropFirst().first ?? "") ?? 10000)
+    print("Pins", count)
+    let pins = (0..<count).map { i in
         Clip(url: "https://example.com/\(i)", title: (i % 10 == 0 ? "Amber" : "Blue") + " study \(i)", tags: ["tone\(i%4)"], folder: "Collection \(i % 20)")
     }
     let clock = ContinuousClock()
@@ -15,6 +17,12 @@ import Foundation
     var start = clock.now
     try await index.replaceAll(with: pins)
     print("Index", start.duration(to:clock.now))
+    start = clock.now
+    for var pin in pins.prefix(500) { pin.notes = "edited"; try await index.upsert(pin) }
+    print("500 edits", start.duration(to: clock.now))
+    start = clock.now
+    for pin in pins.prefix(500) { try await index.delete(id:pin.id) }
+    print("500 removals", start.duration(to: clock.now))
     for q in ["", "amber", "blue", "missingterm"] {
         var results = [Double]()
         var count = 0
@@ -22,7 +30,7 @@ import Foundation
             start = clock.now
             let rows = try await index.search(query:q,limit:200)
             count = rows.count
-            precondition(count == (q == "missingterm" ? 0 : 200))
+            precondition(count == (q == "missingterm" ? 0 : (q == "amber" ? min(200, (pins.count + 9) / 10 - 50) : 200)))
             results.append(milliseconds(start.duration(to: clock.now)))
         }
         print("Search",q,count,"median ms",results.sorted()[6])

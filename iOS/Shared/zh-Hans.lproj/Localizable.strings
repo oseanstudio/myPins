@@ -569,3 +569,14 @@
 "Skipped" = "已跳过";
 "Merge Duplicates" = "合并重复项";
 "Keep the oldest pin with all collections, tags, links and favorites. Other copies and their notes go to Trash." = "保留最早的固定项及全部收藏集、标签、链接和喜爱标记。其他副本及其备注将移至废纸篓。";
+"Saved to Photos" = "已存储到照片";
+"Share" = "分享";
+"Tools" = "工具";
+"Image" = "图片";
+"Video" = "视频";
+"Link" = "链接";
+"Note" = "笔记";
+"PDF" = "PDF";
+"Audio" = "音频";
+"GIF" = "GIF";
+"Document" = "文档";

@@ -571,7 +571,7 @@ public struct PinEditor: View {
     }
 }
 
-private struct LibraryCommands: View {
+struct LibraryCommands: View {
     @ObservedObject var store: ClipStore
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""

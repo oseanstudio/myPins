@@ -288,7 +288,7 @@ The layout menu includes Keep View When Switching Collections. Turn it off to re
 
 ## Language
 
-Choose Language in Settings on Mac or in the filter menu on iPhone and iPad. System follows the device language. The selection stays on this device and leaves pin titles, notes and tags unchanged.
+Choose Language in Settings on Mac or under the sliders button → Settings on iPhone and iPad. System follows the device language. The selection stays on this device and leaves pin titles, notes and tags unchanged.
 
 ### Infinity and video controls
 
@@ -310,7 +310,9 @@ In an ordinary connected folder, choose **Select**, pick the files, then choose 
 
 ### Sharing pins
 
-Right-click a pin on Mac or hold it on iPhone or iPad and choose **Share Pins…**. For several pins, select them first, then choose **Share Pins…** in the selection menu or Quick Actions. Mac shows available sharing services and **More…**. On iPhone and iPad, tap **Share Pins…** in the preview to open the system share sheet.
+On iPhone or iPad, tap the collection name to browse folders. Use the bottom bar to search, switch to Canvas, pin clipboard content, grab the latest photo or video, or create a pin with **+**. The sliders button opens **View**, **Tools**, and **Settings**. Long-press a media pin and choose **Save Video** or **Save Image**, or tap the download icon in its viewer. This saves the first video when available, otherwise the first image. If Photos access is unavailable, use the share sheet.
+
+Right-click a pin on Mac and choose **Share Pins…** or hold a pin on iPhone or iPad and choose **Share**. For several pins, select them first, then choose **Share Pins…** in the selection menu or Quick Actions. Mac shows available sharing services and **More…**. On iPhone and iPad, tap **Share Pins…** in the preview to open the system share sheet.
 
 Each attached file is included once. Pins without attachments contribute their web address or the text of a saved note. Check the file count before sending, especially when offline. **Reference for Agent** copies a single line of JSON with pin IDs, item links, short titles and web addresses. **Share References** is separate and can include personal annotations and tags.
 

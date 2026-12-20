@@ -13,4 +13,4 @@ else
 fi
 swiftc -O -parse-as-library -target "$(uname -m)-apple-macos14.0" \
   -I "$bin" -I "$bin/Modules" scripts/benchmark-library.swift "${objects[@]}" -lsqlite3 -o "$output/bench"
-"$output/bench"
+"$output/bench" "$@"
