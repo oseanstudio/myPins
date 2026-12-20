@@ -267,3 +267,9 @@ The layout menu includes Keep View When Switching Collections. Turn it off to re
 ## Language
 
 Choose Language in Settings on Mac or in the filter menu on iPhone and iPad. System follows the device language. The selection stays on this device and leaves pin titles, notes and tags unchanged.
+
+### Infinity and video controls
+
+Scroll with a Mac mouse or trackpad to move around Infinity. Pinch to zoom around the gesture. Use the scope button to reset the view.
+
+Open a playing video to continue from the preview position with its current mute setting. With the player focused, use comma and period to step back and forward one frame. Hold Shift with those keys to change speed between 0.25× and 2×. The buttons and speed menu work without a keyboard.

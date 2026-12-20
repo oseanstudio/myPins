@@ -122,6 +122,7 @@ public struct PinPlayer: View {
     let media: ArchivedMedia
     let url: URL
     @State private var player: AVPlayer
+    private let speeds: [Float] = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2]
     @State private var speed: Float = 1
     @State private var muted = false
     @State private var savingFrame = false
@@ -165,17 +166,33 @@ public struct PinPlayer: View {
                 }
                 Spacer()
                 Menu {
-                    ForEach([Float(0.25), 0.5, 0.75, 1, 1.25, 1.5, 2], id: \.self) { value in
+                    ForEach(speeds, id: \.self) { value in
                         Button(value.formatted() + "×") {
-                            speed = value
-                            player.defaultRate = value
-                            if player.rate > 0 { player.rate = value }
+                            setSpeed(value)
                         }
                     }
                 } label: { Text(speed.formatted() + "×") }
                 .fixedSize().accessibilityLabel("Playback speed")
             }.controlSize(.small)
             if !status.isEmpty { Text(status).font(.caption) }
+        }
+        .focusable()
+        .onKeyPress(phases: [.down, .repeat]) { key in
+            guard media.kind == .video, key.modifiers.intersection([.command, .control, .option]).isEmpty,
+                  let index = speeds.firstIndex(of: speed) else { return .ignored }
+            let step: Int
+            switch key.characters {
+            case ",", "<": step = -1
+            case ".", ">": step = 1
+            default: return .ignored
+            }
+            if key.modifiers.contains(.shift) || key.characters == "<" || key.characters == ">" {
+                setSpeed(speeds[max(0, min(speeds.count - 1, index + step))])
+            } else {
+                player.pause()
+                player.currentItem?.step(byCount: step)
+            }
+            return .handled
         }
         .onAppear {
             guard media.kind == .video, store.isUnlocked,
@@ -190,6 +207,12 @@ public struct PinPlayer: View {
             player.pause()
             if store.isUnlocked { store.previewPlayback.restore(media.id) }
         }
+    }
+
+    private func setSpeed(_ value: Float) {
+        speed = value
+        player.defaultRate = value
+        if player.rate > 0 { player.rate = value }
     }
 
     private func saveStill() {
