@@ -78,10 +78,10 @@ public struct GalleryLayoutEngine: Sendable {
         self.metrics = metrics
     }
 
-    public func layout(aspectRatios: [CGFloat], width: CGFloat) -> Result {
+    public func layout(aspectRatios: [CGFloat], width: CGFloat, footerHeights: [CGFloat] = []) -> Result {
         let available = max(1, width - metrics.insets * 2)
         switch mode {
-        case .masonry: return masonry(aspectRatios, available)
+        case .masonry: return masonry(aspectRatios, available, footerHeights)
         case .justified: return justified(aspectRatios, available)
         case .grid, .infinity: return grid(aspectRatios.count, available)
         case .list: return list(aspectRatios.count, available)
@@ -100,7 +100,7 @@ public struct GalleryLayoutEngine: Sendable {
         return (count, floor(width))
     }
 
-    private func masonry(_ ratios: [CGFloat], _ available: CGFloat) -> Result {
+    private func masonry(_ ratios: [CGFloat], _ available: CGFloat, _ footers: [CGFloat]) -> Result {
         let (count, columnWidth) = columns(available)
         var heights = [CGFloat](repeating: metrics.insets, count: count)
         var frames: [CGRect] = []
@@ -111,7 +111,8 @@ public struct GalleryLayoutEngine: Sendable {
             for index in 1..<count where heights[index] < heights[column] {
                 column = index
             }
-            let cardHeight = (columnWidth / Self.clamp(ratio)).rounded()
+            let footer = frames.count < footers.count ? max(0, footers[frames.count]) : 0
+            let cardHeight = (columnWidth / Self.clamp(ratio)).rounded() + footer
             let x = metrics.insets + CGFloat(column) * (columnWidth + metrics.spacing)
             let frame = CGRect(x: x, y: heights[column], width: columnWidth, height: cardHeight + metrics.captionHeight)
             frames.append(frame)

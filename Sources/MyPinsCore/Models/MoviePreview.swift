@@ -144,7 +144,7 @@ public struct TouchMoviePreview: ViewModifier {
     public init(store: ClipStore, clip: Clip, captions: Bool) {
         self.store = store
         media = clip.media.first { $0.kind == .video }
-        captionHeight = captions ? 36 : 0
+        captionHeight = (captions ? 36 : 0) + (clip.previewAddress == nil ? 0 : 30)
     }
 
     public func body(content: Content) -> some View {

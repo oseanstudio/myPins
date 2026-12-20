@@ -16,6 +16,7 @@ public struct MobileWorkspace<Settings: View>: View {
     @State private var naming = false
     @State private var name = ""
     @State private var analyzing = false
+    @AppStorage("showSiteIcons") private var icons = true
     @AppStorage("galleryCaptions") private var captions = true
     @AppStorage("galleryDetail") private var detail: CaptionDetail = .none
     @AppStorage("galleryGap") private var gap = 10.0
@@ -129,6 +130,7 @@ public struct MobileWorkspace<Settings: View>: View {
             Picker("Sort", selection: Binding(get: { store.preferences.sortMode }, set: { store.setSortMode($0) })) {
                 ForEach(SortMode.browseModes) { value in Text(value.title).tag(value) }
             }
+            Toggle("Website Icons", isOn: $icons)
             Toggle("Show Captions", isOn: $captions)
             if captions {
                 Picker("Caption Detail", selection: $detail) {

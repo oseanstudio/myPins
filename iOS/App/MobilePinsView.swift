@@ -87,15 +87,18 @@ struct MobilePinsView: View {
                             PinGallery(store: store, mode: mode, size: thumbnailSize) { clip, thumbnail in
                                 NavigationLink(value: clip.id) {
                                     VStack(spacing: 0) {
-                                        thumbnail
+                                        thumbnail.layoutPriority(-1)
                                         if captions { HStack {
                                             PinCaption(clip)
                                             Spacer(minLength: 0)
                                             if clip.isFavorite { Image(systemName: "heart.fill").foregroundStyle(.pink) }
                                         }
                                         .padding(.horizontal, 8).frame(height: 36) }
+                                        if let address = clip.previewAddress {
+                                            PinSourceLine(url: address).padding(.horizontal, 9).frame(height: 30)
+                                        }
                                     }
-                                    .background(.quaternary.opacity(0.4))
+                                    .background(Color(uiColor: .secondarySystemBackground))
                                     .clipShape(.rect(cornerRadius: radius))
                                 }
                                 .buttonStyle(.plain)
@@ -242,14 +245,16 @@ struct MobilePinsView: View {
         List(store.clips) { clip in
             NavigationLink(value: clip.id) {
                 HStack(spacing: 12) {
-                    Image(systemName: symbol(for: clip))
-                        .font(.system(size: 17, weight: .medium))
-                        .foregroundStyle(Color.accentColor)
-                        .frame(width: 40, height: 40)
-                        .background(.tint.opacity(0.12), in: .rect(cornerRadius: 10))
-                        .accessibilityHidden(true)
+                    if clip.media.isEmpty {
+                        Image(systemName: symbol(for: clip))
+                            .font(.title3).foregroundStyle(.secondary).frame(width: 56, height: 56)
+                    } else {
+                        PinThumbnail(store: store, clip: clip)
+                            .frame(width: 56, height: 56).clipShape(.rect(cornerRadius: 8))
+                    }
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(clip.displayTitle).font(.body.weight(.medium)).lineLimit(2)
+                        Text(PreviewContent.title(clip)).font(.body.weight(.medium)).lineLimit(2)
+                        if let address = clip.previewAddress { PinSourceLine(url: address) }
                         ViewThatFits(in: .horizontal) {
                             HStack(spacing: 5) {
                                 if let folder = clip.folder {
@@ -454,7 +459,11 @@ private struct MobilePinDetail: View {
                 ForEach(clip.media) { media in
                     MobileMediaView(media: media, pinID: clip.id, store: store, tools: tools, expanded: $expanded)
                 }
-                Text(current.displayTitle).font(.title3.bold()).textSelection(.enabled)
+                Text(PreviewContent.title(current)).font(.title3.bold()).textSelection(.enabled)
+                if let source {
+                    PinSourceLine(url: source)
+                    Text(verbatim: source.absoluteString).font(.footnote).foregroundStyle(.secondary).textSelection(.enabled)
+                }
                 Text(clip.savedAt, format: .dateTime.month(.abbreviated).day().year())
                     .font(.subheadline).foregroundStyle(.secondary)
                 if let folder = current.folder {
@@ -538,6 +547,8 @@ private actor GIFFrames {
 private struct MobileMediaView: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var recoveredFile: ArchivedMedia?
+    @State private var excerpt: String?
     @State private var frames: GIFFrames?
     @State private var paused = false
     let media: ArchivedMedia
@@ -555,10 +566,10 @@ private struct MobileMediaView: View {
         Group {
             if let image {
                 Image(uiImage: image).resizable().scaledToFit()
-                    .onTapGesture { expanded = media }.accessibilityAddTraits(.isButton)
+                    .onTapGesture { expanded = recoveredFile ?? media }.accessibilityAddTraits(.isButton)
                     .accessibilityLabel(media.altText ?? media.filename ?? AppLanguage.text("Saved image"))
                 HStack {
-                    ImageTools(store: store, pinID: pinID, media: media)
+                    if recoveredFile == nil { ImageTools(store: store, pinID: pinID, media: media) }
                     if frames != nil && !reduceMotion {
                         Button(LocalizedStringKey(paused ? "Play GIF" : "Pause GIF"), systemImage: paused ? "play.fill" : "pause.fill") {
                             paused.toggle()
@@ -566,12 +577,14 @@ private struct MobileMediaView: View {
                     }
                 }
             } else if let file {
+                let media = recoveredFile ?? self.media
                 if media.kind == .audio || media.kind == .video {
                     PinPlayer(store: store, pinID: pinID, media: media, url: file, showsTools: tools)
                 } else if media.isPDF {
                     DocumentReader(url: file)
                 } else {
-                    Button(media.filename ?? AppLanguage.text("Preview Attachment"), systemImage: "doc") { preview = file }
+                    if let excerpt { LinkedText(excerpt) }
+                    Button("Preview Attachment", systemImage: "doc") { preview = file }
                 }
                 ShareLink(item: file)
             } else if unavailable {
@@ -585,7 +598,18 @@ private struct MobileMediaView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .task(id: tries) {
-            if media.kind == .image,
+            if media.kind == .document, let bytes = try? await store.loadDecryptedMediaBytes(for: media) {
+                let resolved = PreviewContent.recovered(media, from: bytes)
+                guard !Task.isCancelled, store.isUnlocked else { return }
+                recoveredFile = resolved
+                if resolved.kind == .image, let decoded = UIImage(data: bytes) {
+                    image = decoded
+                } else {
+                    if resolved.kind == .document && !resolved.isPDF { excerpt = PreviewContent.excerpt(bytes) }
+                    file = store.tempMediaURL(for: bytes, mimeType: resolved.mimeType, cacheKey: media.sha256, filename: resolved.filename)
+                    unavailable = file == nil
+                }
+            } else if media.kind == .image,
                let data = try? await store.loadDecryptedMediaBytes(for: media),
                let decoded = UIImage(data: data) {
                 guard !Task.isCancelled, store.isUnlocked else { return }

@@ -20,6 +20,34 @@ final class MockHTTPClient: HTTPClient, @unchecked Sendable {
 }
 
 final class MyPinsCoreTests: XCTestCase {
+    func testRecoveredPreviews() throws {
+        XCTAssertEqual(PreviewContent.type(Data("%PDF-1.7".utf8))?.identifier, "com.adobe.pdf")
+        XCTAssertEqual(PreviewContent.type(Data([0,0,0,20] + Array("ftypmp42".utf8)))?.identifier, "public.mpeg-4")
+        XCTAssertEqual(PreviewContent.excerpt(Data("  Saved text  ".utf8)), "Saved text")
+        XCTAssertNil(PreviewContent.excerpt(Data([0, 1, 255])))
+        let plist = try PropertyListSerialization.data(fromPropertyList: ["$objects": ["$null", "https://example.org/art"]], format: .binary, options: 0)
+        XCTAssertEqual(PreviewContent.excerpt(plist), "https://example.org/art")
+        let original = ArchivedMedia(originalURL: "clipboard://file", encryptedFilename: "f", mimeType: "application/octet-stream", kind: .document, byteSize: 12, sha256: "123", filename: "data")
+        let restored = PreviewContent.recovered(original, from: Data([0,0,0,20] + Array("ftypmp42".utf8)))
+        XCTAssertEqual(restored.id, original.id)
+        XCTAssertEqual(restored.kind, .video)
+        XCTAssertEqual(original.kind, .document)
+        XCTAssertEqual(PreviewContent.title(Clip(url: Clip.clipboardFileURL, title: "data", postText: "A useful title")), "A useful title")
+        let address = try XCTUnwrap(URL(string: "https://example.org/private/page?token=hidden#test"))
+        XCTAssertEqual(PreviewContent.iconURL(address)?.absoluteString, "https://example.org/favicon.ico")
+        for name in ["https://localhost/", "https://127.0.0.1/", "https://other.local/", "https://me@example.org/"] {
+            XCTAssertNil(PreviewContent.iconURL(try XCTUnwrap(URL(string: name))))
+        }
+    }
+
+    func testWaterfallReservesSourceLine() {
+        let engine = GalleryLayoutEngine(mode: .masonry, metrics: .init(targetSize: 200, spacing: 8, insets: 10, captionHeight: 0, listRowHeight: 72))
+        let frames = engine.layout(aspectRatios: [0.5, 2], width: 220, footerHeights: [30, 0]).frames
+        XCTAssertEqual(frames[0].height, 430)
+        XCTAssertEqual(frames[1].minY, frames[0].maxY + 8)
+        XCTAssertEqual(frames[1].height, 100)
+    }
+
     private func makeTempDir() throws -> URL {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("mypins-test-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

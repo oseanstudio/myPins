@@ -512,7 +512,12 @@ final class MobileLibrary: ObservableObject {
 
     private func attachment(for pin: IncomingPin, in directory: URL) throws -> PinAttachment? {
         guard let filename = pin.filename, let identifier = pin.typeIdentifier else { return nil }
-        let type = UTType(identifier) ?? .data
+        let data = try Data(contentsOf: directory.appendingPathComponent("attachment"), options: .mappedIfSafe)
+        let declared = UTType(identifier) ?? .data
+        let type = declared == .data || declared == .item || declared.isDynamic
+            ? PreviewContent.type(data) ?? UTType(filenameExtension: (filename as NSString).pathExtension) ?? declared : declared
+        let ext = type.preferredFilenameExtension
+        let name = (filename as NSString).pathExtension.isEmpty && ext != nil ? filename + "." + (ext ?? "") : filename
         let kind: MediaKind = if type.conforms(to: .image) {
             .image
         } else if type.conforms(to: .movie) {
@@ -523,8 +528,7 @@ final class MobileLibrary: ObservableObject {
             .document
         }
         return PinAttachment(
-            data: try Data(contentsOf: directory.appendingPathComponent("attachment")),
-            mimeType: type.preferredMIMEType ?? "application/octet-stream", kind: kind, filename: filename
+            data: data, mimeType: type.preferredMIMEType ?? "application/octet-stream", kind: kind, filename: name
         )
     }
 }

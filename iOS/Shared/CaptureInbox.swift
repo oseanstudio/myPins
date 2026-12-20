@@ -49,7 +49,7 @@ struct IncomingPin: Codable, Identifiable, Sendable {
         let values = try file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .contentTypeKey])
         guard values.isRegularFile == true, let size = values.fileSize, size > 0 else { throw CaptureError.unsupported }
         guard size <= 64 * 1024 * 1024 else { throw CaptureError.fileTooLarge }
-        let resolvedType = type ?? values.contentType ?? .data
+        let resolvedType = type == nil || type == .data || type == .item ? (values.contentType ?? type ?? .data) : (type ?? .data)
         let suggestedName = name.map { URL(fileURLWithPath: $0).lastPathComponent } ?? file.lastPathComponent
         try IncomingPin(id: UUID(), text: nil, filename: suggestedName, typeIdentifier: resolvedType.identifier, folder: folder)
             .queue(in: inbox, attachment: file)
@@ -103,9 +103,9 @@ enum PinProvider {
             return
         }
         let types = provider.registeredTypeIdentifiers.compactMap { UTType($0) }.filter { !$0.conforms(to: .html) && !$0.conforms(to: .rtf) }
-        if let type = types.first(where: { type in
-            type.conforms(to: .data) && !type.conforms(to: .text) && !type.conforms(to: .url)
-        }) {
+        let media = types.first { $0.conforms(to: .image) || $0.conforms(to: .movie) || $0.conforms(to: .audio) || $0.conforms(to: .pdf) }
+        let generic = types.first { $0.conforms(to: .data) && !$0.conforms(to: .text) && !$0.conforms(to: .url) }
+        if let type = media ?? (types.contains { $0.conforms(to: .plainText) || $0.conforms(to: .fileURL) } ? nil : generic) {
             let name = provider.suggestedName
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
                 _ = provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { @Sendable file, error in

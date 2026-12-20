@@ -4,6 +4,7 @@ import SwiftUI
 import AppKit
 #endif
 import ImageIO
+import UniformTypeIdentifiers
 import AVFoundation
 import QuickLookThumbnailing
 import QuickLook
@@ -75,12 +76,36 @@ public struct PinThumbnail: View {
     @AppStorage("galleryCaptions") private var showsCaptions = true
     private var showLinkOverlay: Bool {
         #if os(iOS)
-        return siteBadge && !showsCaptions
+        return false // Source information has its own row on touch devices.
         #else
         return true
         #endif
     }
     @State private var image: CGImage?
+    #if os(iOS)
+    @State private var excerpt: String?
+    @ViewBuilder private var mobilePlaceholder: some View {
+        let file = clip.media.first
+        let title = excerpt ?? PreviewContent.title(clip)
+        let site = clip.previewAddress != nil
+        VStack(alignment: .leading, spacing: 6) {
+            if !site, let file, excerpt == nil {
+                HStack {
+                    Image(systemName: file.kind == .audio ? "waveform" : file.isPDF ? "doc.richtext" : "doc")
+                    Text(Int64(file.byteSize), format: .byteCount(style: .file))
+                        .font(.caption2).lineLimit(1)
+                }.foregroundStyle(.secondary)
+            }
+            Text(verbatim: title).font(.subheadline.weight(site ? .semibold : .regular))
+                .lineLimit(5).minimumScaleFactor(0.82).multilineTextAlignment(.leading)
+            if site, !clip.postText.isEmpty && clip.postText != title {
+                Text(clip.postText).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .padding(11)
+    }
+    #endif
     @AppStorage("autoLinkSnapshots") private var automatic = false
     @State private var revision = 0
 
@@ -97,16 +122,18 @@ public struct PinThumbnail: View {
     public var body: some View {
         ZStack {
             Color.secondary.opacity(0.08)
-            if let image, let cover {
-                #if os(iOS)
-                Color.clear.overlay {
-                    Image(decorative: image, scale: 1).resizable().scaledToFill()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: cover.id == clip.savedSnapshot?.id ? .top : .center)
+            #if os(iOS)
+            Color.clear.overlay {
+                if let image {
+                    Image(decorative: image, scale: 1).resizable().scaledToFit()
+                } else {
+                    mobilePlaceholder
                 }
-                #else
+            }
+            #else
+            if let image, let cover {
                 let snapshot = cover.id == clip.savedSnapshot?.id
                 Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: snapshot ? .fill : .fit)
-                #endif
             } else if let site = clip.siteName {
                 VStack(spacing: 6) {
                     Text(clip.displayTitle).font(.callout.weight(.medium)).lineLimit(3)
@@ -120,6 +147,7 @@ public struct PinThumbnail: View {
                 }
                 .font(.caption).foregroundStyle(.secondary).padding(6)
             }
+            #endif
         }
         .clipped()
         .overlay(alignment: .bottomLeading) {
@@ -142,6 +170,9 @@ public struct PinThumbnail: View {
         .onReceive(store.thumbnailRefresh) { id in if id == clip.id { revision += 1 } }
         .task(id: (cover?.thumbnailID ?? "") + String(revision)) {
             image = nil
+            #if os(iOS)
+            excerpt = nil
+            #endif
             guard let media = cover else { return }
             if let cached = store.thumbnailCache.object(forKey: media.thumbnailID as NSString) {
                 image = cached
@@ -151,9 +182,35 @@ public struct PinThumbnail: View {
             for attempt in 0..<4 {
                 guard !Task.isCancelled else { return }
                 if media.kind != .image {
-                    if let file = await store.decryptedMediaTempURL(for: media) {
+                    if var file = await store.decryptedMediaTempURL(for: media) {
                         let preview: CGImage?
-                        if media.kind == .video {
+                        var video = media.kind == .video
+                        #if os(iOS)
+                        if media.kind == .document {
+                            let sourceURL = file
+                            let (detected, text) = await Task.detached(priority: .utility) {
+                                guard let handle = try? FileHandle(forReadingFrom: sourceURL) else { return (nil as String?, nil as String?) }
+                                defer { try? handle.close() }
+                                let bytes = (try? handle.read(upToCount: 65536)) ?? Data()
+                                let type = PreviewContent.type(bytes)
+                                return (type?.identifier, type == nil ? PreviewContent.excerpt(bytes) : nil)
+                            }.value
+                            guard !Task.isCancelled, store.isUnlocked else { return }
+                            if let detected, let kind = UTType(detected), let ext = kind.preferredFilenameExtension {
+                                video = kind.conforms(to: .movie)
+                                if file.pathExtension.lowercased() != ext,
+                                   let bytes = try? await store.loadDecryptedMediaBytes(for: media),
+                                   let typed = store.tempMediaURL(for: bytes, mimeType: kind.preferredMIMEType ?? media.mimeType,
+                                                                  cacheKey: media.sha256, filename: "Preview." + ext) {
+                                    file = typed
+                                }
+                            } else if let text {
+                                excerpt = text
+                                return
+                            }
+                        }
+                        #endif
+                        if video {
                             let generator = AVAssetImageGenerator(asset: AVURLAsset(url: file))
                             generator.maximumSize = CGSize(width: 720, height: 720)
                             generator.appliesPreferredTrackTransform = true
@@ -334,8 +391,14 @@ public struct PinGallery<Card: View>: View {
             let engine = GalleryLayoutEngine(mode: mode == .infinity ? .grid : mode, metrics: .init(
                 targetSize: size, spacing: gap, insets: 10, captionHeight: captions ? 36 : 0, listRowHeight: 72))
             let adaptive = mode == .masonry || mode == .justified
+            #if os(iOS)
+            let sizes = adaptive ? clips.map { ratios[$0.id] ?? $0.cardRatio(nil) } : Array(repeating: CGFloat(1), count: clips.count)
+            let footers = mode == .masonry ? clips.map { $0.previewAddress == nil ? CGFloat.zero : 30 } : []
+            let frames = engine.layout(aspectRatios: sizes, width: proxy.size.width, footerHeights: footers).frames
+            #else
             let sizes = adaptive ? clips.map { $0.cardRatio(ratios[$0.id]) } : Array(repeating: CGFloat(1), count: clips.count)
             let frames = engine.layout(aspectRatios: sizes, width: proxy.size.width).frames
+            #endif
             let columns = mode == .masonry
             let groups = Dictionary(grouping: frames.indices) { columns ? frames[$0].minX : frames[$0].minY }
             let keys = groups.keys.sorted()
@@ -592,7 +655,11 @@ public struct PinCaption: View {
     public init(_ clip: Clip) { self.clip = clip }
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            #if os(iOS)
+            Text(PreviewContent.title(clip)).font(.subheadline.weight(.medium))
+            #else
             Text(clip.displayTitle).font(.callout)
+            #endif
             if let value = detail.text(for: clip) {
                 Text(value).font(.caption2).foregroundStyle(.secondary)
             }
