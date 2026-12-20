@@ -531,3 +531,7 @@
 "Pin Text" = "テキストをピン留め";
 "Pin File" = "ファイルをピン留め";
 "Photos" = "写真";
+"Automatic Clipboard Preview" = "クリップボードの自動プレビュー";
+"Paste Permissions" = "ペーストの許可";
+"Pin Latest Photo or Video" = "最新の写真またはビデオをピン留め";
+"No accessible photos or videos." = "アクセスできる写真やビデオがありません。";

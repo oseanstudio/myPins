@@ -12,6 +12,8 @@ struct QuickPinShelf: View {
     let folder: String?
     @Environment(\.scenePhase) private var phase
     @Environment(\.isSearching) private var searching
+    @AppStorage("automaticClipboardPreview", store: .standard) private var automaticPreview = true
+    @AppStorage("lastClipboardPreviewAttempt", store: .standard) private var attempted = -1
     @State private var revision = -1
     @State private var dismissed = -1
     @State private var suggestion: Suggestion?
@@ -75,8 +77,11 @@ struct QuickPinShelf: View {
 
     private func preview() async {
         let token = revision
-        guard token >= 0, token != dismissed, suggestion != nil, phase == .active,
-              let item = UIPasteboard.general.itemProviders.first else { return }
+        guard automaticPreview, token >= 0, token != dismissed, token != attempted,
+              suggestion != nil, phase == .active, token == UIPasteboard.general.changeCount else { return }
+        // Record even a declined or cancelled request before invoking the system prompt.
+        attempted = token
+        guard let item = UIPasteboard.general.itemProviders.first else { return }
         let types = item.registeredTypeIdentifiers.compactMap { UTType($0) }
         var title: String?
         var thumbnail: UIImage?
@@ -101,7 +106,7 @@ struct QuickPinShelf: View {
         } else {
             title = item.suggestedName
         }
-        guard !Task.isCancelled, token == revision, token == UIPasteboard.general.changeCount,
+        guard automaticPreview, !Task.isCancelled, token == revision, token == UIPasteboard.general.changeCount,
               token != dismissed, (title?.isEmpty == false || thumbnail != nil) else { return }
         previewText = title.map { String($0.prefix(160)) }
         previewImage = thumbnail
@@ -195,6 +200,12 @@ struct QuickPinShelf: View {
         .animation(.snappy, value: dismissed)
         .sensoryFeedback(.success, trigger: saved) { _, value in value }
         .task(id: revision) { await preview() }
+        .onChange(of: automaticPreview) { _, enabled in
+            if enabled {
+                attempted = -1
+                Task { await preview() }
+            } else { clearPreview() }
+        }
         .onChange(of: phase, initial: true) { _, _ in refresh() }
         .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification).receive(on: DispatchQueue.main)) { _ in refresh() }
         .alert("New Pin", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
@@ -203,7 +214,7 @@ struct QuickPinShelf: View {
     }
 }
 
-private struct PhotoCapture: UIViewControllerRepresentable {
+struct PhotoCapture: UIViewControllerRepresentable {
     let pick: (NSItemProvider?) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(pick) }

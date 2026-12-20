@@ -12,6 +12,7 @@ struct MobilePinsView: View {
     let showSync: () -> Void
     let chooseFolder: () -> Void
     @State private var viewOptions = false
+    @AppStorage("automaticClipboardPreview", store: .standard) private var automaticPreview = true
     @AppStorage("mobileGalleryMode") private var mode = GalleryViewMode.masonry
     @AppStorage("mobileThumbnailSize") private var thumbnailSize = 145.0
     @AppStorage("mobileCanvas") private var canvas = false
@@ -154,6 +155,9 @@ struct MobilePinsView: View {
                     }
             }
             ToolbarItem(placement: .topBarTrailing) {
+                LatestPhotoButton(library: library, folder: store.selectedFolder)
+            }
+            ToolbarItem(placement: .topBarTrailing) {
                 MobileAddPin(library: library, folder: store.selectedFolder) { showsComposer = true }
             }
         }
@@ -210,6 +214,10 @@ struct MobilePinsView: View {
 
     private var filters: some View {
         Menu("Filter Pins", systemImage: "line.3.horizontal.decrease.circle") {
+            Toggle("Automatic Clipboard Preview", isOn: $automaticPreview)
+            Button("Paste Permissions", systemImage: "gear") {
+                if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+            }
             LanguagePicker()
             Button("Connected Folders", systemImage: "folder.badge.gearshape") { viewOptions = false; references = true }
             Picker("Show", selection: $store.selectedFilter) {

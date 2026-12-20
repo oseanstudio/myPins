@@ -4,7 +4,9 @@
 
 Tap **+** to write a note or paste a link. Hold **+** to choose a photo, video or file. The selected collection is the destination. Without a selected collection, new pins go to Inbox.
 
-When the library opens or the clipboard changes, myPins tries to preview the first copied item above search. iOS may ask for paste access. Text, URLs and image thumbnails stay in memory until you tap **Save** to pin the item. No link is requested for the preview. If an automatic preview is unavailable, use the system **Paste** button. Tap **×** to dismiss the suggestion. Suggestions stay hidden while searching, selecting or using Canvas.
+Tap the photo-plus icon to pin the newest accessible photo or video. Photos access is requested only on a tap. Limited access uses the newest shared item, and denied access opens the system picker. On iOS 26 and later the button compares dates added. Earlier versions use library order. The 64 MB import limit still applies.
+
+myPins tries to preview each new clipboard item once. Reopening the app with the same clipboard falls back to Paste when the preview is no longer in memory. Use Sliders → Filter Pins → Paste Permissions to open system settings. To stop automatic reads, switch off Automatic Clipboard Preview in that menu. iOS may ask for paste access for new items. Text, URLs and image thumbnails stay in memory until you tap **Save** to pin the item. No link is requested for the preview. If an automatic preview is unavailable, use the system **Paste** button. Tap **×** to dismiss the suggestion. Suggestions stay hidden while searching, selecting or using Canvas.
 
 Use the sidebar icon for collections, Info and Sync. The sliders open layout, thumbnail size and filters. The ellipsis opens Library Tools.
 

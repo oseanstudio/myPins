@@ -531,3 +531,7 @@
 "Pin Text" = "Закріпити текст";
 "Pin File" = "Закріпити файл";
 "Photos" = "Фото";
+"Automatic Clipboard Preview" = "Автоперегляд буфера обміну";
+"Paste Permissions" = "Дозволи на вставлення";
+"Pin Latest Photo or Video" = "Закріпити останнє фото чи відео";
+"No accessible photos or videos." = "Немає доступних фото чи відео.";

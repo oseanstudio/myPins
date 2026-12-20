@@ -531,3 +531,7 @@
 "Pin Text" = "Fijar texto";
 "Pin File" = "Fijar archivo";
 "Photos" = "Fotos";
+"Automatic Clipboard Preview" = "Vista previa automática del portapapeles";
+"Paste Permissions" = "Permisos para pegar";
+"Pin Latest Photo or Video" = "Fijar la última foto o vídeo";
+"No accessible photos or videos." = "No hay fotos ni vídeos accesibles.";

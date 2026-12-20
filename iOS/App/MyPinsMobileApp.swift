@@ -69,7 +69,7 @@ private struct MobileRootView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 #if LIVECONTAINER
-                ToolbarItem(placement: .topBarLeading) { MobileUpdateButton() }
+                ToolbarItem(placement: .topBarLeading) { MobileUpdateButton(onlyWhenAvailable: true) }
                 #endif
                 if library.store == nil {
                     ToolbarItem(placement: .topBarLeading) {
@@ -153,6 +153,9 @@ private struct MobileRootView: View {
                     }
                     .navigationTitle("Sync")
                     .toolbar {
+                        #if LIVECONTAINER
+                        ToolbarItem(placement: .topBarLeading) { MobileUpdateButton() }
+                        #endif
                         ToolbarItem(placement: .confirmationAction) {
                             Button("Done") { showingSync = false }
                         }

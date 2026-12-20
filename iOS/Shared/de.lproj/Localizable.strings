@@ -531,3 +531,7 @@
 "Pin Text" = "Text anheften";
 "Pin File" = "Datei anheften";
 "Photos" = "Fotos";
+"Automatic Clipboard Preview" = "Automatische Zwischenablagevorschau";
+"Paste Permissions" = "Berechtigungen zum Einfügen";
+"Pin Latest Photo or Video" = "Neuestes Foto oder Video anheften";
+"No accessible photos or videos." = "Keine zugänglichen Fotos oder Videos.";

@@ -531,3 +531,7 @@
 "Pin Text" = "收藏文本";
 "Pin File" = "收藏文件";
 "Photos" = "照片";
+"Automatic Clipboard Preview" = "自动预览剪贴板";
+"Paste Permissions" = "粘贴权限";
+"Pin Latest Photo or Video" = "收藏最新照片或视频";
+"No accessible photos or videos." = "没有可访问的照片或视频。";

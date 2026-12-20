@@ -5,6 +5,7 @@ import SwiftUI
 import UIKit
 
 struct MobileUpdateButton: View {
+    var onlyWhenAvailable = false
     @State private var latest: AppUpdateRelease?
     @State private var busy = false
     @State private var checked = false
@@ -24,6 +25,17 @@ struct MobileUpdateButton: View {
     }
 
     var body: some View {
+        Group {
+            if onlyWhenAvailable && latest == nil {
+                Color.clear.frame(width: 0, height: 0).accessibilityHidden(true)
+            } else {
+                updateControl
+            }
+        }
+        .task { if !checked { await run(automatic: true) } }
+    }
+
+    private var updateControl: some View {
         Button { Task { await run() } } label: {
             if busy {
                 ProgressView().controlSize(.small)
@@ -35,7 +47,6 @@ struct MobileUpdateButton: View {
         }
         .accessibilityLabel(title)
         .disabled(busy)
-        .task { if !checked { await run(automatic: true) } }
         .alert("Update unavailable", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
             Button("OK") { failure = nil }
         } message: { Text(failure ?? "") }
