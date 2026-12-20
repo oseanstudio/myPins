@@ -7,6 +7,15 @@ dist="$root/dist"
 stage="$(mktemp -d "${TMPDIR:-/tmp}/mypins-ios.XXXXXX")"
 trap 'rm -rf -- "$stage"' EXIT
 
+version="${MYPINS_IOS_VERSION:-0.6.23}"
+if [[ "${GITHUB_REF:-}" == refs/tags/ios-v* ]]; then
+    tag_version="${GITHUB_REF#refs/tags/ios-v}"
+    version="${tag_version%%-*}"
+fi
+if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "Invalid iOS version" >&2
+    exit 1
+fi
 cd "$root/iOS"
 xcodegen generate --spec project.yml
 
@@ -14,7 +23,7 @@ build() {
     xcodebuild -project myPinsMobile.xcodeproj -scheme "$1" -configuration Release \
         -destination 'generic/platform=iOS' -derivedDataPath "$stage/build" \
         CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
-        CURRENT_PROJECT_VERSION="${GITHUB_RUN_NUMBER:-1}" build
+        MARKETING_VERSION="$version" CURRENT_PROJECT_VERSION="${GITHUB_RUN_NUMBER:-1}" build
 }
 
 build myPinsLiveContainer
@@ -31,7 +40,13 @@ for app in "$guest" "$native"; do
 done
 lipo "$guest/myPinsLiveContainer" -verify_arch arm64
 [[ "$(plutil -extract CFBundleIdentifier raw "$guest/Info.plist")" == org.mypins.ios ]]
-[[ "$(plutil -extract CFBundleShortVersionString raw "$guest/Info.plist")" == "${MYPINS_IOS_VERSION:-0.6.17}" ]]
+for bundle in "$guest" "$native" "$native/PlugIns/myPinsShare.appex"; do
+    actual="$(plutil -extract CFBundleShortVersionString raw "$bundle/Info.plist")"
+    if [[ "$actual" != "$version" ]]; then
+        echo "Expected $version in $bundle, found $actual" >&2
+        exit 1
+    fi
+done
 
 mkdir -p "$stage/Payload" "$dist"
 ditto "$guest" "$stage/Payload/myPins.app"

@@ -58,6 +58,15 @@ jobs:
           asset=myPins-iOS-LiveContainer.ipa
           tag="$GITHUB_REF_NAME"
           sha256sum --check "$asset.sha256"
+          python3 - "$asset" "$tag" <<'PY'
+          import plistlib, sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as ipa:
+              info = plistlib.loads(ipa.read("Payload/myPins.app/Info.plist"))
+          expected = sys.argv[2].removeprefix("ios-v").split("-")[0]
+          if info["CFBundleIdentifier"] != "org.mypins.ios" or info["CFBundleShortVersionString"] != expected:
+              sys.exit("LiveContainer app identity or version does not match release tag")
+          print("Verified iOS version", expected, "build", info["CFBundleVersion"])
+          PY
           if draft=$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null); then
             if [[ "$draft" == false ]]; then exit 0; fi
             gh release upload "$tag" "$asset" "$asset.sha256" --clobber
