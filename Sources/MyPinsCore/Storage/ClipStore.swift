@@ -651,9 +651,16 @@ public final class ClipStore: ObservableObject {
         return (vault, snapshot.clips, snapshot.downloadsPending)
     }
 
+    func quickMatches(_ text: String) async -> [SearchIndex.QuickMatch] {
+        guard isUnlocked, let vault else { return [] }
+        let result = try? await searchIndex.quickMatches(text)
+        guard !Task.isCancelled, isUnlocked, self.vault === vault else { return [] }
+        return result ?? []
+    }
+
     public func linkedPin(_ id: UUID) async -> Clip? {
         guard isUnlocked, let vault else { return nil }
-        let match = try? await searchIndex.search(query: "", filter: .all, limit: -1).first { $0.id == id }
+        let match = await searchIndex.activePins([id]).first
         guard isUnlocked, self.vault === vault else { return nil }
         return match
     }

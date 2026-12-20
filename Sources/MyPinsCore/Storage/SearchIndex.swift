@@ -453,6 +453,44 @@ public actor SearchIndex {
         return counts
     }
 
+    struct QuickMatch: Sendable, Identifiable {
+        let id: UUID
+        let title: String
+        let detail: String
+
+        init(_ pin: Clip) {
+            id = pin.id
+            let parts = [pin.title, pin.postText, pin.url]
+            title = parts.lazy.map { String($0.prefix(110)).trimmingCharacters(in: .whitespacesAndNewlines) }
+                .first { !$0.isEmpty } ?? "…"
+            detail = [pin.uploaderDisplayName ?? pin.uploaderHandle, pin.folder, pin.siteName]
+                .compactMap { $0 }.filter { !$0.isEmpty }.map { String($0.prefix(44)) }.joined(separator: " · ")
+        }
+    }
+
+    // Rank indexed text without decoding full notes or media on each keystroke.
+    func quickMatches(_ text: String, limit: Int = 12) throws -> [QuickMatch] {
+        guard let db, let indexed, limit > 0,
+              let pattern = Self.buildFTSQuery(from: String(text.prefix(240))) else { return [] }
+        let stmt = try Self.prepare("""
+            SELECT id FROM clips_fts WHERE clips_fts MATCH ?1
+            ORDER BY bm25(clips_fts, 0, 1, 3, 2, 1, 4, 3, 1.5, 2.5, 2), id;
+            """, db: db)
+        defer { sqlite3_finalize(stmt) }
+        Self.bindText(stmt, index: 1, value: pattern)
+        var matches = [QuickMatch]()
+        while matches.count < limit {
+            try Task.checkCancellation()
+            let result = sqlite3_step(stmt)
+            if result == SQLITE_DONE { break }
+            guard result == SQLITE_ROW else { throw SearchIndexError.stepFailed(String(cString: sqlite3_errmsg(db))) }
+            guard let value = sqlite3_column_text(stmt, 0), let id = UUID(uuidString: String(cString: value)),
+                  let pin = indexed[id], !pin.isArchived, pin.trashedAt == nil else { continue }
+            matches.append(QuickMatch(pin))
+        }
+        return matches
+    }
+
     func missingSnapshots(style: LinkAppearance) -> [SnapshotQueue.Job] {
         guard let indexed else { return [] }
         return indexed.values.filter { WebSnapshot.eligible($0, style: style) }

@@ -3,6 +3,8 @@ import SwiftUI
 
 struct LibraryTools: View {
     @ObservedObject var store: ClipStore
+    let openPin: (Clip) -> Void
+    @State private var requested: UUID?
     @State private var keys = false
     @State private var tagBrowser = false
     @State private var cleanup = false
@@ -146,7 +148,11 @@ struct LibraryTools: View {
         #else
         .fullScreenCover(isPresented: $slideshow) { SlideDeck(store: store) }
         #endif
-        .sheet(isPresented: $commands) { LibraryCommands(store: store) }
+        .sheet(isPresented: $commands, onDismiss: {
+            guard let id = requested else { return }
+            requested = nil
+            Task { if let pin = await store.linkedPin(id) { openPin(pin) } }
+        }) { LibraryCommands(store: store, requested: $requested) }
         .alert("Search by Meaning", isPresented: $finding) {
             TextField("Describe what you want to find", text: $phrase)
             Button("Cancel", role: .cancel) {}
@@ -450,14 +456,18 @@ private struct LibraryCommands: View {
     @AppStorage("showCollectionBar") private var collections = true
     @State private var highlighted = 0
     @State private var tagNames = [String]()
+    @Binding var requested: UUID?
+    @State private var hits = [SearchIndex.QuickMatch]()
+    @State private var matchedQuery = ""
 
     struct Action: Identifiable {
         let title: String
         let symbol: String
+        let detail: String
         let run: @MainActor () -> Void
         var id: String { symbol + "/" + title }
-        init(_ title: String, _ symbol: String, _ run: @escaping @MainActor () -> Void) {
-            self.title = title; self.symbol = symbol; self.run = run
+        init(_ title: String, _ symbol: String, detail: String = "", _ run: @escaping @MainActor () -> Void) {
+            self.title = title; self.symbol = symbol; self.detail = detail; self.run = run
         }
     }
 
@@ -498,6 +508,11 @@ private struct LibraryCommands: View {
                 result.append(Action(tag, "tag") { browse(.all, search: TagFolders.query(tag, group: false)) })
             }
             result = result.filter { $0.title.localizedCaseInsensitiveContains(query) }
+            if matchedQuery == query {
+                for pin in hits {
+                    result.append(Action(pin.title, "pin", detail: pin.detail) { requested = pin.id })
+                }
+            }
             result.append(Action("Search for “" + query + "”", "magnifyingglass") { browse(.all, search: query) })
         }
         return result
@@ -507,7 +522,7 @@ private struct LibraryCommands: View {
         VStack {
             HStack {
                 Image(systemName: "magnifyingglass")
-                TextField("Find an action or collection", text: $query).focused($focused)
+                TextField("Find a pin, action or collection", text: $query).focused($focused)
                     .textFieldStyle(.plain)
                     .onSubmit { if items.indices.contains(highlighted) { items[highlighted].run(); dismiss() } }
                 Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
@@ -518,7 +533,14 @@ private struct LibraryCommands: View {
                         ForEach(items.indices, id: \.self) { index in
                             let item = items[index]
                             Button { item.run(); dismiss() } label: {
-                                Label(item.title, systemImage: item.symbol)
+                                Label {
+                                    VStack(alignment: .leading) {
+                                        Text(verbatim: item.title).lineLimit(1)
+                                        if !item.detail.isEmpty {
+                                            Text(verbatim: item.detail).lineLimit(1).font(.caption).foregroundStyle(.secondary)
+                                        }
+                                    }
+                                } icon: { Image(systemName: item.symbol) }
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .padding(10).contentShape(Rectangle())
                                     .background(highlighted == index ? Color.accentColor.opacity(0.16) : .clear, in: .rect(cornerRadius: 8))
@@ -530,6 +552,19 @@ private struct LibraryCommands: View {
         }
         .onAppear { focused = true }
         .task { tagNames = (await store.tagCounts()).labels.values.sorted() }
+        .task(id: query) {
+            let input = query
+            guard !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                matchedQuery = ""
+                hits = []
+                return
+            }
+            do { try await Task.sleep(for: .milliseconds(120)) } catch { return }
+            let pins = await store.quickMatches(input)
+            guard !Task.isCancelled, query == input else { return }
+            hits = pins
+            matchedQuery = input
+        }
         .onChange(of: query) { _, _ in highlighted = 0 }
         .onKeyPress(.downArrow) { highlighted = min(items.count - 1, highlighted + 1); return .handled }
         .onKeyPress(.upArrow) { highlighted = max(0, highlighted - 1); return .handled }

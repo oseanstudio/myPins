@@ -18,6 +18,8 @@ Use **Library Tools → Undo** or **Redo**. On Mac the Edit menu also offers Com
 
 ## Tags and gallery navigation
 
+Use **Quick Actions** to find and open an active pin from any collection without changing your current filters. Up to 12 results appear alongside actions, collections and tags. Type an author, title, note or text already recognized in an image. Archived and trashed pins are excluded.
+
 Open **Library Tools → Tags → Manage Tag Folders**. Drag tags to a folder header or choose a destination beside a tag. Folder counts exclude archived and trashed pins and count each matching pin once. Dissolving a tag folder keeps all pin tags. Tag folders are encrypted in the vault. Search with `taggroup:summer` or find tags and folders in Quick Actions.
 
 Press Space on a selected pin or hover over a gallery thumbnail and press Space to preview its first attachment. On the Mac canvas, click a pin and press Space. Pins without attachments open a text preview.

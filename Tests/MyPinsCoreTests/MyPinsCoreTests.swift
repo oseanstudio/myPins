@@ -1523,6 +1523,30 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(queue.saved, 0)
     }
 
+    func testQuickMatchesIncludeOCRAndAuthorsWithoutSurfacingTrash() async throws {
+        let index = try SearchIndex(databaseURL: makeTempDir().appendingPathComponent("index.sqlite"))
+        var pin = Clip(url: "https://example.org/one", title: "Ceramics", uploaderDisplayName: "Kay Taylor", folder: "Studio")
+        pin.visual = VisualInfo(text: "blue porcelain", labels: [], colors: [])
+        pin.context = "Kyoto"
+        var trashed = Clip(url: "https://example.org/trash", title: "Taylor")
+        trashed.trashedAt = Date()
+        let archived = Clip(url: "https://example.org/archived", title: "Taylor", isArchived: true)
+        let note = Clip(url: Clip.clipboardTextURL, postText: String(repeating: "Long note ", count: 20000) + "lastword")
+        try await index.replaceAll(with: [pin, trashed, archived, note])
+        for query in ["Taylor", "porcel", "Kyoto", "ceramics blue"] {
+            let matches = try await index.quickMatches(query)
+            XCTAssertEqual(matches.map(\.id), [pin.id])
+            XCTAssertTrue(matches.first?.detail.contains("Studio") == true)
+        }
+        let notes = try await index.quickMatches("lastword")
+        XCTAssertEqual(notes.first?.id, note.id)
+        XCTAssertLessThanOrEqual(notes.first?.title.count ?? 999, 110)
+        pin.trashedAt = Date()
+        try await index.upsert(pin)
+        let removed = try await index.quickMatches("Taylor")
+        XCTAssertTrue(removed.isEmpty)
+    }
+
     func testSnapshotBackfillFiltersAndPreservesEdits() async throws {
         let dir = try makeTempDir()
         let index = try SearchIndex(databaseURL: dir.appendingPathComponent("index.sqlite"))

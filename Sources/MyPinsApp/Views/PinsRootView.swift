@@ -184,7 +184,7 @@ struct PinsRootView: View {
                 Divider()
             }
             searchAndFilterSection
-            if !isCompact && !navigation.showCanvas { CollectionBar(store: store) }
+            if !isCompact && !navigation.showCanvas { CollectionBar(store: store) { navigation.selectedClip = $0 } }
             Divider()
             if navigation.showCanvas {
                 PinCanvasView(store: store) { navigation.selectedClip = $0 }

@@ -36,7 +36,7 @@ struct MobilePinsView: View {
             if canvas {
                 MobileCanvas(store: store).id(store.canvasCollection)
             } else {
-                CollectionBar(store: store)
+                CollectionBar(store: store) { linked = $0 }
                 HStack(spacing: 0) {
                     if sizeClass == .regular && store.showsSidebar {
                         LibrarySidebar(store: store)

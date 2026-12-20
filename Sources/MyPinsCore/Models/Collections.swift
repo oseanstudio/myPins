@@ -57,7 +57,11 @@ public struct CollectionBar: View {
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
-    public init(store: ClipStore) { self.store = store }
+    private let openPin: (Clip) -> Void
+    public init(store: ClipStore, openPin: @escaping (Clip) -> Void) {
+        self.store = store
+        self.openPin = openPin
+    }
 
     private func select(_ folder: String?, inbox: Bool = false) {
         if !store.stackPath.isEmpty { store.showStack([]) }
@@ -131,7 +135,7 @@ public struct CollectionBar: View {
                 Text(store.selectedFolder ?? store.selectedFilter.localizedTitle).lineLimit(1).font(.caption)
                 Spacer()
             }
-            LibraryTools(store: store)
+            LibraryTools(store: store, openPin: openPin)
             }
             Button("Info", systemImage: "info.circle") { inspecting = true }
                 .labelStyle(.iconOnly).buttonStyle(.borderless).help("Info")
