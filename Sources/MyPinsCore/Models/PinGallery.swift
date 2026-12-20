@@ -623,7 +623,7 @@ public struct GalleryControls: View {
                     }.pickerStyle(.menu)
                 }
                 Picker("Spacing", selection: $gap) {
-                    ForEach([0.0, 4, 10, 18], id: \.self) { Text("\(Int($0)) pt").tag($0) }
+                    ForEach([0.0, 4, 10, 18, 24, 32, 48, 64, 80, 96], id: \.self) { Text("\(Int($0)) pt").tag($0) }
                 }.pickerStyle(.menu)
                 Picker("Corners", selection: $radius) {
                     ForEach([0.0, 6, 10, 18], id: \.self) { Text("\(Int($0)) pt").tag($0) }

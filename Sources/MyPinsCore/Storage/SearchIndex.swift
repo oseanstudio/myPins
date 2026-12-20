@@ -279,12 +279,17 @@ public actor SearchIndex {
     private var vectors: [UUID: [Double]] = [:]
 
     private func related(_ clips: [Clip], to phrase: String) -> [Clip] {
-        let fallback = clips.filter { $0.reference.localizedCaseInsensitiveContains(phrase) }
-        guard let embedding, let target = embedding.vector(for: phrase) else { return Array(fallback.prefix(MeaningLimit.current)) }
+        var exact = [Clip]()
+        let target = embedding?.vector(for: phrase)
         var scored = [(Clip, Double)]()
         for pin in clips {
             let terms = [pin.displayTitle, pin.context ?? "", pin.tags.joined(separator: " "),
                          (pin.visual?.labels ?? []).joined(separator: " "), pin.notes, pin.postText, pin.visual?.text ?? ""]
+            if pin.reference.localizedCaseInsensitiveContains(phrase) || terms.contains(where: { $0.localizedCaseInsensitiveContains(phrase) }) {
+                exact.append(pin)
+                continue
+            }
+            guard let embedding, let target else { continue }
             let text = String(terms.joined(separator: " ").prefix(768))
             guard let vector = vectors[pin.id] ?? embedding.vector(for: text) else { continue }
             vectors[pin.id] = vector
@@ -293,9 +298,9 @@ public actor SearchIndex {
                 dot += a*b; left += a*a; right += b*b
             }
             let score = dot / max(sqrt(left*right), 0.000001)
-            scored.append((pin, text.localizedCaseInsensitiveContains(phrase) ? 2 : score))
+            scored.append((pin, score))
         }
-        return scored.sorted { $0.1 > $1.1 }.prefix(MeaningLimit.current).map(\.0)
+        return exact + scored.sorted { $0.1 > $1.1 }.prefix(MeaningLimit.current).map(\.0)
     }
 
     public func upsert(_ clip: Clip) throws {

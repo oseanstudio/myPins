@@ -148,6 +148,10 @@ public struct GalleryLayoutEngine: Sendable {
         }
 
         for ratio in ratios {
+            // On narrow screens, gaps alone can consume the next row's width.
+            if !row.isEmpty && metrics.spacing * CGFloat(row.count) + CGFloat(row.count + 1) * 8 >= available {
+                flush(isLast: true)
+            }
             row.append(Self.clamp(ratio))
             let width = row.reduce(0) { $0 + $1 * targetHeight } + metrics.spacing * CGFloat(row.count - 1)
             if width >= available { flush(isLast: false) }

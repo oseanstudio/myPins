@@ -43,7 +43,7 @@ public struct ReferenceItem: Identifiable, Sendable {
         }
         guard byMeaning else { return direct }
         let count = MeaningLimit.value(limit)
-        return Array(direct.prefix(count)) + scores.sorted { $0.1 > $1.1 }.prefix(max(0, count - direct.count)).map(\.0)
+        return direct + scores.sorted { $0.1 > $1.1 }.prefix(count).map(\.0)
     }
 
     static func acceptsCopies(_ folder: URL) -> Bool {
@@ -624,7 +624,7 @@ public struct ReferenceBrowser<PickerView: View>: View {
                 }
                 let direct = try? await withTaskCancellationHandler { try await initial.value } onCancel: { initial.cancel() }
                 guard !Task.isCancelled, input == request else { return }
-                results = input.meaning && !phrase.isEmpty ? Array((direct ?? []).prefix(input.limit)) : direct ?? []
+                results = direct ?? []
                 guard input.meaning, !phrase.isEmpty, let folder else { return }
                 let access = folder.startAccessingSecurityScopedResource()
                 defer { if access { folder.stopAccessingSecurityScopedResource() } }
@@ -633,8 +633,7 @@ public struct ReferenceBrowser<PickerView: View>: View {
                 guard let terms = try? await analyzer.terms(for: scope, root: folder, progress: { done, total, hits in
                     guard input == request, !Task.isCancelled else { return }
                     progressLabel = AppLanguage.text("Search by Meaning") + " · \(done)/\(total)"
-                    let remaining = max(0, input.limit - results.count)
-                    results += hits.filter { !known.contains($0) }.compactMap { lookup[$0] }.prefix(remaining)
+                    results += hits.filter { !known.contains($0) }.compactMap { lookup[$0] }
                 }, query: phrase), !Task.isCancelled, input == request else { return }
                 let work = Task.detached(priority: .userInitiated) {
                     try ReferenceItem.matches(scope, query: phrase, byMeaning: true, imageTerms: terms, limit: input.limit)

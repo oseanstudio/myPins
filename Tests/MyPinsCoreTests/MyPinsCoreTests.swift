@@ -1063,6 +1063,20 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertFalse(pin.isArchived)
     }
 
+    func testWideGalleryGapsFitNarrowWindows() {
+        for mode in GalleryViewMode.allCases {
+            let engine = GalleryLayoutEngine(mode: mode, metrics: .init(targetSize: 72, spacing: 96))
+            for width: CGFloat in [112, 210, 320, 768] {
+                let frames = engine.layout(aspectRatios: Array(repeating: 0.3, count: 20), width: width).frames
+                for frame in frames {
+                    XCTAssertGreaterThan(frame.width, 0)
+                    XCTAssertGreaterThan(frame.height, 0)
+                    XCTAssertLessThanOrEqual(frame.maxX, width + 0.01)
+                }
+            }
+        }
+    }
+
     func testGalleryLayoutsFitPhoneAndDesktop() {
         for width: CGFloat in [320, 768, 1440] {
             for mode in GalleryViewMode.allCases {
@@ -2004,7 +2018,8 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertTrue(try ReferenceItem.matches(items, query: "flower", byMeaning: false, imageTerms: terms).isEmpty)
         XCTAssertEqual(try ReferenceItem.matches(items, query: "flower", byMeaning: true, imageTerms: terms).first?.id, urls[0])
         let many = Array(repeating: items[0], count: 15)
-        XCTAssertEqual(try ReferenceItem.matches(many, query: "flower", byMeaning: true, imageTerms: terms, limit: 10).count, 10)
+        XCTAssertEqual(try ReferenceItem.matches(many, query: "flower", byMeaning: true, imageTerms: terms, limit: 10).count, 15)
+        XCTAssertLessThanOrEqual(try ReferenceItem.matches(many, query: "garden", byMeaning: true, imageTerms: terms, limit: 10).count, 10)
     }
 
     func testVisualRankingUsesLabelsAndPaletteAndKeepsTiesStable() {
