@@ -18,6 +18,8 @@ This is a release checklist for the [Atlas feature overview](https://atlasformac
 | Assistants | Export tools plus opt-in live MCP and CLI for pins, notes, image edits, collections, tag groups and import receipts | Live sessions require an unlocked Mac and expire after 15 minutes. Folder imports require a separate folder grant. |
 | Browser distribution | Chrome ZIP, Firefox development ZIP, Safari build from source | Safari CI verifies an unsigned extension bundle. Signed Safari distribution remains open. |
 
+Library Tools → Send Feedback (⌘⌥F) opens a public GitHub issue draft after confirmation. It includes the app and OS versions. No logs, crash reports, files, or pin contents are attached.
+
 ## Reproduce the checks
 
 - On a Mac run `swift test` and `node scripts/test-reference-server.cjs "$(swift build --show-bin-path)/myPins"` after building the executable.

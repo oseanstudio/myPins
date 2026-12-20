@@ -19,6 +19,18 @@ struct LibraryTools: View {
     @ObservedObject var store: ClipStore
     let openPin: (Clip) -> Void
     @State private var requested: UUID?
+    @State private var feedback = false
+    @Environment(\.openURL) private var openURL
+
+    private var feedbackURL: URL? {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
+        let system = ProcessInfo.processInfo.operatingSystemVersionString
+        var url = URLComponents(string: "https://github.com/oseanstudio/myPins/issues/new")
+        url?.queryItems = [URLQueryItem(name: "body", value: "\n\n---\nmyPins \(version) (\(build)) · \(system)")]
+        return url?.url
+    }
     @State private var keys = false
     @State private var tagBrowser = false
     @State private var cleanup = false
@@ -144,6 +156,8 @@ struct LibraryTools: View {
                 store.selectedFilter = .trash
                 search("")
             }
+            Divider()
+            Button("Send Feedback", systemImage: "bubble.left") { feedback = true }
         } label: {
             if scanning { Text("\(progress)") } else { Image(systemName: "ellipsis.circle") }
         }.buttonStyle(.borderless).fixedSize().accessibilityLabel("Library Tools")
@@ -151,6 +165,17 @@ struct LibraryTools: View {
             Button("Quick Actions") { commands = true }
                 .keyboardShortcut("k", modifiers: .command)
                 .frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
+        }
+        .background {
+            Button("Send Feedback") { feedback = true }
+                .keyboardShortcut("f", modifiers: [.command, .option])
+                .frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
+        }
+        .alert("Send Feedback", isPresented: $feedback) {
+            Button("Cancel", role: .cancel) {}
+            Button("Open GitHub") { if let feedbackURL { openURL(feedbackURL) } }
+        } message: {
+            Text("GitHub issues are public. The draft includes only app and system versions. Review it before posting.")
         }
         .sheet(isPresented: $keys) { GalleryKeySettings() }
         .sheet(isPresented: $tagBrowser) { TagBrowser(store: store) }

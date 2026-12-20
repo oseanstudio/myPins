@@ -523,3 +523,6 @@
 "Reading folder…" = "Reading folder…";
 "Use a short name without path separators." = "Use a short name without path separators.";
 "Matches per Search" = "Matches per Search";
+"Send Feedback" = "Send Feedback";
+"Open GitHub" = "Open GitHub";
+"GitHub issues are public. The draft includes only app and system versions. Review it before posting." = "GitHub issues are public. The draft includes only app and system versions. Review it before posting.";

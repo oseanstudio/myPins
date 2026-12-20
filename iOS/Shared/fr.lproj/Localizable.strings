@@ -523,3 +523,6 @@
 "Reading folder…" = "Lecture du dossier…";
 "Use a short name without path separators." = "Utilisez un nom court sans séparateurs de chemin.";
 "Matches per Search" = "Résultats par recherche";
+"Send Feedback" = "Envoyer un avis";
+"Open GitHub" = "Ouvrir GitHub";
+"GitHub issues are public. The draft includes only app and system versions. Review it before posting." = "Les tickets GitHub sont publics. Le brouillon contient seulement les versions de l’app et du système. Relisez-le avant publication.";

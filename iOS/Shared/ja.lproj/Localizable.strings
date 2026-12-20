@@ -523,3 +523,6 @@
 "Reading folder…" = "フォルダを読み込み中…";
 "Use a short name without path separators." = "パス区切り文字のない短い名前を入力してください。";
 "Matches per Search" = "検索ごとの一致件数";
+"Send Feedback" = "フィードバックを送信";
+"Open GitHub" = "GitHubを開く";
+"GitHub issues are public. The draft includes only app and system versions. Review it before posting." = "GitHub の課題は公開されます。下書きにはアプリとシステムのバージョンのみが含まれます。投稿前にご確認ください。";

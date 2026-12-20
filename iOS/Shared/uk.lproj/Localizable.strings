@@ -523,3 +523,6 @@
 "Reading folder…" = "Читання папки…";
 "Use a short name without path separators." = "Введіть коротке ім’я без роздільників шляху.";
 "Matches per Search" = "Результатів за пошук";
+"Send Feedback" = "Надіслати відгук";
+"Open GitHub" = "Відкрити GitHub";
+"GitHub issues are public. The draft includes only app and system versions. Review it before posting." = "Звернення на GitHub загальнодоступні. Чернетка містить лише версії програми й системи. Перевірте її перед публікацією.";

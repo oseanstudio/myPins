@@ -523,3 +523,6 @@
 "Reading folder…" = "Ordner wird gelesen…";
 "Use a short name without path separators." = "Verwende einen kurzen Namen ohne Pfadtrennzeichen.";
 "Matches per Search" = "Treffer pro Suche";
+"Send Feedback" = "Feedback senden";
+"Open GitHub" = "GitHub öffnen";
+"GitHub issues are public. The draft includes only app and system versions. Review it before posting." = "GitHub-Issues sind öffentlich. Der Entwurf enthält nur die App- und Systemversion. Bitte vor dem Veröffentlichen prüfen.";
