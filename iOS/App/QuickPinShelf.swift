@@ -10,6 +10,9 @@ import ImageIO
 struct QuickPinShelf: View {
     @ObservedObject var library: MobileLibrary
     let folder: String?
+    @Binding var canvas: Bool
+    let search: () -> Void
+    let compose: () -> Void
     @Environment(\.scenePhase) private var phase
     @Environment(\.isSearching) private var searching
     @AppStorage("automaticClipboardPreview", store: .standard) private var automaticPreview = true
@@ -153,7 +156,7 @@ struct QuickPinShelf: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if let suggestion, dismissed != revision, !searching, phase == .active {
+            if !canvas, let suggestion, dismissed != revision, !searching, phase == .active, let previewSource {
                 HStack(spacing: 10) {
                     if let previewImage, !saved {
                         Image(uiImage: previewImage).resizable().scaledToFill().frame(width: 42, height: 42)
@@ -176,14 +179,8 @@ struct QuickPinShelf: View {
                     if busy {
                         ProgressView().padding(.trailing)
                     } else if !saved {
-                        if let previewSource {
-                            Button("Save") { save([previewSource]) }
-                                .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).fixedSize()
-                        } else {
-                            PasteButton(supportedContentTypes: [.url, .image, .plainText, .movie, .fileURL]) { save($0) }
-                                .buttonBorderShape(.capsule)
-                                .accessibilityHint(suggestion.title)
-                        }
+                        Button("Save") { save([previewSource]) }
+                            .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).fixedSize()
                         Button { dismissed = revision; clearPreview() } label: {
                             Image(systemName: "xmark").font(.footnote.bold()).foregroundStyle(.secondary)
                                 .frame(width: 44, height: 44).contentShape(Rectangle())
@@ -196,6 +193,37 @@ struct QuickPinShelf: View {
                 .frame(maxWidth: 410).padding(.horizontal, 16).padding(.vertical, 6)
                 .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
+            HStack(spacing: 0) {
+                Button(action: search) {
+                    Label("Search", systemImage: "magnifyingglass")
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                Spacer(minLength: 0)
+                Button { canvas.toggle() } label: {
+                    Label(LocalizedStringKey(canvas ? "Library" : "Canvas"),
+                          systemImage: canvas ? "square.grid.2x2" : "rectangle.on.rectangle.angled")
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                Spacer(minLength: 0)
+                if canvas || previewSource == nil || dismissed == revision {
+                    if busy { ProgressView().frame(width: 44, height: 44) }
+                    else {
+                        PasteButton(supportedContentTypes: [.url, .image, .plainText, .movie, .fileURL]) { save($0) }
+                            .buttonBorderShape(.circle).frame(width: 48, height: 44)
+                    }
+                    Spacer(minLength: 0)
+                }
+                LatestPhotoButton(library: library, folder: folder)
+                    .frame(width: 44, height: 44)
+                Spacer(minLength: 0)
+                MobileAddPin(library: library, folder: folder, compose: compose)
+                    .frame(width: 44, height: 44).background(Color.accentColor, in: Circle())
+                    .foregroundStyle(.white)
+            }
+            .font(.title3.weight(.medium)).labelStyle(.iconOnly).buttonStyle(.plain)
+            .padding(.leading, 12).padding(.trailing, 6).frame(height: 56)
+            .modifier(ShelfSurface())
+            .frame(maxWidth: 410).padding(.horizontal, 16).padding(.vertical, 6)
         }
         .animation(.snappy, value: dismissed)
         .sensoryFeedback(.success, trigger: saved) { _, value in value }
@@ -254,7 +282,7 @@ struct MobileAddPin: View {
             Button("Files", systemImage: "folder") { files = true }
         } label: {
             if busy { ProgressView() }
-            else { Label("Add Pin", systemImage: saved ? "checkmark" : "plus") }
+            else { Label("Add Pin", systemImage: saved ? "checkmark" : "plus").frame(width: 44, height: 44).contentShape(Circle()) }
         } primaryAction: { compose() }
         .disabled(busy)
         .sensoryFeedback(.success, trigger: saved) { _, value in value }

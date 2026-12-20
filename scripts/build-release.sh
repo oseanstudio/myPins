@@ -37,7 +37,7 @@ hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$stage/mount" "$dist
 mount="$stage/mount"
 codesign --verify --deep --strict -R '=identifier = "org.mypins.app"' "$mount/myPins.app"
 version="$("$mount/myPins.app/Contents/MacOS/myPins" --version)"
-if [[ "$version" != "${MYPINS_VERSION:-0.6.29}" ]]; then
+if [[ "$version" != "${MYPINS_VERSION:-0.6.30}" ]]; then
     echo "Unexpected version in packaged myPins app: $version" >&2
     exit 1
 fi

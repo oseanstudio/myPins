@@ -118,6 +118,7 @@ private struct PinFolderMenu: ViewModifier {
                     if let url = BasicClipsShortcut.webURL(for: clip) {
                         ShareLink(item: url) { Text("Share Link") }
                     }
+                    RotationActions(store: store, pins: store.transferSelection(for: clip))
                     LinkCardMenu(clip: clip, store: store, capture: $captureWebsite)
                     if !clip.media.isEmpty {
                         Button("Refresh Thumbnail", systemImage: "arrow.clockwise") { store.refreshThumbnail(clip) }

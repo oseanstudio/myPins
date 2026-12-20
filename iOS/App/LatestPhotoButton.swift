@@ -29,7 +29,7 @@ struct LatestPhotoButton: View {
             }
         } label: {
             if busy { ProgressView() }
-            else { Label("Pin Latest Photo or Video", systemImage: saved ? "checkmark.circle.fill" : "photo.badge.plus") }
+            else { Label("Pin Latest Photo or Video", systemImage: saved ? "checkmark.circle.fill" : "photo.badge.plus").frame(width: 44, height: 44).contentShape(Rectangle()) }
         }
         .disabled(busy || saved)
         .sensoryFeedback(.success, trigger: saved) { _, value in value }

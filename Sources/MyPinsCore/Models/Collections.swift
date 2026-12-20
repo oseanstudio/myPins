@@ -58,8 +58,10 @@ public struct CollectionBar: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
     private let openPin: (Clip) -> Void
+    private let options: (() -> Void)?
     private let sync: (() -> Void)?
-    public init(store: ClipStore, sync: (() -> Void)? = nil, openPin: @escaping (Clip) -> Void) {
+    public init(store: ClipStore, sync: (() -> Void)? = nil, options: (() -> Void)? = nil, openPin: @escaping (Clip) -> Void) {
+        self.options = options
         self.sync = sync
         self.store = store
         self.openPin = openPin
@@ -107,32 +109,17 @@ public struct CollectionBar: View {
             if store.selecting {
                 BatchBar(store: store)
             } else if let sync {
-                Menu {
-                    Button("Collections", systemImage: "sidebar.left") { store.showsSidebar.toggle() }
-                    Button("All", systemImage: "square.grid.2x2") { select(nil) }
-                    Button("Inbox", systemImage: "tray") { select(nil, inbox: true) }
-                    if !store.folders.isEmpty {
-                        Picker("Collection", selection: Binding(get: { store.selectedFolder }, set: { select($0) })) {
-                            Text("All Folders").tag(nil as String?)
-                            ForEach(store.folders, id: \.self) { folder in Text(folder).tag(Optional(folder)) }
-                        }.pickerStyle(.menu)
-                    }
-                    Button("New Collection", systemImage: "folder.badge.plus") { create(nil) }
-                    StackPicker(store: store)
-                    if store.similarPin != nil {
-                        Button("Clear Similarity Sort", systemImage: "xmark.circle") { store.rankSimilar(to: nil) }
-                    }
-                    Divider()
-                    Button("Info", systemImage: "info.circle") { inspecting = true }
-                    Button("Sync", systemImage: "icloud", action: sync)
-                } label: {
-                    Image(systemName: store.selectedFolder != nil ? "folder.fill" : store.selectedFilter == .inbox ? "tray.fill" : "sidebar.left")
-                        .frame(width: 40, height: 44).contentShape(Rectangle())
+                Button { store.showsSidebar.toggle() } label: {
+                    HStack(spacing: 6) {
+                        Text(verbatim: store.selectedFolder ?? store.selectedFilter.localizedTitle)
+                            .font(.title2.bold()).lineLimit(1).truncationMode(.middle)
+                        Image(systemName: "chevron.down").font(.caption.bold()).foregroundStyle(.secondary)
+                    }.frame(minHeight: 44).contentShape(Rectangle())
                 }
-                .accessibilityLabel("Collections")
-                .accessibilityValue(Text(store.selectedFolder ?? store.selectedFilter.localizedTitle))
-                LibraryTools(store: store, openPin: openPin)
-                    .frame(width: 40, height: 44)
+                .buttonStyle(.plain).accessibilityHint("Collections")
+                Spacer(minLength: 0)
+                LibraryTools(store: store, openPin: openPin, options: options, sync: sync,
+                             inspect: { inspecting = true }, createFolder: { create(nil) })
             } else {
             Button("Collections", systemImage: store.showsSidebar ? "sidebar.left" : "sidebar.leading") { store.showsSidebar.toggle() }
                 .labelStyle(.iconOnly).buttonStyle(.borderless)
@@ -166,7 +153,7 @@ public struct CollectionBar: View {
             }
             LibraryTools(store: store, openPin: openPin)
             }
-            if sync == nil {
+            if sync == nil && !store.selecting {
                 Button("Info", systemImage: "info.circle") { inspecting = true }
                     .labelStyle(.iconOnly).buttonStyle(.borderless).help("Info")
             }
@@ -283,44 +270,47 @@ private struct MobilePinActions: ViewModifier {
 
     func body(content: Content) -> some View {
         content.contextMenu {
-            LinkCardMenu(clip: clip, store: store, capture: $captureWebsite)
-            if clip.trashedAt == nil {
-                Button("Rename", systemImage: "text.cursor") { renameSelection = store.transferSelection(for: clip) }
-                Button("Transfer to Library…", systemImage: "folder.badge.arrow.forward") {
-                    transfer = store.transferSelection(for: clip)
-                }.disabled(store.isBusy)
-            }
-            if !clip.media.isEmpty {
-                Button("Refresh Thumbnail", systemImage: "arrow.clockwise") { store.refreshThumbnail(clip) }
-            }
-            Menu("Tags", systemImage: "tag") {
-                let names = Array(Set(store.clips.flatMap(\.tags) + (clip.visual?.labels ?? []))).sorted()
-                ForEach(names, id: \.self) { name in
-                    Button(name, systemImage: clip.tags.contains(name) ? "checkmark" : "tag") {
-                        Task {
-                            await store.editClip(id: clip.id) { pin in
-                                if let index = pin.tags.firstIndex(of: name) { pin.tags.remove(at: index) }
-                                else { pin.tags.append(name) }
-                            }
-                        }
-                    }
-                }
-                if names.isEmpty { Text("Add tags in Edit Pin") }
-            }
-            Button("Share Pins…", systemImage: "square.and.arrow.up") { sharingPin = true }
-            ShareLink(item: clip.reference) { Label("Share Reference", systemImage: "square.and.arrow.up") }
-            if clip.visual != nil {
-                Button("Show Similar Images First", systemImage: "photo.stack") { store.rankSimilar(to: clip) }
-            }
             Button(LocalizedStringKey(clip.isFavorite ? "Remove Favorite" : "Favorite"), systemImage: "heart") {
                 Task { await store.toggleFavorite(clip) }
             }
-            if !store.folders.isEmpty && clip.trashedAt == nil { MembershipMenu(store: store, clip: clip) }
             Menu("Move to Collection", systemImage: "folder") {
                 Button("Inbox") { Task { await store.moveClip(clip, toFolder: nil) } }
                 ForEach(store.folders, id: \.self) { name in
                     Button(name) { Task { await store.moveClip(clip, toFolder: name) } }
                 }
+            }
+            Button("Share Pins…", systemImage: "square.and.arrow.up") { sharingPin = true }
+            Menu("More…", systemImage: "ellipsis.circle") {
+                RotationActions(store: store, pins: store.transferSelection(for: clip))
+                LinkCardMenu(clip: clip, store: store, capture: $captureWebsite)
+                if clip.trashedAt == nil {
+                    Button("Rename", systemImage: "text.cursor") { renameSelection = store.transferSelection(for: clip) }
+                    Button("Transfer to Library…", systemImage: "folder.badge.arrow.forward") {
+                        transfer = store.transferSelection(for: clip)
+                    }.disabled(store.isBusy)
+                }
+                if !clip.media.isEmpty {
+                    Button("Refresh Thumbnail", systemImage: "arrow.clockwise") { store.refreshThumbnail(clip) }
+                }
+                Menu("Tags", systemImage: "tag") {
+                    let names = Array(Set(store.clips.flatMap(\.tags) + (clip.visual?.labels ?? []))).sorted()
+                    ForEach(names, id: \.self) { name in
+                        Button(name, systemImage: clip.tags.contains(name) ? "checkmark" : "tag") {
+                            Task {
+                                await store.editClip(id: clip.id) { pin in
+                                    if let index = pin.tags.firstIndex(of: name) { pin.tags.remove(at: index) }
+                                    else { pin.tags.append(name) }
+                                }
+                            }
+                        }
+                    }
+                    if names.isEmpty { Text("Add tags in Edit Pin") }
+                }
+                ShareLink(item: clip.reference) { Label("Share Reference", systemImage: "square.and.arrow.up") }
+                if clip.visual != nil {
+                    Button("Show Similar Images First", systemImage: "photo.stack") { store.rankSimilar(to: clip) }
+                }
+                if !store.folders.isEmpty && clip.trashedAt == nil { MembershipMenu(store: store, clip: clip) }
             }
         }.pinTransferSheet($transfer, store: store)
         .renamePinsSheet($renameSelection, store: store)

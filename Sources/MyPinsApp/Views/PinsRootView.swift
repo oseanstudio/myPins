@@ -74,6 +74,7 @@ struct PinsRootView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(nsColor: .windowBackgroundColor))
+        .rotationFailure(store)
         .onChange(of: store.selectedFolder) { _, _ in
             if !keepCollectionView { navigation.showCanvas = false; mode = .grid }
         }

@@ -69,7 +69,7 @@ private struct MobileRootView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 #if LIVECONTAINER
-                ToolbarItem(placement: .topBarLeading) { MobileUpdateButton(onlyWhenAvailable: true) }
+                if library.store == nil { ToolbarItem(placement: .topBarLeading) { MobileUpdateButton(onlyWhenAvailable: true) } }
                 #endif
                 if library.store == nil {
                     ToolbarItem(placement: .topBarLeading) {

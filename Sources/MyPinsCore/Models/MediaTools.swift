@@ -46,6 +46,49 @@ struct ImageFraming: Equatable, Sendable {
     }
 }
 
+extension Clip {
+    var canRotateStills: Bool {
+        !isArchived && trashedAt == nil && !media.isEmpty &&
+        media.allSatisfy { $0.kind == .image && $0.mimeType.lowercased() != "image/gif" }
+    }
+}
+
+public extension View {
+    func rotationFailure(_ store: ClipStore) -> some View {
+        alert("Crop & Rotate", isPresented: Binding(get: { store.rotationError != nil },
+              set: { if !$0 { store.rotationError = nil } })) {
+            Button("OK") { store.rotationError = nil }
+        } message: { Text(store.rotationError ?? "") }
+    }
+}
+
+public struct RotationActions: View {
+    @ObservedObject var store: ClipStore
+    let pins: [Clip]
+    public init(store: ClipStore, pins: [Clip]) {
+        self.store = store
+        self.pins = pins
+    }
+
+    public var body: some View {
+        if pins.contains(where: \.canRotateStills) {
+            Group {
+                Button("Rotate Left", systemImage: "rotate.left") { turn(false) }
+                    .keyboardShortcut(.leftArrow, modifiers: .command)
+                Button("Rotate Right", systemImage: "rotate.right") { turn(true) }
+                    .keyboardShortcut(.rightArrow, modifiers: .command)
+            }.disabled(store.isBusy)
+        }
+    }
+
+    private func turn(_ right: Bool) {
+        Task {
+            do { try await store.rotateStills(pins, clockwise: right) }
+            catch { store.rotationError = error.localizedDescription }
+        }
+    }
+}
+
 public struct ImageTools: View {
     @ObservedObject var store: ClipStore
     let media: ArchivedMedia

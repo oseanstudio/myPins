@@ -2,6 +2,7 @@
 
 import Combine
 import CoreGraphics
+import ImageIO
 import Foundation
 import UniformTypeIdentifiers
 #if os(macOS)
@@ -980,6 +981,55 @@ public final class ClipStore: ObservableObject {
         } catch {
             if self.vault === vault { self.lastError = "Pin saved. The library needs a refresh. \(error.localizedDescription)" }
         }
+    }
+
+    @Published public var rotationError: String?
+
+    /// Prepare the complete selection before committing one undoable vault edit.
+    func rotateStills(_ pins: [Clip], clockwise: Bool) async throws {
+        let targets = pins.filter(\.canRotateStills)
+        guard !targets.isEmpty, Set(targets.map(\.id)).count == targets.count,
+              isUnlocked, let vault, !isBusy, !editingBatch else { throw NoteIssue.unavailable }
+        isBusy = true
+        editingBatch = true
+        defer { isBusy = false; editingBatch = false }
+        func check() throws {
+            try Task.checkCancellation()
+            guard self.vault === vault, isUnlocked else { throw NoteIssue.unavailable }
+        }
+        let framing = ImageFraming(turns: clockwise ? 1 : -1)
+        var edits: [PinEdit] = []
+        for pin in targets {
+            var updated = pin
+            var originals = pin.imageOriginals ?? [:]
+            for (index, media) in pin.media.enumerated() {
+                try check()
+                let data = try await vault.loadMediaData(for: media)
+                guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+                      CGImageSourceGetCount(source) == 1 else { throw NoteIssue.unavailable }
+                let bytes = try await framing.png(data)
+                try check()
+                let base = ((media.filename ?? "Image") as NSString).deletingPathExtension
+                let next = try await vault.storeMedia(data: bytes, originalURL: media.originalURL,
+                    mimeType: "image/png", altText: media.altText, originalFilename: base + ".png")
+                originals[next.id.uuidString] = originals.removeValue(forKey: media.id.uuidString) ?? media
+                updated.media[index] = next
+                if index == 0 { updated.visual = try? await VisualInfo.analyze(bytes) }
+            }
+            updated.imageOriginals = originals
+            edits.append(PinEdit(before: pin, after: updated))
+        }
+        try check()
+        vaultRevision += 1
+        let edit = LibraryEdit(title: AppLanguage.text(clockwise ? "Rotate Right" : "Rotate Left"), pins: edits)
+        let saved = try await vault.replay(edit, redo: true, requireActive: true)
+        guard self.vault === vault, isUnlocked else { throw NoteIssue.unavailable }
+        history.record(edit)
+        for pin in saved {
+            guard self.vault === vault, isUnlocked else { throw NoteIssue.unavailable }
+            try await searchIndex.upsert(pin)
+        }
+        try await reloadLibrary(for: vault)
     }
 
     @discardableResult

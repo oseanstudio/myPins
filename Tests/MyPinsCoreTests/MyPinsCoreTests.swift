@@ -1417,6 +1417,38 @@ final class MyPinsCoreTests: XCTestCase {
     }
 
     @MainActor
+    func testRotateSelectionPreservesOriginalsAndGroupsUndo() async throws {
+        let store = try ClipStore(appSupportDirectory: makeTempDir(), keyStore: MemoryKeyStore())
+        await store.refreshStateFromVault()
+        var pins: [Clip] = []
+        for color in ["#123456", "#881133"] {
+            let square = try XCTUnwrap(ColorChip(color)).png()
+            let image = try await ImageFraming(ratio: 2).png(square)
+            let saved = await store.savePost(rawURL: Clip.clipboardImageURL, attachedImageData: image)
+            pins.append(try XCTUnwrap(saved))
+        }
+        let before = store.history.undo.count
+        try await store.rotateStills(pins + [Clip(url: "https://example.org")], clockwise: true)
+        XCTAssertEqual(store.history.undo.count, before + 1)
+        XCTAssertEqual(store.history.undo.last?.pins.count, 2)
+        for pin in pins {
+            let rotated = try XCTUnwrap(store.clips.first { $0.id == pin.id })
+            let media = try XCTUnwrap(rotated.media.first)
+            XCTAssertEqual(rotated.imageOriginals?[media.id.uuidString], pin.media.first)
+            let data = try await store.loadDecryptedMediaBytes(for: media)
+            XCTAssertEqual(CIImage(data: data)?.extent.size, CGSize(width: 256, height: 512))
+        }
+        do {
+            try await store.rotateStills(pins, clockwise: false)
+            XCTFail("Stale selections must not overwrite newer media")
+        } catch PinEdit.Conflict.changed {}
+        await store.replayHistory(redo: false)
+        for pin in pins { XCTAssertEqual(store.clips.first { $0.id == pin.id }?.media, pin.media) }
+        await store.replayHistory(redo: true)
+        XCTAssertEqual(store.clips.filter { $0.imageOriginals != nil }.count, 2)
+    }
+
+    @MainActor
     func testPaletteCoverageRanksBeforeLimit() throws {
         var accent = Clip(url: "https://example.org/accent")
         var main = Clip(url: "https://example.org/main")

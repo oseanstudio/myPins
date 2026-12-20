@@ -68,6 +68,7 @@ struct ClipDetailView: View {
                         }
                         ShareLink("Share Link", item: url)
                     }
+                    RotationActions(store: store, pins: [clip])
                     Button("Edit Pin", systemImage: "pencil") { editing = true }
                     Toggle("Details & Tools", isOn: $tools)
                     Divider()

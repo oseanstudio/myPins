@@ -6,9 +6,11 @@ Tap **+** to write a note or paste a link. Hold **+** to choose a photo, video o
 
 Tap the photo-plus icon to pin the newest accessible photo or video. Photos access is requested only on a tap. Limited access uses the newest shared item, and denied access opens the system picker. On iOS 26 and later the button compares dates added. Earlier versions use library order. The 64 MB import limit still applies.
 
-myPins tries to preview each new clipboard item once. Reopening the app with the same clipboard falls back to Paste when the preview is no longer in memory. Use Sliders → Filter Pins → Paste Permissions to open system settings. To stop automatic reads, switch off Automatic Clipboard Preview in that menu. iOS may ask for paste access for new items. Text, URLs and image thumbnails stay in memory until you tap **Save** to pin the item. No link is requested for the preview. If an automatic preview is unavailable, use the system **Paste** button. Tap **×** to dismiss the suggestion. Suggestions stay hidden while searching, selecting or using Canvas.
+myPins tries to preview each new clipboard item once. Reopening the app with the same clipboard falls back to Paste when the preview is no longer in memory. Use **… → View → Settings → Paste Permissions** to open system settings. To stop automatic reads, switch off Automatic Clipboard Preview in that menu. iOS may ask for paste access for new items. Text, URLs and image thumbnails stay in memory until you tap **Save** to pin the item. No link is requested for the preview. If an automatic preview is unavailable, use the system **Paste** button. Tap **×** to dismiss the suggestion. Suggestions stay hidden while searching, selecting or using Canvas.
 
-Use the sidebar icon for collections, Info and Sync. The sliders open layout, thumbnail size and filters. The ellipsis opens Library Tools.
+Tap the name at the top left to switch collections. The bottom bar opens search, switches between canvas and gallery, and offers Paste, latest photo and **+**. An available clipboard preview has its own **Save** button in place of Paste. Tap **…** for View, Select Pins, Quick Actions or Sync. View contains the layout, thumbnail size and filter. Under More you can find Info, library actions, search tools and maintenance.
+
+To rotate several pictures together, choose **Select Pins**, select pictures, then open the selection count and choose **Rotate Left** or **Rotate Right**. On Mac these commands are also in the open pin menu. Use ⌘← or ⌘→ with a hardware keyboard. The whole rotation is one undo step. Image-only pins are eligible. GIFs, videos and mixed attachments are skipped. Multi-frame files fail the batch before any pin changes.
 
 ## Library appearance
 
@@ -82,7 +84,7 @@ Drop a folder on the Mac gallery to import supported files into the current dest
 
 Use **Info** beside the collection bar for the current view or a selection. Select one image to read camera and exposure details when available. This can download the selected original. Selecting several pins shows total size, shared tags, common collections and suggestions from analyzed images. **Copy** can copy filenames, item links or references for an assistant.
 
-Use **… → Gallery Shortcuts** to reassign or disable individual letters. Assigning a letter that is in use swaps the two actions. These shortcuts stay inside the gallery. They do not register system-wide hotkeys.
+Use **… → More → Settings → Gallery Shortcuts** to reassign or disable individual letters. Assigning a letter that is in use swaps the two actions. These shortcuts stay inside the gallery. They do not register system-wide hotkeys.
 
 When the gallery has keyboard focus, use arrows to move and Shift with arrows to extend or shrink the selection. On Mac, enter **Select Pins** and drag a rectangle over cards. Hold Shift or Command while dragging to add to the selection.
 

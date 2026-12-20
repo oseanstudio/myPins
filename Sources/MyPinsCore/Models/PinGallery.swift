@@ -622,30 +622,32 @@ public struct GalleryControls: View {
                 Toggle("Always Play Videos and GIFs", isOn: $always)
                 Toggle("Sound on Hover", isOn: $sound).disabled(!previews && !always)
                 #endif
-                Toggle("Keep View When Switching Collections", isOn: $keepCollectionView)
-                LinkAppearancePicker(settings: $snapshotSettings)
-                Toggle("Show Captions", isOn: $captions)
-                if captions {
-                    Picker("Caption Detail", selection: $detail) {
-                        ForEach(CaptionDetail.allCases, id: \.self) { option in Text(LocalizedStringKey(option.rawValue)).tag(option) }
+                Menu("Settings", systemImage: "gearshape") {
+                    Toggle("Keep View When Switching Collections", isOn: $keepCollectionView)
+                    LinkAppearancePicker(settings: $snapshotSettings)
+                    Toggle("Show Captions", isOn: $captions)
+                    if captions {
+                        Picker("Caption Detail", selection: $detail) {
+                            ForEach(CaptionDetail.allCases, id: \.self) { option in Text(LocalizedStringKey(option.rawValue)).tag(option) }
+                        }.pickerStyle(.menu)
+                    }
+                    Picker("Spacing", selection: $gap) {
+                        ForEach([0.0, 4, 10, 18, 24, 32, 48, 64, 80, 96], id: \.self) { Text("\(Int($0)) pt").tag($0) }
+                    }.pickerStyle(.menu)
+                    Picker("Corners", selection: $radius) {
+                        ForEach([0.0, 6, 10, 18], id: \.self) { Text("\(Int($0)) pt").tag($0) }
+                    }.pickerStyle(.menu)
+                    Picker("Library Appearance", selection: $theme) {
+                        Text("System").tag(0)
+                        Text("Light").tag(1)
+                        Text("Dark").tag(2)
+                    }.pickerStyle(.menu)
+                    Picker("Background", selection: $surface) {
+                        Text("System").tag(0)
+                        Text("Light").tag(1)
+                        Text("Dark").tag(2)
                     }.pickerStyle(.menu)
                 }
-                Picker("Spacing", selection: $gap) {
-                    ForEach([0.0, 4, 10, 18, 24, 32, 48, 64, 80, 96], id: \.self) { Text("\(Int($0)) pt").tag($0) }
-                }.pickerStyle(.menu)
-                Picker("Corners", selection: $radius) {
-                    ForEach([0.0, 6, 10, 18], id: \.self) { Text("\(Int($0)) pt").tag($0) }
-                }.pickerStyle(.menu)
-                Picker("Library Appearance", selection: $theme) {
-                    Text("System").tag(0)
-                    Text("Light").tag(1)
-                    Text("Dark").tag(2)
-                }.pickerStyle(.menu)
-                Picker("Background", selection: $surface) {
-                    Text("System").tag(0)
-                    Text("Light").tag(1)
-                    Text("Dark").tag(2)
-                }.pickerStyle(.menu)
             } label: {
                 Label(LocalizedStringKey(displayed.localizedName), systemImage: displayed.systemImage).fixedSize()
             }

@@ -18,6 +18,10 @@ struct MeaningLimitPicker: View {
 struct LibraryTools: View {
     @ObservedObject var store: ClipStore
     let openPin: (Clip) -> Void
+    var options: (() -> Void)? = nil
+    var sync: (() -> Void)? = nil
+    var inspect: (() -> Void)? = nil
+    var createFolder: (() -> Void)? = nil
     @State private var requested: UUID?
     @State private var feedback = false
     @Environment(\.openURL) private var openURL
@@ -59,107 +63,123 @@ struct LibraryTools: View {
 
     var body: some View {
         Menu {
+            if let options { Button("View", systemImage: "slider.horizontal.3", action: options) }
+            Button("Select Pins", systemImage: "checkmark.circle") { store.selecting = true }
+            Button("Quick Actions", systemImage: "command") { commands = true }
+            if let sync { Button("Sync", systemImage: "icloud", action: sync) }
+            Menu("More…", systemImage: "ellipsis.circle") {
+                if let inspect { Button("Info", systemImage: "info.circle", action: inspect) }
+                if options != nil { StackPicker(store: store) }
+                Menu("Library", systemImage: "books.vertical") {
+                    if let createFolder { Button("New Collection", systemImage: "folder.badge.plus", action: createFolder) }
+                    Button("New Note", systemImage: "square.and.pencil") { newNote = true }
+                        .keyboardShortcut("n", modifiers: .command)
+                    Button("Save Color", systemImage: "eyedropper") { showColors = true }
+                    Button("Review Note Changes", systemImage: "doc.badge.clock") { reviewNotes = true }
+                    Button("Import Links", systemImage: "link.badge.plus") { importLinks = true }
+                    Button("Slideshow", systemImage: "play.rectangle") { slideshow = true }
+                    Button("Trash", systemImage: "trash") {
+                        store.selectedFolder = nil
+                        store.selectedFilter = .trash
+                        search("")
+                    }
+                }
+                Menu("Search", systemImage: "magnifyingglass") {
+                    Button("Search by Meaning", systemImage: "sparkle.magnifyingglass") { finding = true }
+                    MeaningLimitPicker()
+                    Menu("Sort", systemImage: "arrow.up.arrow.down") {
+                        ForEach(SortMode.browseModes) { mode in
+                            Button(mode.title, systemImage: store.preferences.sortMode == mode ? "checkmark" : mode.systemImage) {
+                                store.setSortMode(mode)
+                            }
+                        }
+                    }
+                    Menu("Filter", systemImage: "line.3.horizontal.decrease.circle") {
+                        Button("Build Filter…", systemImage: "slider.horizontal.3") { filtering = true }
+                        Button("Clear Search") { search("") }
+                        ForEach(["image","video","audio","document","pdf","gif","link","note"], id: \.self) { type in
+                            Button(type.capitalized) { search("type:" + type) }
+                        }
+                        Divider()
+                        Button("Untagged") { search("is:untagged") }
+                        Button("Duplicate Files") { search("is:duplicate") }
+                        Button("With Notes") { search("has:notes") }
+                        ForEach(["portrait","landscape","square"], id: \.self) { shape in
+                            Button(shape.capitalized) { search("shape:" + shape) }
+                        }
+                    }
+                    Menu("Smart Collections", systemImage: "folder.badge.gearshape") {
+                        Button("Save Current Search") { name = ""; naming = true }
+                            .disabled(store.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        ForEach(store.searches.keys.sorted(), id: \.self) { key in
+                            Button(key) {
+                                store.selectedFolder = nil
+                                store.selectedFilter = .all
+                                search(store.searches[key] ?? "")
+                            }
+                        }
+                        if !store.searches.isEmpty {
+                            Menu("Remove") {
+                                ForEach(store.searches.keys.sorted(), id: \.self) { key in
+                                    Button(key, role: .destructive) { Task { await store.saveSearch(key, query: nil) } }
+                                }
+                            }
+                        }
+                    }
+                    Menu("Tags", systemImage: "tag") {
+                        Button("Manage Tag Folders") { tagBrowser = true }
+                        Divider()
+                        let paths = CollectionTree.ordered(Array(Set(store.clips.flatMap(\.tags))).sorted())
+                        ForEach(paths, id: \.self) { tag in
+                            let parts = tag.split(separator: "/")
+                            let title = String(repeating: "    ", count: max(0, parts.count - 1)) + String(parts.last ?? "")
+                            Button(title) { search("tag:" + (tag.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? tag)) }
+                        }
+                    }
+                    if store.similarPin != nil {
+                        Button("Clear Similarity Sort", systemImage: "xmark.circle") { store.rankSimilar(to: nil) }
+                    }
+                }
+                Menu("Settings", systemImage: "gearshape") {
+                    Button("Gallery Shortcuts", systemImage: "keyboard") { keys = true }
+                    Button("Clean Up Library", systemImage: "externaldrive") { cleanup = true }
+                    Button(LocalizedStringKey(rebuilding ? "Rebuilding…" : "Rebuild Search Index"), systemImage: "arrow.triangle.2.circlepath") {
+                        rebuilding = true
+                        Task {
+                            await store.refreshStateFromVault(rebuild: true)
+                            rebuilding = false
+                        }
+                    }.disabled(rebuilding || store.isBusy)
+                    if scanning {
+                        Button("Stop Analysis (\(progress) processed)") { task?.cancel() }
+                    } else {
+                        Button("Index Images on Device", systemImage: "text.viewfinder") {
+                            scanning = true
+                            progress = 0
+                            let clips = store.clips.filter { $0.visual == nil }
+                            task = Task {
+                                defer { scanning = false }
+                                for clip in clips {
+                                    guard !Task.isCancelled, store.isUnlocked else { break }
+                                    await store.analyzeImage(clip)
+                                    progress += 1
+                                }
+                            }
+                        }
+                    }
+                }
+                Button("Send Feedback", systemImage: "bubble.left") { feedback = true }
+            }
+            if store.undoTitle != nil || store.redoTitle != nil { Divider() }
             if let title = store.undoTitle {
                 Button(AppLanguage.text("Undo ") + title, systemImage: "arrow.uturn.backward") { Task { await store.replayHistory(redo: false) } }
             }
             if let title = store.redoTitle {
                 Button(AppLanguage.text("Redo ") + title, systemImage: "arrow.uturn.forward") { Task { await store.replayHistory(redo: true) } }
             }
-            Button("New Note", systemImage: "square.and.pencil") { newNote = true }
-                .keyboardShortcut("n", modifiers: .command)
-            Button("Save Color", systemImage: "eyedropper") { showColors = true }
-            Button("Review Note Changes", systemImage: "doc.badge.clock") { reviewNotes = true }
-            Button("Import Links", systemImage: "link.badge.plus") { importLinks = true }
-            Button("Slideshow", systemImage: "play.rectangle") { slideshow = true }
-            Divider()
-            Button("Gallery Shortcuts", systemImage: "keyboard") { keys = true }
-            Button("Quick Actions", systemImage: "command") { commands = true }
-            Button("Search by Meaning", systemImage: "sparkle.magnifyingglass") { finding = true }
-            MeaningLimitPicker()
-            Button("Select Pins", systemImage: "checkmark.circle") { store.selecting = true }
-            Menu("Sort", systemImage: "arrow.up.arrow.down") {
-                ForEach(SortMode.browseModes) { mode in
-                    Button(mode.title, systemImage: store.preferences.sortMode == mode ? "checkmark" : mode.systemImage) {
-                        store.setSortMode(mode)
-                    }
-                }
-            }
-            Menu("Filter", systemImage: "line.3.horizontal.decrease.circle") {
-                Button("Build Filter…", systemImage: "slider.horizontal.3") { filtering = true }
-                Button("Clear Search") { search("") }
-                ForEach(["image","video","audio","document","pdf","gif","link","note"], id: \.self) { type in
-                    Button(type.capitalized) { search("type:" + type) }
-                }
-                Divider()
-                Button("Untagged") { search("is:untagged") }
-                Button("Duplicate Files") { search("is:duplicate") }
-                Button("With Notes") { search("has:notes") }
-                ForEach(["portrait","landscape","square"], id: \.self) { shape in
-                    Button(shape.capitalized) { search("shape:" + shape) }
-                }
-            }
-            Menu("Smart Collections", systemImage: "folder.badge.gearshape") {
-                Button("Save Current Search") { name = ""; naming = true }
-                    .disabled(store.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                ForEach(store.searches.keys.sorted(), id: \.self) { key in
-                    Button(key) {
-                        store.selectedFolder = nil
-                        store.selectedFilter = .all
-                        search(store.searches[key] ?? "")
-                    }
-                }
-                if !store.searches.isEmpty {
-                    Menu("Remove") {
-                        ForEach(store.searches.keys.sorted(), id: \.self) { key in
-                            Button(key, role: .destructive) { Task { await store.saveSearch(key, query: nil) } }
-                        }
-                    }
-                }
-            }
-            Menu("Tags", systemImage: "tag") {
-                Button("Manage Tag Folders") { tagBrowser = true }
-                Divider()
-                let paths = CollectionTree.ordered(Array(Set(store.clips.flatMap(\.tags))).sorted())
-                ForEach(paths, id: \.self) { tag in
-                    let parts = tag.split(separator: "/")
-                    let title = String(repeating: "    ", count: max(0, parts.count - 1)) + String(parts.last ?? "")
-                    Button(title) { search("tag:" + (tag.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? tag)) }
-                }
-            }
-            Button("Clean Up Library", systemImage: "externaldrive") { cleanup = true }
-            Button(LocalizedStringKey(rebuilding ? "Rebuilding…" : "Rebuild Search Index"), systemImage: "arrow.triangle.2.circlepath") {
-                rebuilding = true
-                Task {
-                    await store.refreshStateFromVault(rebuild: true)
-                    rebuilding = false
-                }
-            }.disabled(rebuilding || store.isBusy)
-            if scanning {
-                Button("Stop Analysis (\(progress) processed)") { task?.cancel() }
-            } else {
-                Button("Index Images on Device", systemImage: "text.viewfinder") {
-                    scanning = true
-                    progress = 0
-                    let clips = store.clips.filter { $0.visual == nil }
-                    task = Task {
-                        defer { scanning = false }
-                        for clip in clips {
-                            guard !Task.isCancelled, store.isUnlocked else { break }
-                            await store.analyzeImage(clip)
-                            progress += 1
-                        }
-                    }
-                }
-            }
-            Button("Trash", systemImage: "trash") {
-                store.selectedFolder = nil
-                store.selectedFilter = .trash
-                search("")
-            }
-            Divider()
-            Button("Send Feedback", systemImage: "bubble.left") { feedback = true }
         } label: {
-            if scanning { Text("\(progress)") } else { Image(systemName: "ellipsis.circle") }
+            if scanning { Text("\(progress)") } else { Image(systemName: "ellipsis.circle").font(options == nil ? .body : .title3)
+                    .frame(width: options == nil ? nil : 44, height: options == nil ? nil : 44).contentShape(Rectangle()) }
         }.buttonStyle(.borderless).fixedSize().accessibilityLabel("Library Tools")
         .background {
             Button("Quick Actions") { commands = true }
@@ -243,6 +263,7 @@ struct BatchBar: View {
                     Button("Restore") { Task { _ = await store.batch(ids) { _, pin in pin.trashedAt = nil } } }
                     Button("Delete Permanently", role: .destructive) { deleting = true }
                 } else {
+                    RotationActions(store: store, pins: pins)
                     Button("Edit Pins", systemImage: "pencil") { editing = true }
                     Button("Rename", systemImage: "text.cursor") { renameSelection = pins }
                     Button("Transfer to Library…", systemImage: "folder.badge.arrow.forward") { transferring = true }
