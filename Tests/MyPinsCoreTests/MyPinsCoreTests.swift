@@ -1773,6 +1773,64 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: file), Data("two".utf8))
     }
 
+    func testBatchRenameConnectedFilesPreflightOrderAndUndo() throws {
+        let root = try makeTempDir()
+        let files = ReferenceFiles(root: root)
+        let a = root.appendingPathComponent("a.JPG")
+        let b = root.appendingPathComponent("b.txt")
+        let blocker = root.appendingPathComponent("Study 002.JPG")
+        try Data("first".utf8).write(to: a)
+        try Data("second".utf8).write(to: b)
+        let selection = Array(try ReferenceItem.scan(root).reversed())
+        XCTAssertEqual(selection.map(\.title), ["b.txt", "a.JPG"])
+        try Data("occupied".utf8).write(to: blocker)
+        XCTAssertThrowsError(try files.rename(selection, base: "Study"))
+        XCTAssertEqual(try Data(contentsOf: b), Data("second".utf8))
+        XCTAssertEqual(try Data(contentsOf: blocker), Data("occupied".utf8))
+        try FileManager.default.removeItem(at: blocker)
+        XCTAssertThrowsError(try files.rename(selection, base: "../elsewhere"))
+        let changes = try files.rename(selection, base: "Study")
+        XCTAssertEqual(changes.map { $0.to.lastPathComponent }, ["Study 001.txt", "Study 002.JPG"])
+        XCTAssertEqual(try Data(contentsOf: changes[1].to), Data("first".utf8))
+        try Data("new".utf8).write(to: b)
+        XCTAssertThrowsError(try files.undo(changes))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: blocker.path))
+        try FileManager.default.removeItem(at: b)
+        try files.undo(changes)
+        XCTAssertEqual(try Data(contentsOf: a), Data("first".utf8))
+        XCTAssertEqual(try Data(contentsOf: b), Data("second".utf8))
+    }
+
+    @MainActor
+    func testBatchRenamePreviewExportAndHistory() async throws {
+        let store = try ClipStore(appSupportDirectory: makeTempDir(), httpClient: MockHTTPClient())
+        await store.refreshStateFromVault()
+        let bytes = Data("Text file".utf8)
+        let attachment = PinAttachment(data: bytes, mimeType: "text/plain", kind: .document, filename: "draft.TXT")
+        let saved = await store.savePost(rawURL: Clip.clipboardFileURL, attachedFile: attachment)
+        let pin = try XCTUnwrap(saved)
+        var pair = pin
+        pair.media.append(try XCTUnwrap(pin.media.first))
+        XCTAssertEqual(try BatchRename.preview("New", pins: [pin, pair]),
+                       ["New 001.TXT", "New 002 - 01.TXT", "New 002 - 02.TXT"])
+        XCTAssertThrowsError(try BatchRename.preview(String(repeating: "a", count: 192), pins: [pin, pair]))
+        XCTAssertThrowsError(try BatchRename.preview("  ", pins: [pin]))
+        let changed = await store.batch([pin.id]) { index, current in
+            try BatchRename.apply("Published", to: &current, index: index, count: 1)
+        }
+        XCTAssertTrue(changed)
+        let file = try XCTUnwrap(store.recentClips.first?.media.first)
+        XCTAssertEqual(file.encryptedFilename, pin.media.first?.encryptedFilename)
+        let export = await store.decryptedMediaTempURL(for: file)
+        let path = try XCTUnwrap(export)
+        XCTAssertEqual(path.lastPathComponent, "Published.TXT")
+        XCTAssertEqual(try Data(contentsOf: path), bytes)
+        await store.replayHistory(redo: false)
+        XCTAssertEqual(store.recentClips.first?.media.first?.filename, "draft.TXT")
+        await store.replayHistory(redo: true)
+        XCTAssertEqual(store.recentClips.first?.media.first?.filename, "Published.TXT")
+    }
+
     func testTagPathsAndFileTitles() {
         var file = ArchivedMedia(originalURL: "", encryptedFilename: "hash.media.enc", mimeType: "image/jpeg",
                                  byteSize: 24, sha256: "hash", filename: "test.JPG")

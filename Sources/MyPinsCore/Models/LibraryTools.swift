@@ -187,6 +187,7 @@ struct BatchBar: View {
     @ObservedObject var store: ClipStore
     @State private var editing = false
     @State private var sharingFiles = false
+    @State private var renameSelection = [Clip]()
     @State private var transferring = false
     @State private var namingStack = false
     @State private var stackName = ""
@@ -208,6 +209,7 @@ struct BatchBar: View {
                     Button("Delete Permanently", role: .destructive) { deleting = true }
                 } else {
                     Button("Edit Pins", systemImage: "pencil") { editing = true }
+                    Button("Rename", systemImage: "text.cursor") { renameSelection = pins }
                     Button("Transfer to Library…", systemImage: "folder.badge.arrow.forward") { transferring = true }
                     Menu("Stack", systemImage: "square.stack.3d.up") {
                         Button("New Stack…") { stackName = ""; namingStack = true }
@@ -260,6 +262,9 @@ struct BatchBar: View {
             }.disabled(ids.isEmpty).fixedSize()
         }
         .sheet(isPresented: $transferring) { LibraryTransfer(store: store, pins: pins) }
+        .sheet(isPresented: Binding(get: { !renameSelection.isEmpty }, set: { if !$0 { renameSelection = [] } })) {
+            RenamePins(store: store, pins: renameSelection)
+        }
         .sheet(isPresented: $sharingFiles) { ShareOriginals(store: store, pins: pins) }
         .alert("New Stack", isPresented: $namingStack) {
             TextField("Stack name", text: $stackName)
@@ -487,7 +492,7 @@ public struct PinEditor: View {
         let ids = pins.map(\.id), single = pins.count == 1
         let rename = renameFiles
         let name = title, by = author, detail = context, note = notes
-        if rename && !ArchivedMedia.validBase(name) {
+        if rename && (try? BatchRename.preview(name, pins: pins)) == nil {
             error = "Use a short name without path separators."
             return
         }
@@ -501,13 +506,7 @@ public struct PinEditor: View {
                     pin.sourceLinks = urls
                     pin.notes = note
                 } else if !name.isEmpty { pin.title = name + String(format: " %03d", index + 1) }
-                if rename {
-                    let many = pin.media.count > 1
-                    for i in pin.media.indices {
-                        let base = pin.title + (many ? String(format: " - %02d", i + 1) : "")
-                        pin.media[i].rename(base)
-                    }
-                }
+                if rename { try BatchRename.apply(name, to: &pin, index: index, count: ids.count) }
                 if single || !by.isEmpty { pin.uploaderDisplayName = by }
                 if single || !detail.isEmpty { pin.context = detail }
                 for tag in newTags where !pin.tags.contains(where: { $0.caseInsensitiveCompare(tag) == .orderedSame }) { pin.tags.append(tag) }

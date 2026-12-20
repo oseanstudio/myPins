@@ -521,3 +521,4 @@
 "Share original files, links and notes outside your library. Duplicate files are included once." = "Надсилайте оригінали файлів, посилання й нотатки за межі бібліотеки. Кожен файл додається лише раз.";
 "Paste Files" = "Вставити файли";
 "Reading folder…" = "Читання папки…";
+"Use a short name without path separators." = "Введіть коротке ім’я без роздільників шляху.";

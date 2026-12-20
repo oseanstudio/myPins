@@ -8,6 +8,7 @@ struct ReferenceFiles: Sendable {
     struct Move: Sendable {
         let from, to: URL
         let device, inode: UInt64
+        var inverse: Move { Move(from: to, to: from, device: device, inode: inode) }
     }
 
     private func component(_ name: String) throws -> String {
@@ -90,11 +91,64 @@ struct ReferenceFiles: Sendable {
         return Move(from: file, to: target, device: device, inode: inode)
     }
 
-    func undo(_ move: Move) throws {
+    func rename(_ items: [ReferenceItem], base: String) throws -> [Move] {
+        var plan = [Move]()
+        var destinations = Set<String>()
+        for (index, item) in items.enumerated() {
+            let source = item.id
+            try validateParent(source)
+            let name = try BatchRename.filename(base, file: source, index: index, count: items.count)
+            let target = source.deletingLastPathComponent().appendingPathComponent(name)
+            guard destinations.insert(target.path).inserted else { throw CocoaError(.fileWriteFileExists) }
+            if source.path == target.path { continue }
+            let (device, inode) = try identity(source)
+            plan.append(Move(from: source, to: target, device: device, inode: inode))
+        }
+        try perform(plan)
+        return plan
+    }
+
+    func undo(_ changes: [Move]) throws {
+        try perform(changes.reversed().map(\.inverse))
+    }
+
+    private func check(_ move: Move) throws {
         try validateParent(move.from)
         try validateParent(move.to)
-        guard try identity(move.to) == (move.device, move.inode) else { throw CocoaError(.fileWriteNoPermission) }
-        guard !FileManager.default.fileExists(atPath: move.from.path) else { throw CocoaError(.fileWriteFileExists) }
-        try FileManager.default.moveItem(at: move.to, to: move.from)
+        guard try identity(move.from) == (move.device, move.inode)
+        else { throw CocoaError(.fileWriteNoPermission) }
+        guard !FileManager.default.fileExists(atPath: move.to.path)
+        else { throw CocoaError(.fileWriteFileExists) }
+    }
+
+    private func perform(_ plan: [Move]) throws {
+        for move in plan { try check(move) }
+        var done = [Move]()
+        do {
+            for move in plan {
+                try Task.checkCancellation()
+                try check(move)
+                try FileManager.default.moveItem(at: move.from, to: move.to)
+                done.append(move)
+            }
+        } catch {
+            var incomplete = false
+            for move in done.reversed() {
+                do {
+                    try check(move.inverse)
+                    try FileManager.default.moveItem(at: move.to, to: move.from)
+                } catch { incomplete = true }
+            }
+            if incomplete {
+                throw NSError(domain: "myPins.ReferenceFiles", code: 1, userInfo: [
+                    NSLocalizedDescriptionKey: "Some changes could not be reversed. Refresh the folder and check the filenames."
+                ])
+            }
+            throw error
+        }
+    }
+
+    func undo(_ move: Move) throws {
+        try undo([move])
     }
 }

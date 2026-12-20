@@ -183,7 +183,10 @@ public struct ReferenceBrowser<PickerView: View>: View {
     @State private var collection: String?
     @State private var folders = [String]()
     @State private var writable = false
-    @State private var moves = [ReferenceFiles.Move]()
+    @State private var moves = [[ReferenceFiles.Move]]()
+    @State private var selecting = false
+    @State private var selected = Set<URL>()
+    @State private var renameItems = [ReferenceItem]()
     @State private var naming = false
     @State private var renaming: ReferenceItem?
     @State private var newName = ""
@@ -211,6 +214,9 @@ public struct ReferenceBrowser<PickerView: View>: View {
         folder = nil
         writable = false
         moves = []
+        selecting = false
+        selected = []
+        renameItems = []
         dragToken = UUID()
         folders = []
         copyMessage = ""
@@ -307,31 +313,31 @@ public struct ReferenceBrowser<PickerView: View>: View {
     private enum Change: Sendable {
         case create(String, String?)
         case move(ReferenceItem, String?, String?)
-        case undo(ReferenceFiles.Move)
+        case undo([ReferenceFiles.Move])
     }
 
     private func change(_ action: Change) {
         guard let folder, writable, importing == nil else { return }
         importing = Task {
             defer { importing = nil }
-            let work = Task.detached(priority: .userInitiated) { () throws -> (ReferenceFiles.Move?, String?) in
+            let work = Task.detached(priority: .userInitiated) { () throws -> ([ReferenceFiles.Move], String?) in
                 let scope = folder.startAccessingSecurityScopedResource()
                 defer { if scope { folder.stopAccessingSecurityScopedResource() } }
                 let files = ReferenceFiles(root: folder)
                 switch action {
                 case let .create(name, parent):
-                    return (nil, try files.create(name, under: parent))
+                    return ([], try files.create(name, under: parent))
                 case let .move(item, path, name):
-                    return (try files.move(item, into: path, rename: name), nil)
+                    return ([try files.move(item, into: path, rename: name)], nil)
                 case let .undo(move):
                     try files.undo(move)
-                    return (nil, nil)
+                    return ([], nil)
                 }
             }
             do {
                 let (move, created) = try await work.value
                 guard folder == self.folder, !Task.isCancelled else { return }
-                if let move { moves.append(move) }
+                if !move.isEmpty { moves.append(move) }
                 if case .undo = action { _ = moves.popLast() }
                 if let created {
                     if !folders.contains(created) { folders.append(created) }
@@ -389,9 +395,44 @@ public struct ReferenceBrowser<PickerView: View>: View {
         }
     }
 
+    private func rename(_ base: String) async -> String? {
+        guard let folder, writable, importing == nil else { return "Folder unavailable." }
+        let files = renameItems
+        do {
+            let changes = try await Task.detached(priority: .userInitiated) {
+                let scope = folder.startAccessingSecurityScopedResource()
+                defer { if scope { folder.stopAccessingSecurityScopedResource() } }
+                return try ReferenceFiles(root: folder).rename(files, base: base)
+            }.value
+            guard self.folder == folder else { return nil }
+            if !changes.isEmpty { moves.append(changes) }
+            selected = []
+            selecting = false
+            refresh = UUID()
+            return nil
+        } catch { return error.localizedDescription }
+    }
+
+    private var selectionBar: some View {
+        HStack {
+            Button("Cancel") { selected = []; selecting = false }
+            Spacer()
+            Button(LocalizedStringKey(selected.count == filtered.count ? "Clear" : "Select All")) {
+                selected = selected.count == filtered.count ? [] : Set(filtered.map(\.id))
+            }
+            Button {
+                renameItems = filtered.filter { selected.contains($0.id) }
+            } label: {
+                Text(AppLanguage.text("Rename") + " (\(selected.count))")
+            }.buttonStyle(.borderedProminent).disabled(selected.isEmpty || searching)
+        }.padding(.horizontal)
+    }
+
     private var destinations: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             LazyHStack {
+                Button("Select", systemImage: "checkmark.circle") { selecting = true }
+                    .disabled(filtered.isEmpty || searching)
                 destination(nil, title: folder?.lastPathComponent ?? AppLanguage.text("All"))
                 ForEach(folders, id: \.self) { path in destination(path, title: path) }
                 Button("New Folder…", systemImage: "folder.badge.plus") { startNaming(nil) }
@@ -404,7 +445,19 @@ public struct ReferenceBrowser<PickerView: View>: View {
         let tile = Button { preview = item.id } label: {
             ReferencePreview(file: item.id).id(refresh)
         }.buttonStyle(.plain)
-        if writable {
+        if selecting {
+            Button {
+                if !selected.insert(item.id).inserted { selected.remove(item.id) }
+            } label: {
+                ReferencePreview(file: item.id).id(refresh)
+                    .overlay(alignment: .topTrailing) {
+                        Image(systemName: selected.contains(item.id) ? "checkmark.circle.fill" : "circle")
+                            .font(.title2).symbolRenderingMode(.palette).foregroundStyle(Color.accentColor, Color.white)
+                            .background(.regularMaterial, in: Circle()).padding(6)
+                    }
+            }.buttonStyle(.plain).accessibilityLabel(item.title)
+                .accessibilityAddTraits(selected.contains(item.id) ? .isSelected : [])
+        } else if writable {
             tile.draggable(dragID(item))
                 .contextMenu {
                     Button("Rename", systemImage: "pencil") { startNaming(item) }
@@ -452,7 +505,7 @@ public struct ReferenceBrowser<PickerView: View>: View {
                     if importing != nil {
                         Button("Stop") { importing?.cancel() }
                     } else if searching { ProgressView().controlSize(.small) }
-                    else if !filtered.isEmpty {
+                    else if !filtered.isEmpty && !selecting {
                         Button("Import All") { confirming = true }
                             .disabled(store.isBusy)
                             .confirmationDialog("Import \(filtered.count) matching files? Duplicate files will be skipped.", isPresented: $confirming, titleVisibility: .visible) {
@@ -464,7 +517,7 @@ public struct ReferenceBrowser<PickerView: View>: View {
                         ForEach(folders, id: \.self) { Text($0).tag(Optional($0)) }
                     }.pickerStyle(.menu).labelsHidden()
                 }.padding(.horizontal)
-                if writable { destinations }
+                if selecting { selectionBar } else if writable { destinations }
                 if !status.isEmpty { Text(status).font(.caption).foregroundStyle(.secondary) }
                 if folder == nil {
                     ContentUnavailableView {
@@ -522,6 +575,13 @@ public struct ReferenceBrowser<PickerView: View>: View {
             }
             .searchable(text: $search)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .sheet(isPresented: Binding(get: { !renameItems.isEmpty }, set: { if !$0 { renameItems = [] } })) {
+                RenameSheet { base in
+                    try renameItems.enumerated().map { index, item in
+                        try BatchRename.filename(base, file: item.id, index: index, count: renameItems.count)
+                    }
+                } save: { input in await rename(input) }
+            }
             .sheet(item: $editingNote) { item in ConnectedNoteEditor(file: item.id) }
             .quickLookPreview($preview)
             .background { picker($choosing, open).frame(width: 0, height: 0) }
@@ -532,6 +592,7 @@ public struct ReferenceBrowser<PickerView: View>: View {
             .onDisappear { importing?.cancel(); close() }
             .task(id: request) {
                 let input = request
+                selected = []
                 searching = true
                 results = []
                 defer { if input == request { searching = false } }
@@ -569,6 +630,7 @@ public struct ReferenceBrowser<PickerView: View>: View {
                     folders = []
                     collection = nil
                     writable = false
+                    selecting = false
                     scanID = UUID()
                     status = error.localizedDescription
                 }

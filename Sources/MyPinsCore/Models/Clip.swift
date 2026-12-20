@@ -60,12 +60,13 @@ extension ArchivedMedia {
             value.rangeOfCharacter(from: CharacterSet(charactersIn: "/\\:").union(.controlCharacters)) == nil
     }
 
-    mutating func rename(_ base: String) {
-        guard Self.validBase(base) else { return }
+    @discardableResult mutating func rename(_ base: String) -> Bool {
+        guard Self.validBase(base), !base.hasPrefix(".") else { return false }
         let old = (filename ?? "") as NSString
         let ext = old.pathExtension.isEmpty ? (UTType(mimeType: mimeType)?.preferredFilenameExtension ?? "") : old.pathExtension
-        guard ext.utf8.count <= 32, ext.allSatisfy({ $0.isLetter || $0.isNumber }) else { return }
+        guard ext.utf8.count <= 32, ext.allSatisfy({ $0.isLetter || $0.isNumber }) else { return false }
         filename = ext.isEmpty || base.lowercased().hasSuffix("." + ext.lowercased()) ? base : base + "." + ext
+        return true
     }
 }
 

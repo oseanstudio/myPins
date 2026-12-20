@@ -521,3 +521,4 @@
 "Share original files, links and notes outside your library. Duplicate files are included once." = "元のファイル、リンク、メモをライブラリの外部に共有します。重複するファイルは一度だけ含まれます。";
 "Paste Files" = "ファイルをペースト";
 "Reading folder…" = "フォルダを読み込み中…";
+"Use a short name without path separators." = "パス区切り文字のない短い名前を入力してください。";

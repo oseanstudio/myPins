@@ -1157,7 +1157,7 @@ public final class ClipStore: ObservableObject {
         }
     }
 
-    func batch(_ ids: [UUID], edit: @Sendable (Int, inout Clip) -> Void) async -> Bool {
+    func batch(_ ids: [UUID], edit: @Sendable (Int, inout Clip) throws -> Void) async -> Bool {
         guard let vault, isUnlocked else { return false }
         vaultRevision += 1
         guard !editingBatch else { return false }
@@ -1173,7 +1173,7 @@ public final class ClipStore: ObservableObject {
         for (index, id) in ids.enumerated() {
             guard self.vault === vault, isUnlocked, !Task.isCancelled else { return false }
             do {
-                guard let updated = try await vault.recordedEdit(id: id, { edit(index, &$0) }),
+                guard let updated = try await vault.recordedEdit(id: id, { try edit(index, &$0) }),
                       self.vault === vault, isUnlocked else { failures += 1; continue }
                 edits.append(updated)
                 try await searchIndex.upsert(updated.after)
