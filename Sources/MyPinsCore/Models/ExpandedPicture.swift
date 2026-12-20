@@ -33,16 +33,12 @@ private struct PictureRaster: Sendable {
     let image: CGImage
     let pixels: CGSize
 
-    static func decode(_ bytes: Data) async throws -> Self {
+    static func decode(_ bytes: Data, develop: Bool) async throws -> Self {
         guard let source = CGImageSourceCreateWithData(bytes as CFData, nil),
               let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String:Any],
               let w = props["PixelWidth"] as? Int, let h = props["PixelHeight"] as? Int, w > 0, h > 0,
-              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                kCGImageSourceCreateThumbnailFromImageAlways: true,
-                kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceThumbnailMaxPixelSize: min(6144, max(1, Int(3500 * sqrt(Double(max(w,h)) / Double(min(w,h)))))),
-                kCGImageSourceShouldCacheImmediately: true
-              ] as CFDictionary) else { throw CocoaError(.fileReadCorruptFile) }
+              let image = PhotoRaster.render(source, bytes: bytes,
+                size: min(6144, max(1, Int(3500 * sqrt(Double(max(w,h)) / Double(min(w,h)))))), develop: develop) else { throw CocoaError(.fileReadCorruptFile) }
         let swap = (props["Orientation"] as? Int ?? 1) >= 5
         return Self(image: image, pixels: CGSize(width: swap ? h : w, height: swap ? w : h))
     }
@@ -55,6 +51,8 @@ private struct ExpandedPicture: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.displayScale) private var scale
     @FocusState private var focused: Bool
+    @AppStorage("rawDevelop") private var develop = false
+    @AppStorage("pictureOpenMode") private var openMode = PictureMode.fit
     @State private var mode: PictureMode = .fit
     @State private var zoom: CGFloat = 1
     @State private var pan = CGSize.zero
@@ -117,17 +115,22 @@ private struct ExpandedPicture: View {
         .frame(minWidth: 340, idealWidth: 860, minHeight: 340, idealHeight: 620)
         #endif
         .preferredColorScheme(.dark).background(Color.black)
-        .focusable().focused($focused).onAppear { focused = true }
+        .focusable().focused($focused).onAppear { reset(openMode); focused = true }
+        .onKeyPress("r") {
+            guard items.count > 1 else { return .ignored }
+            step(Int.random(in: 1..<items.count))
+            return .handled
+        }
         .onKeyPress("z") { reset(mode == .original ? .fit : .original); return .handled }
         .onKeyPress("f") { reset(mode == .fill ? .fit : .fill); return .handled }
-        .task(id: current.uuidString + String(attempt)) {
+        .task(id: current.uuidString + String(attempt) + String(develop)) {
             raster = nil
             unavailable = false
             guard store.isUnlocked, let item = items.first(where: { $0.id == current }) else { dismiss(); return }
             do {
                 let bytes = try await store.loadDecryptedMediaBytes(for: item)
                 try Task.checkCancellation()
-                let result = try await PictureRaster.decode(bytes)
+                let result = try await PictureRaster.decode(bytes, develop: develop)
                 if !Task.isCancelled && store.isUnlocked { raster = result }
             } catch { if !Task.isCancelled { unavailable = true } }
         }

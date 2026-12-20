@@ -13,6 +13,7 @@ struct ClipDetailView: View {
     @State private var showFullArchiveText: Bool = false
 
     @State private var expanded: ArchivedMedia?
+    @State private var trash = [UUID]()
     @State private var tools = false
     @State private var editing = false
     let onBack: () -> Void
@@ -77,10 +78,8 @@ struct ClipDetailView: View {
                         Task { await store.toggleArchived(clip) }
                     }
                     Button(role: .destructive) {
-                        Task {
-                            await store.editClip(id: clip.id) { $0.trashedAt = $0.trashedAt == nil ? Date() : nil }
-                            onBack()
-                        }
+                        if clip.trashedAt == nil { trash = [clip.id] }
+                        else { Task { await store.editClip(id: clip.id) { $0.trashedAt = nil }; onBack() } }
                     } label: {
                         Text(LocalizedStringKey(clip.trashedAt == nil ? "Move to Trash" : "Restore"))
                     }
@@ -173,6 +172,7 @@ struct ClipDetailView: View {
             }
         }
         .expandedPictures($expanded, pin: clip, store: store)
+        .trashRequest($trash, store: store) { onBack() }
         .sheet(isPresented: $editing) { PinEditor(store: store, pins: [clip]) }
         .onChange(of: clip.uploaderHandle) { old, new in
             if handleText == (old ?? "") { handleText = new ?? "" }

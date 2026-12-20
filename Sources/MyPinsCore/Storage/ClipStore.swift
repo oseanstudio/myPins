@@ -107,6 +107,30 @@ public final class ClipStore: ObservableObject {
         didSet { if !selecting { selection.removeAll() } }
     }
     @Published public private(set) var clips: [Clip] = []
+    @Published public private(set) var isShuffled = false
+    private var originalOrder = [UUID]()
+
+    static func preservingOrder(_ incoming: [Clip], ids: [UUID]) -> [Clip] {
+        var remains = Dictionary(incoming.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+        var ordered = ids.compactMap { remains.removeValue(forKey: $0) }
+        for pin in incoming where remains.removeValue(forKey: pin.id) != nil { ordered.append(pin) }
+        return ordered
+    }
+
+    public func shuffleView() {
+        guard clips.count > 1 else { return }
+        if !isShuffled { originalOrder = clips.map(\.id); isShuffled = true }
+        var next = clips.shuffled()
+        if next.first?.id == clips.first?.id { next.swapAt(0, Int.random(in: 1..<next.count)) }
+        clips = next
+    }
+
+    public func resetShuffle() {
+        guard isShuffled else { return }
+        clips = Self.preservingOrder(clips, ids: originalOrder)
+        originalOrder = []
+        isShuffled = false
+    }
     @Published public private(set) var board = PinBoard()
     private var libraryBoard = PinBoard() {
         didSet { projectBoard() }
@@ -140,6 +164,7 @@ public final class ClipStore: ObservableObject {
 
     @Published private(set) var similarPin: UUID?
     public func rankSimilar(to pin: Clip?) {
+        resetShuffle()
         similarPin = pin?.id
         Task { try? await reloadSearchResults() }
     }
@@ -189,9 +214,13 @@ public final class ClipStore: ObservableObject {
     private let mediaCache = NSCache<NSString, NSImage>()
     #endif
     let thumbnailCache = NSCache<NSString, CGImage>()
+    func evictThumbnail(_ media: ArchivedMedia) {
+        thumbnailCache.removeObject(forKey: media.thumbnailID as NSString)
+        thumbnailCache.removeObject(forKey: (media.thumbnailID + ".developed") as NSString)
+    }
     let thumbnailRefresh = PassthroughSubject<UUID,Never>()
     public func refreshThumbnail(_ pin: Clip) {
-        for media in pin.media { thumbnailCache.removeObject(forKey: media.thumbnailID as NSString) }
+        for media in pin.media { evictThumbnail(media) }
         thumbnailRefresh.send(pin.id)
     }
     private let mediaBytesCache = NSCache<NSString, NSData>()
@@ -338,6 +367,7 @@ public final class ClipStore: ObservableObject {
         isUnlocked = false
         selecting = false
         clips = []
+        originalOrder = []; isShuffled = false
         sidebarCounts = SidebarCounts()
         stackPath = []; stackChildren = []; similarPin = nil
         recentClips = []
@@ -422,6 +452,7 @@ public final class ClipStore: ObservableObject {
             tagFolders = TagFolders()
             galleryMemory.clear()
             self.clips = []
+            originalOrder = []; isShuffled = false
             self.stackPath = []; self.stackChildren = []; self.similarPin = nil
             self.recentClips = []
             self.folders = []
@@ -594,17 +625,21 @@ public final class ClipStore: ObservableObject {
             if stackPath != scope.path { stackPath = scope.path }
             if stackChildren != scope.groups { stackChildren = scope.groups }
             selection.formIntersection(scope.pins.map(\.id))
+            let nextScope = GalleryScope(filter: selectedFilter, folders: folderSelection, stack: stackPath, query: searchQuery)
+            let normal: [Clip]
             if let seed = similarPin, scope.pins.contains(where: { $0.id == seed && $0.visual != nil }) {
                 let ranked = await Task.detached(priority: .userInitiated) {
                     VisualRank.ordered(scope.pins, around: seed)
                 }.value
                 guard revision == searchRevision, isUnlocked, similarPin == seed else { return }
-                clips = ranked
+                normal = ranked
             } else {
                 if similarPin != nil { similarPin = nil }
-                clips = scope.pins
+                normal = scope.pins
             }
-            galleryScope = GalleryScope(filter: selectedFilter, folders: folderSelection, stack: stackPath, query: searchQuery)
+            if nextScope != galleryScope { isShuffled = false; originalOrder = [] }
+            galleryScope = nextScope
+            clips = isShuffled ? Self.preservingOrder(normal, ids: clips.map(\.id)) : normal
         }
     }
 
@@ -635,6 +670,7 @@ public final class ClipStore: ObservableObject {
 
     public func setSortMode(_ mode: SortMode) {
         guard SortMode.browseModes.contains(mode), preferences.sortMode != mode else { return }
+        resetShuffle()
         preferences.sortMode = mode
         appearance.set(mode.rawValue, forKey: "browseSort")
         savePreferences()
@@ -910,6 +946,12 @@ public final class ClipStore: ObservableObject {
                 archivedMedia.insert(pasted, at: 0)
             }
 
+            if let url = normalizedInput, deferredURL == nil, rule != .link, attachment == nil,
+               !archivedMedia.contains(where: { $0.kind == .video }),
+               let movie = await extractor.archiveMovie(url, height: appearance.integer(forKey: "youtubeHeight"),
+                                                        limit: options.maxMediaBytes, vault: vault) {
+                archivedMedia.insert(movie, at: 0)
+            }
             let chosenHandle = Clip.normalizeHandle(manualHandle) ?? draft.uploaderHandle
             let archiveStatus: ArchiveStatus
             if deferredURL != nil {
@@ -1066,7 +1108,7 @@ public final class ClipStore: ObservableObject {
         options: ExtractionOptions, in vault: EncryptedVault
     ) async -> Clip? {
         let draft: ExtractedPostDraft
-        let media: [ArchivedMedia]
+        var media: [ArchivedMedia]
         if let preview {
             draft = preview.draft
             media = await archivePreviewMedia(preview, in: vault)
@@ -1076,6 +1118,12 @@ public final class ClipStore: ObservableObject {
             media = await extractor.downloadAndEncryptMedia(candidates: draft.mediaCandidates, into: vault, options: options)
         }
 
+        if !media.contains(where: { $0.kind == .video }),
+           let movie = await extractor.archiveMovie(url, height: appearance.integer(forKey: "youtubeHeight"),
+                                                    limit: options.maxMediaBytes, vault: vault) {
+            media.insert(movie, at: 0)
+        }
+        let captured = media
         do {
             if self.vault === vault { vaultRevision += 1 }
             guard let updated = try await vault.editClip(id: original.id, { clip in
@@ -1089,7 +1137,7 @@ public final class ClipStore: ObservableObject {
                 clip.platform = draft.platform
                 clip.publishedAt = draft.publishedAt
                 clip.usedStructuredExtraction = draft.usedStructuredExtraction
-                clip.media += media
+                clip.media += captured
                 clip.archiveStatus = clip.media.isEmpty ? draft.archiveStatus : .complete
             }), self.vault === vault else { return nil }
             await indexSavedClip(updated, in: vault)

@@ -1,4 +1,4 @@
-# Atlas workflow coverage in myPins 0.6.33
+# Atlas workflow coverage in myPins 0.6.35
 
 This is a release checklist for the [Atlas feature overview](https://atlasformac.com/) and [release notes](https://atlasformac.com/release-notes). See the [myPins guide](setup.md) for controls and setup.
 
@@ -42,7 +42,13 @@ Library Tools → Send Feedback (⌘⌥F) opens a public GitHub issue draft afte
 
 Run `bash scripts/benchmark-library.sh` on macOS to time an in-memory index of 10,000 synthetic pins, 200-result searches and frame generation at 390 and 1440 points. These measurements exclude disk sync, decoding, drawing and gesture latency.
 
-The mobile share inbox accepts up to 64 MiB per file. YouTube metadata and preview images depend on the provider. A selectable YouTube video download quality is not implemented. Browser captures use a confirmation step for external requests. The Safari build check does not sign or publish an extension. A LiveContainer guest cannot register the standalone iOS share extension.
+The mobile share inbox accepts up to 64 MiB per file. YouTube metadata and preview images depend on the provider. Capture defaults to Preview Only. A height limit opts into downloading a publicly supplied combined MP4 up to the chosen size and library byte limit. If the watch page offers only separate tracks, encrypted URLs or no direct movie, the pin retains its preview. Browser captures use a confirmation step for external requests. The Safari build check does not sign or publish an extension. A LiveContainer guest cannot register the standalone iOS share extension.
+
+## Library controls
+
+Shuffle temporarily rearranges results. Reset Shuffle returns to the saved sort. On Mac use R to reshuffle the gallery and Shift-R to focus a random canvas pin. R still rotates on the canvas. Appearance includes RAW preview rendering, selection color, initial zoom and sidebar visibility. Mac also supports one-click opening.
+
+Enable Ask Before Moving to Trash for an extra confirmation on single and batch moves. On iPhone hold a pin to move it to Trash or restore it. Details & Tools can copy its myPins link or attachment filename.
 
 ## Device acceptance
 

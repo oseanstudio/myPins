@@ -130,7 +130,13 @@ public struct MobileWorkspace<Settings: View>: View {
             Picker("Sort", selection: Binding(get: { store.preferences.sortMode }, set: { store.setSortMode($0) })) {
                 ForEach(SortMode.browseModes) { value in Text(value.title).tag(value) }
             }
+            MediaAppearance()
             Toggle("Website Icons", isOn: $icons)
+            Button("Reshuffle", systemImage: "shuffle") { store.shuffleView(); dismiss() }
+                .disabled(store.clips.count < 2)
+            if store.isShuffled {
+                Button("Reset Shuffle", systemImage: "arrow.uturn.backward") { store.resetShuffle(); dismiss() }
+            }
             Toggle("Show Captions", isOn: $captions)
             if captions {
                 Picker("Caption Detail", selection: $detail) {

@@ -81,6 +81,7 @@ public struct PinThumbnail: View {
         return true
         #endif
     }
+    @AppStorage("rawDevelop") private var develop = false
     @State private var image: CGImage?
     #if os(iOS)
     @State private var excerpt: String?
@@ -168,13 +169,15 @@ public struct PinThumbnail: View {
             store.scheduleSnapshot(clip)
         }
         .onReceive(store.thumbnailRefresh) { id in if id == clip.id { revision += 1 } }
-        .task(id: (cover?.thumbnailID ?? "") + String(revision)) {
+        .task(id: (cover?.thumbnailID ?? "") + String(revision) + String(develop)) {
             image = nil
             #if os(iOS)
             excerpt = nil
             #endif
             guard let media = cover else { return }
-            if let cached = store.thumbnailCache.object(forKey: media.thumbnailID as NSString) {
+            let full = develop
+            let key = (media.thumbnailID + (full && media.kind == .image ? ".developed" : "")) as NSString
+            if let cached = store.thumbnailCache.object(forKey: key) {
                 image = cached
                 report(CGFloat(cached.width) / CGFloat(cached.height))
                 return
@@ -229,7 +232,7 @@ public struct PinThumbnail: View {
                             preview = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).cgImage
                         }
                         guard let preview, !Task.isCancelled, store.isUnlocked else { return }
-                        store.thumbnailCache.setObject(preview, forKey: media.thumbnailID as NSString, cost: preview.bytesPerRow * preview.height)
+                        store.thumbnailCache.setObject(preview, forKey: key, cost: preview.bytesPerRow * preview.height)
                         image = preview
                         report(CGFloat(preview.width) / CGFloat(preview.height))
                         return
@@ -237,14 +240,10 @@ public struct PinThumbnail: View {
                 } else if let bytes = try? await store.loadDecryptedMediaBytes(for: media) {
                     let preview = await Task.detached(priority: .utility) { () -> CGImage? in
                         guard let source = CGImageSourceCreateWithData(bytes as CFData, nil) else { return nil }
-                        return CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                            kCGImageSourceCreateThumbnailFromImageAlways: true,
-                            kCGImageSourceCreateThumbnailWithTransform: true,
-                            kCGImageSourceThumbnailMaxPixelSize: 720
-                        ] as CFDictionary)
+                        return PhotoRaster.render(source, bytes: bytes, size: 720, develop: full)
                     }.value
                     guard !Task.isCancelled, let preview else { return }
-                    store.thumbnailCache.setObject(preview, forKey: media.thumbnailID as NSString, cost: preview.bytesPerRow * preview.height)
+                    store.thumbnailCache.setObject(preview, forKey: key, cost: preview.bytesPerRow * preview.height)
                     image = preview
                     report(CGFloat(preview.width) / CGFloat(preview.height))
                     return
@@ -283,6 +282,7 @@ enum GalleryNavigation {
 }
 
 public struct PinGallery<Card: View>: View {
+    @AppStorage("selectionTint") private var selectionTint = SelectionTint.system
     @ObservedObject var store: ClipStore
     let mode: GalleryViewMode
     let size: Double
@@ -376,7 +376,7 @@ public struct PinGallery<Card: View>: View {
             Task { try? await store.reloadSearchResults() }
         case .thumbnail:
             for pin in selected {
-                for media in pin.media { store.thumbnailCache.removeObject(forKey: media.thumbnailID as NSString) }
+                for media in pin.media { store.evictThumbnail(media) }
             }
             refresh = UUID()
         default: return .ignored
@@ -515,11 +515,11 @@ public struct PinGallery<Card: View>: View {
                         }
                     } label: {
                         RoundedRectangle(cornerRadius: 10)
-                            .strokeBorder(selected ? Color.accentColor : .clear, lineWidth: 3)
+                            .strokeBorder(selected ? selectionTint.color : .clear, lineWidth: 3)
                             .contentShape(Rectangle())
                             .overlay(alignment: .topTrailing) {
                                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                                    .font(.title2).foregroundStyle(.white, Color.accentColor)
+                                    .font(.title2).foregroundStyle(.white, selectionTint.color)
                                     .background(.black.opacity(0.4), in: Circle()).padding(6)
                             }
                     }.buttonStyle(.plain).accessibilityLabel(clip.displayTitle)
@@ -573,6 +573,7 @@ private struct MarqueeBackground: NSViewRepresentable {
 }
 
 private struct GalleryMarquee: ViewModifier {
+    @AppStorage("selectionTint") private var selectionTint = SelectionTint.system
     @ObservedObject var store: ClipStore
     let frames: [CGRect]
     let clips: [Clip]
@@ -586,8 +587,8 @@ private struct GalleryMarquee: ViewModifier {
             .background(MarqueeBackground(surface: surface))
             .overlay(alignment: .topLeading) {
                 if let area {
-                    Rectangle().fill(Color.accentColor.opacity(0.14))
-                        .overlay(Rectangle().stroke(Color.accentColor))
+                    Rectangle().fill(selectionTint.color.opacity(0.14))
+                        .overlay(Rectangle().stroke(selectionTint.color))
                         .frame(width: area.width, height: area.height)
                         .offset(x: area.minX, y: area.minY)
                         .allowsHitTesting(false)
@@ -695,6 +696,10 @@ public struct GalleryControls: View {
     public var body: some View {
         HStack(spacing: 12) {
             Menu {
+                Button("Reshuffle", systemImage: "shuffle") { store.shuffleView() }.disabled(count < 2)
+                if store.isShuffled {
+                    Button("Reset Shuffle", systemImage: "arrow.uturn.backward") { store.resetShuffle() }
+                }
                 Picker("Layout", selection: Binding(get: { displayed }, set: { mode = $0 })) {
                     ForEach(GalleryViewMode.allCases.filter { $0.available(for: count) == $0 }, id: \.self) { item in
                         Label(LocalizedStringKey(item.localizedName), systemImage: item.systemImage).tag(item)
@@ -702,12 +707,14 @@ public struct GalleryControls: View {
                 }
                 Divider()
                 #if os(macOS)
+                OpenBehaviorPicker()
                 Toggle("Play Videos and GIFs on Hover", isOn: $previews).disabled(always)
                 Toggle("Always Play Videos and GIFs", isOn: $always)
                 Toggle("Sound on Hover", isOn: $sound).disabled(!previews && !always)
                 #endif
                 Menu("Settings", systemImage: "gearshape") {
                     Toggle("Keep View When Switching Collections", isOn: $keepCollectionView)
+                    MediaAppearance()
                     LinkAppearancePicker(settings: $snapshotSettings)
                     Toggle("Show Captions", isOn: $captions)
                     if captions {

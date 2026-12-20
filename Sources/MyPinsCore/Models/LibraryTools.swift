@@ -238,7 +238,46 @@ struct LibraryTools: View {
     }
 }
 
+public extension View {
+    func trashRequest(_ pending: Binding<[UUID]>, store: ClipStore,
+                      finished: @escaping @MainActor () -> Void = {}) -> some View {
+        modifier(TrashRequest(pending: pending, store: store, finished: finished))
+    }
+}
+
+private struct TrashRequest: ViewModifier {
+    @Binding var pending: [UUID]
+    let store: ClipStore
+    let finished: @MainActor () -> Void
+    @State private var confirmation = false
+    @State private var targets = [UUID]()
+
+    @MainActor private func move(_ ids: [UUID]) {
+        guard !ids.isEmpty else { return }
+        Task {
+            if await store.batch(ids, edit: { _, pin in
+                if pin.trashedAt == nil { pin.trashedAt = Date() }
+            }) { finished() }
+        }
+    }
+    func body(content: Content) -> some View {
+        content.onChange(of: pending) { _, ids in
+            guard !ids.isEmpty else { return }
+            pending = []
+            if store.appearance.bool(forKey: "askBeforeTrash") {
+                targets = ids
+                confirmation = true
+            } else { move(ids) }
+        }
+        .confirmationDialog("Move to Trash", isPresented: $confirmation, titleVisibility: .visible) {
+            Button("Move to Trash", role: .destructive) { move(targets) }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+}
+
 struct BatchBar: View {
+    @State private var trash = [UUID]()
     @ObservedObject var store: ClipStore
     @State private var editing = false
     @State private var sharingFiles = false
@@ -312,11 +351,12 @@ struct BatchBar: View {
                     Button("Share Pins…", systemImage: "square.and.arrow.up") { sharingFiles = true }
                     ShareLink(item: pins.map(\.reference).joined(separator: "\n\n")) { Text("Share References") }
                     Button("Move to Trash", role: .destructive) {
-                        Task { _ = await store.batch(ids) { _, pin in pin.trashedAt = Date() } }
+                        trash = ids
                     }
                 }
             }.disabled(ids.isEmpty).fixedSize()
         }
+        .trashRequest($trash, store: store)
         .sheet(isPresented: $transferring) { LibraryTransfer(store: store, pins: pins) }
         .renamePinsSheet($renameSelection, store: store)
         .sheet(isPresented: $sharingFiles) { ShareOriginals(store: store, pins: pins) }

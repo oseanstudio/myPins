@@ -348,6 +348,7 @@ private struct PhotoWriter: ViewModifier {
 }
 
 private struct MobilePinActions: ViewModifier {
+    @State private var trash = [UUID]()
     @State private var exporting = false
     @State private var moving = false
     @State private var details = false
@@ -370,13 +371,31 @@ private struct MobilePinActions: ViewModifier {
             }
             Button("Share", systemImage: "square.and.arrow.up") { sharingPin = true }
             Button("Details & Tools", systemImage: "info.circle") { details = true }
+            if clip.trashedAt == nil {
+                Button("Move to Trash", systemImage: "trash", role: .destructive) { trash = [clip.id] }
+            } else {
+                Button("Restore", systemImage: "arrow.uturn.backward") {
+                    Task { await store.editClip(id: clip.id) { $0.trashedAt = nil } }
+                }
+            }
         }
         .modifier(PhotoWriter(store: store, clip: clip, exporting: $exporting))
+        .trashRequest($trash, store: store)
         .sheet(isPresented: $moving) { MobileMove(store: store, clip: clip) }
         .sheet(isPresented: $details) {
             NavigationStack {
               List {
                 Button("Edit Pin", systemImage: "pencil") { editing = true }
+                Button("Copy Item Link", systemImage: "link") {
+                    UIPasteboard.general.string = "mypins://item/" + clip.id.uuidString
+                    details = false
+                }
+                if let name = clip.media.first?.filename {
+                    Button("Copy Filename", systemImage: "doc.on.doc") {
+                        UIPasteboard.general.string = name
+                        details = false
+                    }
+                }
                 RotationActions(store: store, pins: store.transferSelection(for: clip))
                 LinkCardMenu(clip: clip, store: store, capture: $captureWebsite)
                 if clip.trashedAt == nil {

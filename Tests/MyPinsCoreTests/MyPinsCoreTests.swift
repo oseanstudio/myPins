@@ -20,6 +20,48 @@ final class MockHTTPClient: HTTPClient, @unchecked Sendable {
 }
 
 final class MyPinsCoreTests: XCTestCase {
+    func testYouTubeDirectQualityAndRestrictions() throws {
+        let input = try XCTUnwrap(URL(string: "https://youtu.be/testvideo01?tracking=test"))
+        let watch = try XCTUnwrap(YouTubeMovie.watchURL(input))
+        XCTAssertEqual(watch.absoluteString, "https://www.youtube.com/watch?v=testvideo01")
+        XCTAssertNil(YouTubeMovie.watchURL(URL(string: "https://youtube.com.example.org/watch?v=testvideo01")!))
+        XCTAssertNil(YouTubeMovie.watchURL(URL(string: "https://youtube.com/watch?v=short")!))
+        func movie(_ height: Int, host: String = "cache.googlevideo.com", length: Int = 100) -> [String:Any] {
+            ["url":"https://"+host+"/videoplayback?size="+String(height),
+             "mimeType":"video/mp4; codecs=avc1, mp4a", "height":height, "contentLength":String(length)]
+        }
+        var locked = movie(480)
+        locked["signatureCipher"] = "unavailable"
+        func page(_ status: String) throws -> Data {
+            let data = try JSONSerialization.data(withJSONObject: [
+                "videoDetails": ["videoId":"testvideo01","title":"a } in a title"],
+                "playabilityStatus": ["status":status],
+                "streamingData": ["formats":[movie(1080), movie(720), movie(360), locked,
+                    movie(480, host:"cache.googlevideo.com.example.org"), movie(480, length:1000)]]
+            ])
+            return Data("<script>var ytInitialPlayerResponse = ".utf8) + data + Data(";</script>".utf8)
+        }
+        let data = try page("OK")
+        XCTAssertEqual(YouTubeMovie.choices(data, watch: watch, height: 720, limit: 200).map { $0.query }, ["size=720", "size=360"])
+        XCTAssertTrue(YouTubeMovie.choices(data, watch: watch, height: 0, limit: 200).isEmpty)
+        XCTAssertTrue(YouTubeMovie.choices(try page("LOGIN_REQUIRED"), watch: watch, height: 1080, limit: 200).isEmpty)
+        XCTAssertTrue(YouTubeMovie.choices(Data(data.prefix(70)), watch: watch, height: 1080, limit: 200).isEmpty)
+    }
+
+    @MainActor
+    func testShuffleSurvivesRefreshWithoutStaleContent() {
+        let first = Clip(url: "https://example.org/1")
+        var second = Clip(url: "https://example.org/2")
+        let removed = Clip(url: "https://example.org/3")
+        let added = Clip(url: "https://example.org/4")
+        let order = [second.id, removed.id, first.id]
+        second.title = "Edited on another device"
+        let result = ClipStore.preservingOrder([added, first, second], ids: order)
+        XCTAssertEqual(result.map(\.id), [second.id, first.id, added.id])
+        XCTAssertEqual(result.first?.title, second.title)
+        XCTAssertEqual(ClipStore.preservingOrder(result, ids: [first.id, second.id]).map(\.id), [first.id, second.id, added.id])
+    }
+
     func testRecoveredPreviews() throws {
         XCTAssertEqual(PreviewContent.type(Data("%PDF-1.7".utf8))?.identifier, "com.adobe.pdf")
         XCTAssertEqual(PreviewContent.type(Data([0,0,0,20] + Array("ftypmp42".utf8)))?.identifier, "public.mpeg-4")

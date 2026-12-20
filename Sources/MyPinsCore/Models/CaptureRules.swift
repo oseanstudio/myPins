@@ -41,11 +41,23 @@ public struct CaptureRules: View {
 }
 
 private struct RuleFields: View {
+    @AppStorage("askBeforeTrash") private var askTrash = false
+    @AppStorage("youtubeHeight") private var height = 0
+    @AppStorage("capture.service.YouTube") private var youtube = CaptureMode.media
 
     var body: some View {
         ForEach(CaptureService.allCases, id: \.self) { service in
             ServicePicker(service: service)
         }
+        if youtube != .link {
+            Picker("YouTube Video", selection: $height) {
+                Text("Preview Only").tag(0)
+                ForEach([360, 480, 720, 1080, 2160], id: \.self) { value in
+                    Text(verbatim: "? " + String(value) + "p").tag(value)
+                }
+            }.pickerStyle(.menu)
+        }
+        Toggle("Ask Before Moving to Trash", isOn: $askTrash)
         DuplicatePicker(key: "reuseLocalFiles", label: "Duplicate Files")
         DuplicatePicker(key: "reuseWebLinks", label: "Duplicate Links")
     }

@@ -76,6 +76,7 @@ private extension View {
 }
 
 private struct PinFolderMenu: ViewModifier {
+    @State private var trash = [UUID]()
     let clip: Clip
     @ObservedObject var store: ClipStore
     @State private var newFolderName = ""
@@ -179,9 +180,11 @@ private struct PinFolderMenu: ViewModifier {
                 }
                 Divider()
                 Button(LocalizedStringKey(clip.trashedAt == nil ? "Move to Trash" : "Restore"), systemImage: clip.trashedAt == nil ? "trash" : "arrow.uturn.backward") {
-                    Task { await store.editClip(id: clip.id) { $0.trashedAt = $0.trashedAt == nil ? Date() : nil } }
+                    if clip.trashedAt == nil { trash = [clip.id] }
+                    else { Task { await store.editClip(id: clip.id) { $0.trashedAt = nil } } }
                 }
             }
+            .trashRequest($trash, store: store)
             .pinTransferSheet($transfer, store: store)
             .snapshotConfirmation($captureWebsite, clip: clip, store: store)
             .renamePinsSheet($renameSelection, store: store)

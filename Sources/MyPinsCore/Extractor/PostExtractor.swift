@@ -163,6 +163,13 @@ public enum PostExtractorError: Error, LocalizedError {
 public final class PostExtractor: Sendable {
     private let http: HTTPClient
 
+    func archiveMovie(_ url: URL, height: Int, limit: Int, vault: EncryptedVault) async -> ArchivedMedia? {
+        guard let bytes = await YouTubeMovie.download(url.absoluteString, height: height, limit: limit, http: http),
+              !Task.isCancelled else { return nil }
+        return try? await vault.storeMedia(data: bytes, originalURL: url.absoluteString, mimeType: "video/mp4",
+                                           kind: .video, originalFilename: "YouTube.mp4")
+    }
+
     public init(http: HTTPClient = URLSessionHTTPClient()) {
         self.http = http
     }

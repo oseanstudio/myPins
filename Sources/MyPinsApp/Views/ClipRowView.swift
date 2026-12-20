@@ -8,6 +8,7 @@ struct ClipRowView: View {
     @ObservedObject var store: ClipStore
     let clip: Clip
     let isCompact: Bool
+    @AppStorage("openOnClick") private var singleClick = true
     let onSelect: () -> Void
     let onFilterByHandle: (String) -> Void
 
@@ -44,7 +45,7 @@ struct ClipRowView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: isCompact ? 8 : 12))
         .contentShape(Rectangle())
-        .onTapGesture(perform: onSelect)
+        .onTapGesture(count: singleClick ? 1 : 2, perform: onSelect)
         .pinFolderMenu(clip: clip, store: store)
     }
 

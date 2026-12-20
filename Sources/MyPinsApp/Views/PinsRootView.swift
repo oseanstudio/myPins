@@ -23,6 +23,8 @@ struct PinsRootView: View {
     @ObservedObject var store: ClipStore
     @ObservedObject var draft: PinCaptureDraft
     @EnvironmentObject private var updater: AppUpdater
+    @AppStorage("openOnClick") private var singleClick = true
+    @AppStorage("galleryKeys") private var shortcuts = "iatmucflsrgo"
     let presentation: Presentation
     var onOpenMainWindow: (() -> Void)? = nil
     @State var navigation = PinsNavigation()
@@ -75,6 +77,17 @@ struct PinsRootView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(nsColor: .windowBackgroundColor))
         .rotationFailure(store)
+        .background {
+            if !isCompact, store.isUnlocked, !navigation.showSettings, !navigation.showCanvas,
+               !store.selecting, store.clips.count > 1, (shortcuts == "iatmucflsrgo" || !shortcuts.contains("r")) {
+                Button("Reshuffle") {
+                    if let current = navigation.selectedClip {
+                        navigation.selectedClip = store.clips.filter { $0.id != current.id }.randomElement()
+                    } else { store.shuffleView() }
+                }.keyboardShortcut("r", modifiers: [])
+                    .frame(width: 0, height: 0).clipped().allowsHitTesting(false).accessibilityHidden(true)
+            }
+        }
         .onChange(of: store.selectedFolder) { _, _ in
             if !keepCollectionView { navigation.showCanvas = false; mode = .grid }
         }
@@ -553,7 +566,7 @@ struct PinsRootView: View {
                             .background(.quaternary.opacity(0.4))
                             .clipShape(.rect(cornerRadius: radius))
                             .contentShape(Rectangle())
-                            .onTapGesture { navigation.selectedClip = clip }
+                            .onTapGesture(count: singleClick ? 1 : 2) { navigation.selectedClip = clip }
                             .pinFolderMenu(clip: clip, store: store)
                         }
                     }

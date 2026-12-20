@@ -5,7 +5,7 @@ import SwiftUI
 enum LibraryAppearance {
     static let keys = ["previewOnHover", "previewAlways", "previewSound", "linkAppearance", "linkSiteBadge",
                        "galleryMode", "keepCollectionView", "gallerySize", "galleryCaptions", "galleryDetail", "galleryGap", "galleryRadius",
-                       "libraryTheme", "readFinderTags", "gallerySurface", "mobileGalleryMode", "mobileThumbnailSize", "mobileCanvas",
+                       "pictureOpenMode", "sidebarIncludesSources", "sidebarIncludesCollections", "openOnClick", "selectionTint", "rawDevelop", "libraryTheme", "readFinderTags", "gallerySurface", "mobileGalleryMode", "mobileThumbnailSize", "mobileCanvas",
                        "showCollectionBar", "showLibraryOverview", "inkColor", "inkWidth", "drawWithFinger"]
 
     static func name(for url: URL) -> String {

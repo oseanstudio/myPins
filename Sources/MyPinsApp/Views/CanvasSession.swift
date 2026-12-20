@@ -118,6 +118,14 @@ final class CanvasSession {
         persist()
     }
 
+    func randomFocus() {
+        let candidates = ids.filter { !selection.contains($0) }
+        if let id = candidates.randomElement() ?? ids.randomElement() {
+            selection = [id]
+            frameSelection()
+        }
+    }
+
     func frameSelection() {
         board.frame(selection, in: size)
         persist()
@@ -383,6 +391,7 @@ struct CanvasInput: NSViewRepresentable {
                 if let id = session.selection.first ?? session.hit(cursor) { preview?(id) }
                 return
             }
+            if key == "r" && event.modifierFlags.contains(.shift) { session.randomFocus(); return }
             if event.keyCode == 115 { session.frameAll(); return }
             switch session.bindings.firstIndex(of: key) {
             case 0: session.selectAll(!event.modifierFlags.contains(.option))

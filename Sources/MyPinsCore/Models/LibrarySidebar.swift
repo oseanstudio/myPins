@@ -26,6 +26,8 @@ public struct LibrarySidebar: View {
     @AppStorage("collectionSidebarWidth") private var width = 238.0
     @GestureState private var resize: CGFloat = 0
     @AppStorage("sidebarAlphabetical") private var alphabetical = false
+    @AppStorage("sidebarIncludesSources") private var includesSources = true
+    @AppStorage("sidebarIncludesCollections") private var includesCollections = true
     @AppStorage("sidebarSources") private var showSources = true
     @AppStorage("sidebarCollections") private var showCollections = true
     @State private var collapsed = Set<String>()
@@ -46,7 +48,7 @@ public struct LibrarySidebar: View {
     }
 
     private var visible: [String] {
-        guard showCollections else { return [] }
+        guard includesCollections && showCollections else { return [] }
         let rows = alphabetical ? CollectionTree.ordered(store.folders.sorted { $0.localizedStandardCompare($1) == .orderedAscending }) : store.folders
         return rows.filter { path in !collapsed.contains { path.hasPrefix($0 + "/") } }
     }
@@ -216,7 +218,7 @@ public struct LibrarySidebar: View {
         let current = store.selectedFolder
         let index = current.flatMap { rows.firstIndex(of: $0) } ?? -1
         if event.key == .upArrow || event.key == .downArrow {
-            let sources = showSources ? PinSource.allCases.filter { store.sidebarCounts.sources[$0] != nil } : []
+            let sources = includesSources && showSources ? PinSource.allCases.filter { store.sidebarCounts.sources[$0] != nil } : []
             let extend = event.modifiers.contains(.shift)
             let next = SidebarRow.step(from: selectedRow, down: event.key == .downArrow, sources: sources,
                                        paths: rows, extending: extend)
@@ -302,7 +304,10 @@ public struct LibrarySidebar: View {
                             .dropDestination(for: CollectionDrag.self) { values, _ in dropOnFilter(values, filter: filter) }
                         }
                         Divider().padding(.vertical, 4)
-                        sourceRows
+                        if includesSources {
+                            sourceRows.contextMenu { Button("Hide Section") { includesSources = false } }
+                        }
+                        if includesCollections {
                         HStack {
                             Button {
                                 showCollections.toggle()
@@ -315,12 +320,14 @@ public struct LibrarySidebar: View {
                                 Button("Alphabetical", systemImage: alphabetical ? "checkmark" : "textformat.abc") { alphabetical = true }
                             } label: { Image(systemName: "arrow.up.arrow.down") }.fixedSize().accessibilityLabel("Sort collections")
                         }.padding(.vertical, 5)
+                        .contextMenu { Button("Hide Section") { includesCollections = false } }
                         .modifier(CollectionFolderDrop(store: store))
                         let parents = Set(store.folders.compactMap { item in item.lastIndex(of: "/").map { String(item[..<$0]) } })
                         ForEach(visible, id: \.self) { path in row(path, branch: parents.contains(path)).id(path) }
                         Button("New Collection", systemImage: "folder.badge.plus") { edit("") }
                             .buttonStyle(.borderless).padding(.vertical, 10).frame(maxWidth: .infinity)
                             .dropDestination(for: CollectionDrag.self) { values, _ in accept(values, at: "") }
+                        }
                     }
                 }
                 .focusable().focused($focused)
