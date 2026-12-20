@@ -1,4 +1,4 @@
-# Atlas workflow coverage in myPins 0.6.30
+# Atlas workflow coverage in myPins 0.6.31
 
 This is a release checklist for the [Atlas feature overview](https://atlasformac.com/) and [release notes](https://atlasformac.com/release-notes). See the [myPins guide](setup.md) for controls and setup.
 
@@ -8,7 +8,10 @@ This is a release checklist for the [Atlas feature overview](https://atlasformac
 | Link cards | Library and per-pin style, title or site labels, 4:3 page captures, encrypted retakes, history | Automatic captures require one opt-in per library on each device. Backfill shows progress, skips existing snapshots and retries failures once. Pages requiring JavaScript may be incomplete. |
 | Browse | Grid, waterfall, justified rows, list, Infinity with mouse scrolling and pinch anchoring, canvas, per-library appearance, caption details and gallery positions | Layout tests cover phone and desktop sizes. Physical scrolling, pointer use and large-library performance need device checks. |
 | Collect | Nested collections, multiple memberships, tag folders, source groups, Links, Colors, Notes, Inbox, stacks, saved filters, undo and redo | Tests cover duplicate branches, counts, conflicting edits and moving pins out of Trash. |
-| Capture | Mac menu drops, browser picker, in-page Quick Save, selection notes, cropped and full-page screenshots with source links and batch imports | Browser tests use fixtures and simulated extension APIs. The picker accepts up to 180 URLs. Signed-in sites may provide only a link. |
+| Capture rules | Per-service media, link, both or ask. Reuse files and links, paste a list, or use ⌥⌘V on Mac for one link. | Link-only saves skip the media archive. Both requires downloadable media for a second card. Offline imports retain the link. |
+| Samples | Two optional three-work collections from The Met with source credits and grouped Undo | Downloads require network access. A retry skips existing URLs. |
+| Expanded images | Auto, Fit, Fill and 100%, pinch and pan, Z and F, multi-file Quick Look | Raster decoding is capped at 6,144 pixels on the longest side and about 12 megapixels. Very large images can lose fine detail at 100%. |
+| Capture | Mac menu drops, browser picker, in-page Quick Save, X Share menu, Option-click, selection notes, cropped and full-page screenshots with source links and batch imports | Browser tests use fixtures and simulated extension APIs. The picker accepts up to 180 URLs. Signed-in sites may provide only a link. |
 | Share | Pin menus, multi-selection and Quick Actions share attachments, web links and text notes. Mac offers compatible AirDrop, Mail and Messages services. | Verify delivery with an actual recipient separately. Private tags and notes are excluded from this action. Share References includes metadata. |
 | Rename | Numbered previews in gallery order, individual file extensions, connected-folder undo and vault history | Tests cover exported file bytes and names, collision preflight and grouped undo. File provider behavior needs device checks. |
 | View and edit | PDFs, inline video previews with playback handoff, precision scrubbing, frame capture, covers, Quick Look, slideshows, crop and rotate | Multi-selection quarter turns preserve originals, check for conflicting changes and share a single Undo record. Crop and rotation can update an attachment with an encrypted original or save a copy. Quick Look displays the first attachment. Live, encrypted and discontinuous HLS are excluded. |

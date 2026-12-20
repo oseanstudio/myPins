@@ -728,6 +728,31 @@ public actor EncryptedVault {
         try files.write(encrypted, to: destination)
     }
 
+    func saveCapture(_ pin: Clip, companion: Clip?) throws {
+        guard let companion else { try saveClip(pin); return }
+        try insertTransferredPin(companion)
+        do { try insertTransferredPin(pin) }
+        catch {
+            try? fileManager.removeItem(at: clipsDirectory.appendingPathComponent(companion.id.uuidString + ".clip.enc"))
+            throw error
+        }
+    }
+
+    func insertSamples(_ pins: [Clip]) throws {
+        var written: [UUID] = []
+        do {
+            for pin in pins {
+                try insertTransferredPin(pin)
+                written.append(pin.id)
+            }
+        } catch {
+            for id in written {
+                try? fileManager.removeItem(at: clipsDirectory.appendingPathComponent(id.uuidString + ".clip.enc"))
+            }
+            throw error
+        }
+    }
+
     private func insertTransferredPin(_ pin: Clip) throws {
         guard let masterKey, !containsClip(id: pin.id) else { throw NoteIssue.conflict }
         let target = clipsDirectory.appendingPathComponent(pin.id.uuidString + ".clip.enc")

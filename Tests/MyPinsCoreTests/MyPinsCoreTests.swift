@@ -2571,6 +2571,105 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(gifSaved?.usedStructuredExtraction, false)
     }
 
+    func testPictureScaleAndBounds() {
+        let view = CGSize(width: 300, height: 300)
+        let image = CGSize(width: 1200, height: 600)
+        XCTAssertEqual(PictureMode.fit.size(pixels: image, in: view, scale: 2, zoom: 1), CGSize(width: 300, height: 150))
+        let fill = PictureMode.fill.size(pixels: image, in: view, scale: 2, zoom: 1)
+        XCTAssertEqual(fill, CGSize(width: 600, height: 300))
+        XCTAssertEqual(PictureMode.original.size(pixels: image, in: view, scale: 3, zoom: 1), CGSize(width: 400, height: 200))
+        XCTAssertEqual(PictureMode.auto.size(pixels: view, in: view, scale: 2, zoom: 1), CGSize(width: 150, height: 150))
+        XCTAssertEqual(PictureMode.bounded(CGSize(width: -200, height: 40), image: fill, viewport: view), CGSize(width: -150, height: 0))
+    }
+
+    func testLinkListsAndServiceNames() throws {
+        let input = "https://a.test/one\nhttps://b.test/2?a=1&b=2  https://a.test/one"
+        XCTAssertEqual(ImportArguments.linkList(input), ["https://a.test/one", "https://b.test/2?a=1&b=2"])
+        XCTAssertNil(ImportArguments.linkList("https://a.test/one note https://b.test/"))
+        XCTAssertNil(ImportArguments.linkList("https://a.test/one https://user:pass@b.test"))
+        let parent = UUID()
+        XCTAssertEqual(ImportArguments.queuedID(parent, offset: 0), parent)
+        let ids = (0...600).map { ImportArguments.queuedID(parent, offset: $0) }
+        XCTAssertEqual(ids[256], ImportArguments.queuedID(parent, offset: 256))
+        XCTAssertEqual(Set(ids).count, ids.count)
+        XCTAssertEqual(CaptureService.match(URL(string: "https://mobile.twitter.com/item")!), .x)
+        XCTAssertEqual(CaptureService.match(URL(string: "https://youtu.be/video")!), .youtube)
+        XCTAssertEqual(CaptureService.match(URL(string: "https://pin.it/post")!), .pinterest)
+        XCTAssertNil(CaptureService.match(URL(string: "https://notinstagram.com/test")!))
+    }
+
+    @MainActor
+    func testCaptureRulesAndUndoLinkReuse() async throws {
+        let store = try ClipStore(appSupportDirectory: makeTempDir(), keyStore: MemoryKeyStore(), httpClient: MockHTTPClient())
+        await store.refreshStateFromVault()
+        let url = "https://www.instagram.com/p/first/"
+        store.appearance.set(CaptureMode.link.rawValue, forKey: CaptureService.instagram.key)
+        store.appearance.set(true, forKey: "reuseWebLinks")
+        XCTAssertEqual(store.captureMode(for: url), .link)
+        store.loadPreview(for: url)
+        XCTAssertFalse(store.isPreviewLoading)
+        let first = await store.savePost(rawURL: url, tags: ["red"], notes: "original", folder: "A", archiveInBackground: true)
+        let pin = try XCTUnwrap(first)
+        XCTAssertEqual(pin.archiveStatus, .offlineLinkOnly)
+        XCTAssertTrue(pin.media.isEmpty)
+        let second = await store.savePost(rawURL: url, tags: ["blue"], folder: "B")
+        XCTAssertEqual(second?.id, pin.id)
+        XCTAssertEqual(second?.notes, "original")
+        XCTAssertEqual(second?.tags, ["red", "blue"])
+        XCTAssertEqual(Set(second?.paths ?? []), ["A", "B"])
+        await store.replayHistory(redo: false)
+        XCTAssertEqual(store.clips.first?.tags, ["red"])
+        XCTAssertEqual(store.clips.first?.paths, ["A"])
+        let separate = await store.savePost(rawURL: url, notes: "new")
+        XCTAssertNotEqual(separate?.id, pin.id)
+    }
+
+    @MainActor
+    func testSampleCollectionRetryAndUndo() async throws {
+        let store = try ClipStore(appSupportDirectory: makeTempDir(), keyStore: MemoryKeyStore(), httpClient: MockHTTPClient())
+        await store.refreshStateFromVault()
+        let data = try XCTUnwrap(ColorChip("#122244")).png()
+        do {
+            _ = try await store.addSamples(.light) { work in
+                if work.id == 437853 { throw URLError(.timedOut) }
+                return data
+            }
+            XCTFail("Expected a failed download")
+        } catch let error as URLError { XCTAssertEqual(error.code, .timedOut) }
+        XCTAssertTrue(store.clips.isEmpty)
+        let added = try await store.addSamples(.light) { _ in data }
+        XCTAssertEqual(added, 3)
+        XCTAssertEqual(Set(store.clips.map(\.url)), Set(SampleGallery.light.works.map(\.source)))
+        let repeated = try await store.addSamples(.light) { _ in throw URLError(.badURL) }
+        XCTAssertEqual(repeated, 0)
+        await store.replayHistory(redo: false)
+        XCTAssertTrue(store.clips.isEmpty)
+        await store.replayHistory(redo: true)
+        XCTAssertEqual(store.clips.count, 3)
+    }
+
+    @MainActor
+    func testMediaAndCompanionCardUndoTogether() async throws {
+        let page = URL(string: "https://example.com/work")!
+        let image = URL(string: "https://example.com/art.png")!
+        let mock = MockHTTPClient()
+        mock.responses[page.absoluteString] = HTTPResponseData(
+            data: Data("<meta property=\"og:image\" content=\"\(image.absoluteString)\">".utf8),
+            statusCode: 200, mimeType: "text/html", finalURL: page)
+        mock.responses[image.absoluteString] = HTTPResponseData(data: try XCTUnwrap(ColorChip("#122244")).png(),
+                                                               statusCode: 200, mimeType: "image/png", finalURL: image)
+        let store = try ClipStore(appSupportDirectory: makeTempDir(), keyStore: MemoryKeyStore(), httpClient: mock)
+        await store.refreshStateFromVault()
+        let saved = await store.savePost(rawURL: page.absoluteString, archiveInBackground: true, captureChoice: .both)
+        XCTAssertEqual(saved?.media.count, 1)
+        XCTAssertEqual(store.clips.count, 2)
+        XCTAssertEqual(store.clips.filter { $0.linkAppearance == .title }.count, 1)
+        await store.replayHistory(redo: false)
+        XCTAssertTrue(store.clips.isEmpty)
+        await store.replayHistory(redo: true)
+        XCTAssertEqual(store.clips.count, 2)
+    }
+
     @MainActor
     func testCaptureCommitsLinkWithPreviewBeforeArchivingMedia() async throws {
         let directory = try makeTempDir()

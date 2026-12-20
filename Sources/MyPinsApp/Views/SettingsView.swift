@@ -50,9 +50,10 @@ struct SettingsView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
-            if matches("advanced library capture sort order public post APIs") {
+            if matches("advanced library capture instagram pinterest youtube twitter services links duplicates save sort order public post APIs") {
                 Section("Advanced") {
                     DisclosureGroup("Library and Capture") {
+                        CaptureRules(store: store)
                         libraryOptions
                     }
                 }

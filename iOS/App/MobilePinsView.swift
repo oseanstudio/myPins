@@ -181,6 +181,7 @@ struct MobilePinsView: View {
                                     if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                                 }
                                 LanguagePicker()
+                                Section("Library and Capture") { CaptureRules(store: store) }
                             }.navigationTitle("Settings")
                         }
                     }
@@ -336,6 +337,7 @@ private struct MobilePinDetail: View {
     let clip: Clip
     @ObservedObject var store: ClipStore
 
+    @State private var expanded: ArchivedMedia?
     @State private var tools = false
     private var source: URL? {
         guard let url = URL(string: clip.url), ["http", "https"].contains(url.scheme ?? ""),
@@ -347,7 +349,7 @@ private struct MobilePinDetail: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 ForEach(clip.media) { media in
-                    MobileMediaView(media: media, pinID: clip.id, store: store, tools: tools)
+                    MobileMediaView(media: media, pinID: clip.id, store: store, tools: tools, expanded: $expanded)
                 }
                 Text(clip.displayTitle).font(.title3.bold()).textSelection(.enabled)
                 Text(clip.savedAt, format: .dateTime.month(.abbreviated).day().year())
@@ -369,6 +371,7 @@ private struct MobilePinDetail: View {
             .padding(20)
             .frame(maxWidth: .infinity)
         }
+        .expandedPictures($expanded, pin: clip, store: store)
         .toolbar(.visible, for: .navigationBar)
         .rotationFailure(store)
         .navigationBarTitleDisplayMode(.inline)
@@ -420,6 +423,7 @@ private struct MobileMediaView: View {
     let pinID: UUID
     let store: ClipStore
     let tools: Bool
+    @Binding var expanded: ArchivedMedia?
     @State private var image: UIImage?
     @State private var file: URL?
     @State private var preview: URL?
@@ -430,6 +434,7 @@ private struct MobileMediaView: View {
         Group {
             if let image {
                 Image(uiImage: image).resizable().scaledToFit()
+                    .onTapGesture { expanded = media }.accessibilityAddTraits(.isButton)
                     .accessibilityLabel(media.altText ?? media.filename ?? AppLanguage.text("Saved image"))
                 HStack {
                     ImageTools(store: store, pinID: pinID, media: media)

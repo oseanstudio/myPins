@@ -12,6 +12,7 @@ struct ClipDetailView: View {
     @State private var notesText: String
     @State private var showFullArchiveText: Bool = false
 
+    @State private var expanded: ArchivedMedia?
     @State private var tools = false
     @State private var editing = false
     let onBack: () -> Void
@@ -98,7 +99,7 @@ struct ClipDetailView: View {
                     if !clip.media.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
                             ForEach(clip.media) { item in
-                                ArchivedMediaDetailCard(store: store, pinID: clip.id, media: item, tools: tools)
+                                ArchivedMediaDetailCard(store: store, pinID: clip.id, media: item, tools: tools, expanded: $expanded)
                             }
                         }
                     }
@@ -171,6 +172,7 @@ struct ClipDetailView: View {
                 .padding(12)
             }
         }
+        .expandedPictures($expanded, pin: clip, store: store)
         .sheet(isPresented: $editing) { PinEditor(store: store, pins: [clip]) }
         .onChange(of: clip.uploaderHandle) { old, new in
             if handleText == (old ?? "") { handleText = new ?? "" }
@@ -198,6 +200,7 @@ private struct ArchivedMediaDetailCard: View {
     let pinID: UUID
     let media: ArchivedMedia
     let tools: Bool
+    @Binding var expanded: ArchivedMedia?
     @State private var image: NSImage?
     @State private var fileURL: URL?
     @State private var retries = 0
@@ -220,6 +223,7 @@ private struct ArchivedMediaDetailCard: View {
                     .frame(maxWidth: .infinity)
                     .frame(minHeight: 140, maxHeight: 280)
                     .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .onTapGesture { if media.kind == .image { expanded = media } }
             }
 
             if tools || (media.kind != .image && media.kind != .video) {

@@ -57,8 +57,10 @@ function quickSave() {
   }
   function post(article) {
     if (!social || !article) return;
-    for (const anchor of article.querySelectorAll("a[href]")) {
-      const url = new URL(anchor.href,location.href);
+    const anchors = [...article.querySelectorAll("a[href]")].filter(a=>a.closest("article")===article);
+    for (const anchor of anchors.sort((a,b)=>Number(!!b.querySelector("time"))-Number(!!a.querySelector("time")))) {
+      let url;
+      try { url = new URL(anchor.href,location.href); } catch { continue; }
       if (url.origin!==location.origin) continue;
       const path = url.pathname.match(/^\/(?:[\w]+\/status\/\d+|(?:p|reel)\/[\w-]+)(?=\/|$)/);
       if (path) return url.origin+path[0];
@@ -72,7 +74,8 @@ function quickSave() {
     location.href = destination + (link(source) && source!==url ? "&source="+encodeURIComponent(source) : "");
   }
   function pick(event) {
-    if (!event.isTrusted || !event.altKey) return;
+    if (!event.isTrusted || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (event.type === "click" && (event.button !== 0 || event.target.closest?.("button,input,textarea,[contenteditable=true]"))) return;
     const stack = document.elementsFromPoint(event.clientX,event.clientY);
     let element=stack.find(el=>el.matches("img, video"));
     if (!element) {
@@ -98,6 +101,7 @@ function quickSave() {
         }
       }
     }
+    if (event.type === "click" && !element && !background) return;
     const source=post((element || stack[0])?.closest("article")) || location.origin+location.pathname;
     const target=media || background || (element ? source : link(stack.find(el=>el.matches("a[href]"))?.href));
     if (!target) return;
@@ -105,9 +109,40 @@ function quickSave() {
     event.stopImmediatePropagation();
     launch(target,media || background ? source : undefined);
   }
-  let timer;
+  let timer, pendingShare, shareButton;
+  function trackShare(event) {
+    if (!event.isTrusted || event.target === shareButton) return;
+    shareButton?.remove();
+    pendingShare = undefined;
+    const trigger = event.target.closest?.('[data-testid="share"],[aria-label="Share post"],[aria-label="Share"]');
+    const url = post(trigger?.closest("article"));
+    if (url && url.includes("/status/")) {
+      pendingShare = { url, page: location.href, expires: Date.now()+2500,
+                       existing: new Set(document.querySelectorAll('[role="menu"]')) };
+    }
+  }
   function scan() {
     timer=undefined;
+    if (pendingShare && (Date.now()>pendingShare.expires || pendingShare.page!==location.href)) pendingShare=undefined;
+    if (pendingShare) {
+      const menu = [...document.querySelectorAll('[role="menu"]')].find(m=>!pendingShare.existing.has(m));
+      if (menu) {
+        const {url,page}=pendingShare;
+        pendingShare=undefined;
+        shareButton=document.createElement("button");
+        shareButton.type="button";
+        shareButton.setAttribute("role","menuitem");
+        shareButton.textContent="Save to myPins";
+        shareButton.style.cssText="display:block;width:100%;padding:12px 16px;cursor:pointer;text-align:left;background:transparent;color:inherit;border:0;font:600 15px system-ui";
+        shareButton.onclick=event=>{
+          event.preventDefault();
+          event.stopPropagation();
+          if (event.isTrusted && location.href===page) launch(url);
+          shareButton.remove();
+        };
+        menu.append(shareButton);
+      }
+    }
     for (const [node,button] of buttons) {
       if (!node.isConnected || !button.isConnected) { button.remove(); buttons.delete(node); }
     }
@@ -122,8 +157,9 @@ function quickSave() {
         event.stopPropagation();
         if (event.isTrusted) launch(post(article));
       };
-      const group=article.querySelector('[role="group"]');
-      (group || article).append(button);
+      const bookmark = article.querySelector('[data-testid="bookmark"],[data-testid="removeBookmark"]');
+      if (bookmark) bookmark.insertAdjacentElement("afterend",button);
+      else (article.querySelector('[role="group"]') || article).append(button);
       buttons.set(article,button);
     }
   }
@@ -131,17 +167,21 @@ function quickSave() {
   function escape(event) { if (event.key==="Escape") stop(); }
   function stop() {
     observer.disconnect();
+    shareButton?.remove();
+    document.removeEventListener("click",trackShare,true);
     clearTimeout(timer);
     for (const button of buttons.values()) button.remove();
     buttons.clear();
+    document.removeEventListener("click",pick,true);
     document.removeEventListener("contextmenu",pick,true);
     document.removeEventListener("keydown",escape,true);
     delete globalThis.myPinsQuickStop;
   }
   globalThis.myPinsQuickStop=stop;
+  document.addEventListener("click",pick,true);
   document.addEventListener("contextmenu",pick,true);
   document.addEventListener("keydown",escape,true);
-  if (social) { scan(); observer.observe(document.body,{childList:true,subtree:true}); }
+  if (social) { document.addEventListener("click",trackShare,true); scan(); observer.observe(document.body,{childList:true,subtree:true}); }
   return true;
 }
 
@@ -154,7 +194,7 @@ function pageTools(tab) {
   get("quick").onclick = async () => {
     try {
       await active();
-      message(await run(quickSave) ? "Option + right-click media to save. Press Esc to turn off." : "Quick Save is off.");
+      message(await run(quickSave) ? "Option + click or right-click media to save. Press Esc to turn off." : "Quick Save is off.");
     } catch { message("This page does not allow Quick Save."); }
   };
   get("target").onclick = async () => {

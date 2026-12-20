@@ -7,6 +7,19 @@ import UniformTypeIdentifiers
 
 @MainActor
 final class MobileLibrary: ObservableObject {
+    struct Decision: Identifiable {
+        let id: UUID
+        let host: String
+    }
+    @Published var decision: Decision?
+    private var choice: (UUID, CaptureMode)?
+
+    func choose(_ mode: CaptureMode, for id: UUID) {
+        choice = (id, mode)
+        decision = nil
+        Task { await drainInbox() }
+    }
+
     @Published var linkedID: UUID?
     @Published private(set) var store: ClipStore?
     @Published private(set) var pendingCount = 0
@@ -388,15 +401,29 @@ final class MobileLibrary: ObservableObject {
             for inbox in try inboxes() {
                 for directory in try IncomingPin.pending(in: inbox) {
                     let pin = try IncomingPin.read(from: directory)
-                    if !(await store.containsPin(withID: pin.id)) {
+                    let batch = pin.filename == nil ? pin.text.flatMap(ImportArguments.linkList) : nil
+                    let values = batch ?? [pin.text ?? Clip.clipboardFileURL]
+                    for (offset, input) in values.enumerated() {
+                        guard self.store === store, store.isUnlocked, !Task.isCancelled else { return }
+                        let id = ImportArguments.queuedID(pin.id, offset: offset)
+                        if await store.containsPin(withID: id) { continue }
                         let attachment = try attachment(for: pin, in: directory)
+                        let selected = choice?.0 == id ? choice?.1 : nil
+                        if selected == nil, attachment == nil, store.captureMode(for: input) == .ask {
+                            if decision == nil {
+                                decision = Decision(id: id, host: PostExtractor.normalizeInputURL(input)?.host ?? "")
+                            }
+                            return
+                        }
                         guard await store.savePost(
-                            rawURL: pin.text ?? Clip.clipboardFileURL, folder: pin.folder, attachedFile: attachment,
-                            archiveInBackground: true, pinID: pin.id
+                            rawURL: input, folder: pin.folder, attachedFile: attachment,
+                            archiveInBackground: batch == nil, pinID: id, captureChoice: selected,
+                            keepLinkOnFailure: batch != nil
                         ) != nil else {
                             error = store.lastError ?? "The pin is queued and will retry when iCloud Drive is available."
                             return
                         }
+                        if choice?.0 == id { choice = nil }
                     }
                     try FileManager.default.removeItem(at: directory)
                     pendingCount = max(0, pendingCount - 1)

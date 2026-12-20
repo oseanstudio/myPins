@@ -66,6 +66,12 @@ private struct MobileRootView: View {
                     ProgressView("Opening library…")
                 }
             }
+            .alert("Save as", isPresented: Binding(get: { library.decision != nil },
+                set: { if !$0 { library.decision = nil } }), presenting: library.decision) { decision in
+                ForEach([CaptureMode.media, .link, .both], id: \.self) { option in
+                    Button(LocalizedStringKey(option.rawValue)) { library.choose(option, for: decision.id) }
+                }
+            } message: { decision in Text(verbatim: decision.host) }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 #if LIVECONTAINER

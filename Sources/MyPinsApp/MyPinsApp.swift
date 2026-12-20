@@ -61,7 +61,7 @@ enum MyPinsEntryPoint {
         let application = NSApplication.shared
         let delegate = AppDelegate()
         application.delegate = delegate
-        application.setActivationPolicy(.accessory)
+        application.setActivationPolicy(UserDefaults.standard.bool(forKey: "keepDockIcon") ? .regular : .accessory)
         application.mainMenu = makeMainMenu()
         withExtendedLifetime(delegate) { application.run() }
     }
@@ -78,6 +78,7 @@ enum MyPinsEntryPoint {
         let fileItem = NSMenuItem()
         let fileMenu = NSMenu(title: "File")
         fileMenu.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        fileMenu.addItem(withTitle: AppLanguage.text("Minimize"), action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         fileItem.submenu = fileMenu
         menu.addItem(fileItem)
 
@@ -90,6 +91,8 @@ enum MyPinsEntryPoint {
         editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
         editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        let link = editMenu.addItem(withTitle: AppLanguage.text("Paste as Link"), action: #selector(AppDelegate.pasteAsLink(_:)), keyEquivalent: "v")
+        link.keyEquivalentModifierMask = [.option, .command]
         editItem.submenu = editMenu
         menu.addItem(editItem)
 
@@ -125,7 +128,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if !pins.isEmpty { libraryNavigation.renameSelection = pins }
     }
 
+    private var acceptsLink: Bool {
+        canEditLibrary && !libraryNavigation.showSettings && store?.selectedFilter != .trash
+    }
+
+    @objc func pasteAsLink(_ sender: Any?) {
+        guard acceptsLink, let store,
+              let raw = NSPasteboard.general.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !raw.contains(where: \.isWhitespace),
+              let url = try? ImportArguments.webBatch([raw], digest: nil, clipboard: nil).first else {
+            NSSound.beep()
+            return
+        }
+        let folder = store.selectedFolder
+        Task {
+            guard acceptsLink, self.store === store else { return }
+            _ = await store.savePost(rawURL: url.absoluteString, folder: folder, captureChoice: .link)
+        }
+    }
+
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(pasteAsLink(_:)) { return acceptsLink }
         if item.action == #selector(renamePins(_:)) { return !renameTargets.isEmpty }
         let redo = item.action == #selector(redo(_:))
         guard redo || item.action == #selector(undo(_:)) else { return true }
@@ -444,6 +467,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         menu.delegate = self
         let entries: [(String, Selector)] = [
             ("Open Library", #selector(openLibraryFromMenu(_:))),
+            (UserDefaults.standard.bool(forKey: "keepDockIcon") ? "Hide Dock Icon When Closed" : "Keep in Dock", #selector(toggleDock(_:))),
             ("Settings…", #selector(openSettingsFromMenu(_:))),
             ("Check for Updates…", #selector(checkForUpdates(_:)))
         ]
@@ -461,6 +485,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             if let key = item.representedObject as? String { item.title = AppLanguage.text(key) }
         }
         popover?.performClose(nil)
+    }
+
+    @objc private func toggleDock(_ sender: Any?) {
+        let keep = !UserDefaults.standard.bool(forKey: "keepDockIcon")
+        UserDefaults.standard.set(keep, forKey: "keepDockIcon")
+        NSApp.setActivationPolicy(keep || mainWindow != nil ? .regular : .accessory)
     }
 
     @objc private func openLibraryFromMenu(_ sender: Any?) {
@@ -577,7 +607,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func windowWillClose(_ notification: Notification) {
         guard let window = notification.object as? NSWindow, window === mainWindow else { return }
         mainWindow = nil
-        NSApp.setActivationPolicy(.accessory)
+        if !UserDefaults.standard.bool(forKey: "keepDockIcon") { NSApp.setActivationPolicy(.accessory) }
     }
 }
 

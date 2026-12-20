@@ -151,7 +151,7 @@ final class PinCaptureDraft: ObservableObject {
             case .text(let text):
                 let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !trimmed.isEmpty else { continue }
-                url = PostExtractor.normalizeInputURL(trimmed)?.absoluteString ?? trimmed
+                url = ImportArguments.linkList(trimmed) == nil ? (PostExtractor.normalizeInputURL(trimmed)?.absoluteString ?? trimmed) : trimmed
                 return true
             case .image(let data):
                 guard let image = NSBitmapImageRep(data: data),
@@ -301,6 +301,28 @@ final class PinCaptureDraft: ObservableObject {
             .filter { !$0.isEmpty }
         let capturedNotes = notes
         let capturedFolder = destination
+        if attachment == nil, let links = ImportArguments.linkList(rawURL) {
+            let root = store.vaultStatus?.vaultURL
+            isSaving = true
+            Task {
+                defer { isSaving = false }
+                var pending = links[...]
+                for link in links {
+                    guard store.isUnlocked, store.vaultStatus?.vaultURL == root, !Task.isCancelled else { break }
+                    pasteFeedback = "Saving \(links.count - pending.count + 1) of \(links.count)"
+                    guard await store.savePost(rawURL: link, manualHandle: manualHandle, tags: parsedTags,
+                                               notes: capturedNotes, folder: capturedFolder, keepLinkOnFailure: true) != nil else { break }
+                    pending = pending.dropFirst()
+                }
+                guard store.vaultStatus?.vaultURL == root, store.isUnlocked else { return }
+                if url.trimmingCharacters(in: .whitespacesAndNewlines) == rawURL {
+                    if pending.isEmpty { clear() } else { url = pending.joined(separator: "\n") }
+                }
+                pasteFeedback = "\(links.count - pending.count) of \(links.count) saved"
+                if pending.count < links.count { basicClips.requestSync(using: store) }
+            }
+            return
+        }
         isSaving = true
 
         Task {
@@ -325,7 +347,7 @@ final class PinCaptureDraft: ObservableObject {
         previewTask?.cancel()
         store.clearPreview()
         let trimmed = url.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard PostExtractor.normalizeInputURL(trimmed) != nil else { return }
+        guard ImportArguments.linkList(trimmed) == nil, PostExtractor.normalizeInputURL(trimmed) != nil else { return }
         previewTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(180))
             guard let self, !Task.isCancelled, !store.isBusy else { return }

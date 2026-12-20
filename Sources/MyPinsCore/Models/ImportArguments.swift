@@ -3,6 +3,32 @@ import Foundation
 import ImageIO
 
 public enum ImportArguments {
+    /// Only expand an explicit list. Prose containing links is not a batch request.
+    public static func linkList(_ input: String) -> [String]? {
+        guard input.utf8.count <= 1_048_576, input.contains("://") else { return nil }
+        let tokens = input.split(whereSeparator: \.isWhitespace)
+        guard tokens.count > 1 else { return nil }
+        var seen = Set<String>(), links = [String]()
+        for token in tokens {
+            let raw = String(token)
+            guard raw.utf8.count < 16384, let url = URL(string: raw),
+                  ["https", "http"].contains(url.scheme?.lowercased() ?? ""),
+                  url.host?.isEmpty == false, url.user == nil, url.password == nil else { return nil }
+            if seen.insert(url.absoluteString).inserted { links.append(url.absoluteString) }
+        }
+        return links
+    }
+
+    /// A queued paste may be retried after a lock, cancellation or app restart.
+    public static func queuedID(_ parent: UUID, offset: Int) -> UUID {
+        precondition(offset >= 0 && offset <= 1_048_576)
+        var bytes = parent.uuid
+        bytes.13 ^= UInt8(truncatingIfNeeded: offset >> 16)
+        bytes.14 ^= UInt8(truncatingIfNeeded: offset >> 8)
+        bytes.15 ^= UInt8(truncatingIfNeeded: offset)
+        return UUID(uuid: bytes)
+    }
+
     public static func screenshot(_ request: URL, clipboard: String?) throws -> (page: URL, image: PinAttachment) {
         let invalid = CocoaError(.fileReadCorruptFile)
         let prefix = "data:image/png;base64,"

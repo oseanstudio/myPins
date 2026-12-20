@@ -506,6 +506,13 @@ public actor SearchIndex {
         ids.compactMap { indexed?[$0] }.filter { !$0.isArchived && $0.trashedAt == nil }
     }
 
+    func savedLink(_ url: String, linkOnly: Bool) -> Clip? {
+        indexed?.values.filter {
+            $0.trashedAt == nil && !$0.isArchived && $0.url == url &&
+                (linkOnly ? $0.media.isEmpty && $0.archiveStatus != .partial : $0.linkAppearance != .title || !$0.media.isEmpty)
+        }.min { $0.savedAt < $1.savedAt }
+    }
+
     func matchingFile(_ hash: String) -> UUID? {
         indexed?.values.filter { !$0.isArchived && LibraryInventory.identity($0) == "file:" + hash }
             .min { $0.savedAt < $1.savedAt }?.id

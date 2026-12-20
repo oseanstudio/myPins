@@ -11,12 +11,13 @@ import QuickLook
 private struct PinPreview: ViewModifier {
     @ObservedObject var store: ClipStore
     @Binding var requested: UUID?
+    @State private var files = [URL]()
     @State private var file: URL?
     @State private var text: Clip?
 
     func body(content: Content) -> some View {
         content
-            .quickLookPreview($file)
+            .quickLookPreview($file, in: files)
             .sheet(item: $text) { clip in
                 NavigationStack {
                     ScrollView {
@@ -39,15 +40,21 @@ private struct PinPreview: ViewModifier {
                 guard let id = requested else { return }
                 defer { if requested == id && !Task.isCancelled { requested = nil } }
                 guard let pin = store.clips.first(where: { $0.id == id }), store.isUnlocked else { return }
-                if let first = pin.media.first {
-                    let result = await store.decryptedMediaTempURL(for: first)
+                if pin.media.isEmpty { text = pin; return }
+                var urls = [URL]()
+                for attachment in pin.media {
                     guard !Task.isCancelled, store.isUnlocked, requested == id else { return }
-                    if let result { file = result }
-                    else { store.lastError = "This attachment is unavailable for Quick Look." }
-                } else { text = pin }
+                    if let url = await store.decryptedMediaTempURL(for: attachment), !urls.contains(url) {
+                        urls.append(url)
+                    }
+                }
+                guard !Task.isCancelled, store.isUnlocked, requested == id else { return }
+                files = urls
+                file = urls.first
+                if urls.isEmpty { store.lastError = "This attachment is unavailable for Quick Look." }
             }
             .onChange(of: store.isUnlocked) { _, unlocked in
-                if !unlocked { requested = nil; text = nil; file = nil }
+                if !unlocked { requested = nil; text = nil; file = nil; files = [] }
             }
             .onDisappear { requested = nil }
     }

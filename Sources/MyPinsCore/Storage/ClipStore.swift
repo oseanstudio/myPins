@@ -671,6 +671,8 @@ public final class ClipStore: ObservableObject {
         let trimmed = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let inputURL = PostExtractor.normalizeInputURL(trimmed) else { return }
 
+        let rule = captureMode(for: trimmed)
+        guard rule != .link, rule != .ask else { return }
         activePreviewInputURL = inputURL
         isPreviewLoading = true
         lastError = nil
@@ -733,6 +735,35 @@ public final class ClipStore: ObservableObject {
         await indexSavedClip(clip, in: vault)
     }
 
+    func addSamples(_ gallery: SampleGallery,
+                    fetch: (SampleGallery.Work) async throws -> Data = SampleGallery.fetch) async throws -> Int {
+        guard let vault, isUnlocked, !isBusy else { throw NoteIssue.unavailable }
+        isBusy = true
+        defer { isBusy = false }
+        let existing = Set(try await vault.loadAllClips().filter { $0.trashedAt == nil }.map(\.url))
+        var downloads: [(SampleGallery.Work, Data)] = []
+        for work in gallery.works where !existing.contains(work.source) {
+            downloads.append((work, try await fetch(work)))
+        }
+        guard !downloads.isEmpty else { return 0 }
+        var pins: [Clip] = []
+        for (work, bytes) in downloads {
+            guard self.vault === vault, isUnlocked else { throw NoteIssue.unavailable }
+            let file = try await vault.storeMedia(data: bytes, originalURL: work.image.absoluteString,
+                mimeType: "image/jpeg", kind: .image, altText: work.title, originalFilename: "Met-\(work.id).jpg")
+            pins.append(Clip(url: work.source, title: work.title, uploaderDisplayName: work.artist,
+                             platform: "The Met", media: [file], archiveStatus: .complete,
+                             folder: AppLanguage.text(gallery.rawValue)))
+        }
+        guard self.vault === vault, isUnlocked else { throw NoteIssue.unavailable }
+        vaultRevision += 1
+        try await vault.insertSamples(pins)
+        guard self.vault === vault, isUnlocked else { throw NoteIssue.unavailable }
+        history.record(LibraryEdit(title: "Sample Collections", pins: pins.map(PinEdit.added)))
+        for pin in pins where self.vault === vault { await indexSavedClip(pin, in: vault) }
+        return pins.count
+    }
+
     public func savePost(
         rawURL: String,
         manualHandle: String? = nil,
@@ -745,6 +776,8 @@ public final class ClipStore: ObservableObject {
         archiveInBackground: Bool = false,
         sourcePage: URL? = nil,
         pinID: UUID = UUID(),
+        captureChoice: CaptureMode? = nil,
+        keepLinkOnFailure: Bool = false,
         archiveFinished: (@MainActor (Clip?) -> Void)? = nil
     ) async -> Clip? {
         guard !isBusy, let vault else { return nil }
@@ -768,6 +801,31 @@ public final class ClipStore: ObservableObject {
 
             let input = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
             let normalizedInput = PostExtractor.normalizeInputURL(input)
+            var requested = attachment == nil ? (captureChoice ?? captureMode(for: input)) : .media
+            #if os(macOS)
+            if requested == .ask, let normalizedInput, NSApp != nil {
+                let prompt = NSAlert()
+                prompt.messageText = AppLanguage.text("Save as")
+                prompt.informativeText = normalizedInput.host ?? ""
+                let choices: [CaptureMode] = [.media, .link, .both]
+                for choice in choices { prompt.addButton(withTitle: AppLanguage.text(choice.rawValue)) }
+                prompt.addButton(withTitle: AppLanguage.text("Cancel")).keyEquivalent = "\u{1b}"
+                let index = prompt.runModal().rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+                guard choices.indices.contains(index), self.vault === vault, isUnlocked else { return nil }
+                requested = choices[index]
+            }
+            #endif
+            // Unattended imports must not download content awaiting a user decision.
+            let rule: CaptureMode = requested == .ask ? .link : requested
+            if let normalizedInput, attachment == nil, rule != .both, notes.isEmpty, manualHandle == nil,
+               appearance.bool(forKey: "reuseWebLinks"),
+               let original = await searchIndex.savedLink(normalizedInput.absoluteString, linkOnly: rule == .link),
+               self.vault === vault, isUnlocked {
+                let reused = try await reuse(original, folder: canonicalFolder(folder), tags: tags,
+                                             sources: sourcePage.map { [$0.absoluteString] } ?? [], in: vault)
+                archiveFinished?(reused)
+                return reused
+            }
             let preview = activePreview.flatMap { candidate -> LivePostPreview? in
                 guard let normalizedInput,
                       normalizedInput == activePreviewInputURL || normalizedInput.absoluteString == candidate.draft.url
@@ -787,13 +845,19 @@ public final class ClipStore: ObservableObject {
                     publishedAt: nil, mediaCandidates: [], archiveStatus: .complete
                 )
                 statusMessage = "Encrypting attachment…"
-            } else if let normalizedInput, archiveInBackground {
+            } else if let normalizedInput, rule == .link {
+                draft = PostExtractor.linkOnlyDraft(for: normalizedInput)
+            } else if let normalizedInput, archiveInBackground, rule != .both {
                 draft = preview?.draft ?? PostExtractor.linkOnlyDraft(for: normalizedInput)
                 deferredURL = normalizedInput
             } else if let preview {
                 draft = preview.draft
                 statusMessage = "Encrypting media & post to vault…"
                 archivedMedia = await archivePreviewMedia(preview, in: vault)
+            } else if let normalizedInput, rule == .both || keepLinkOnFailure {
+                draft = (try? await extractor.extractPost(from: rawURL, options: options))
+                    ?? PostExtractor.linkOnlyDraft(for: normalizedInput)
+                archivedMedia = await extractor.downloadAndEncryptMedia(candidates: draft.mediaCandidates, into: vault, options: options)
             } else if archiveInBackground, normalizedInput == nil, !input.isEmpty {
                 draft = ExtractedPostDraft(
                     url: Clip.clipboardTextURL, title: "", postText: input, rawExtractedText: input,
@@ -857,39 +921,38 @@ public final class ClipStore: ObservableObject {
                ["http","https"].contains(sourcePage.scheme?.lowercased()), sourcePage.user == nil, sourcePage.password == nil {
                 record.sourceLinks = [sourcePage.absoluteString]
             }
+            if rule == .link { record.linkAppearance = .title }
             let clip = record
 
             if appearance.bool(forKey: "reuseLocalFiles"), notes.isEmpty, chosenHandle == nil,
                clip.url == Clip.clipboardImageURL || clip.url == Clip.clipboardFileURL,
                let hash = clip.media.first?.sha256, let id = await searchIndex.matchingFile(hash),
-               self.vault === vault, isUnlocked,
-               let reused = try await vault.editClip(id: id, { current in
-                   guard LibraryInventory.identity(current) == "file:" + hash, !current.isArchived else {
-                       throw CocoaError(.fileReadUnknown)
-                   }
-                   if let folder = clip.folder, !current.paths.contains(folder) {
-                       if current.folder == nil { current.folder = folder }
-                       else { current.additionalFolders = (current.additionalFolders ?? []) + [folder] }
-                   }
-                   for tag in clip.tags where !current.tags.contains(tag) { current.tags.append(tag) }
-                   for source in clip.sourceLinks ?? [] where current.sourceLinks?.contains(source) != true {
-                       current.sourceLinks = (current.sourceLinks ?? []) + [source]
-                   }
-               }) {
-                guard self.vault === vault, isUnlocked else { return nil }
-                clearPreview()
-                await indexSavedClip(reused, in: vault)
+               let existing = await searchIndex.activePins([id]).first,
+               LibraryInventory.identity(existing) == "file:" + hash,
+               self.vault === vault, isUnlocked {
+                let reused = try await reuse(existing, folder: clip.folder, tags: clip.tags,
+                                             sources: clip.sourceLinks ?? [], in: vault)
+                archiveFinished?(reused)
                 return reused
             }
-            try await vault.saveClip(clip)
+            var companion: Clip?
+            if rule == .both, !archivedMedia.isEmpty, normalizedInput != nil {
+                var card = Clip(url: clip.url, title: clip.displayTitle, platform: clip.platform,
+                                tags: clip.tags, archiveStatus: .offlineLinkOnly, folder: clip.folder)
+                card.linkAppearance = .title
+                companion = card
+            }
+            guard self.vault === vault, isUnlocked else { throw NoteIssue.unavailable }
+            try await vault.saveCapture(clip, companion: companion)
             if self.vault === vault {
-                history.record(LibraryEdit(title: "Add Pin", pins: [.added(clip)]))
+                history.record(LibraryEdit(title: "Add Pin", pins: ([clip] + [companion].compactMap { $0 }).map(PinEdit.added)))
+                if let companion { await indexSavedClip(companion, in: vault) }
                 clearPreview()
                 #if os(macOS)
                 await refreshBoard(vault, ids: [clip.id])
                 #endif
                 await indexSavedClip(clip, in: vault)
-                if self.vault === vault && deferredURL == nil { scheduleSnapshot(clip) }
+                if self.vault === vault && deferredURL == nil && rule != .link { scheduleSnapshot(clip) }
             }
             if let url = deferredURL {
                 pendingArchives += 1
@@ -905,6 +968,30 @@ public final class ClipStore: ObservableObject {
             self.lastError = error.localizedDescription
             return nil
         }
+    }
+
+    private func reuse(_ original: Clip, folder: String?, tags: [String], sources: [String],
+                       in vault: EncryptedVault) async throws -> Clip {
+        var copy = original
+        if let folder, !copy.paths.contains(folder) {
+            if copy.folder == nil { copy.folder = folder }
+            else { copy.additionalFolders = (copy.additionalFolders ?? []) + [folder] }
+        }
+        for tag in tags.map({ $0.trimmingCharacters(in: .whitespacesAndNewlines) })
+            where !tag.isEmpty && !copy.tags.contains(tag) { copy.tags.append(tag) }
+        for source in sources where source != copy.url && copy.sourceLinks?.contains(source) != true {
+            guard let url = URL(string: source), ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+                  url.host != nil, url.user == nil, url.password == nil else { continue }
+            copy.sourceLinks = (copy.sourceLinks ?? []) + [source]
+        }
+        clearPreview()
+        guard copy != original else { return original }
+        let edit = LibraryEdit(title: "Update Pin", pins: [.init(before: original, after: copy)])
+        guard let result = try await vault.replay(edit, redo: true, requireActive: true).first,
+              self.vault === vault, isUnlocked else { throw NoteIssue.unavailable }
+        history.record(edit)
+        await indexSavedClip(result, in: vault)
+        return result
     }
 
     public func containsPin(withID id: UUID) async -> Bool {

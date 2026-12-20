@@ -41,6 +41,13 @@ async function quickSaveFeed(page) {
     new URL(await page.evaluate(() => window.captured)).searchParams.get("url"),
     "https://x.com/artist/status/123",
   );
+  await page.locator("img").click({ modifiers: ["Alt"] });
+  assert.equal(new URL(await page.evaluate(() => window.captured)).searchParams.get("url"), "https://images.example/pic.jpg");
+  await page.evaluate(() => {
+    window.captured = null;
+    document.querySelector("img").dispatchEvent(new MouseEvent("click", { bubbles: true, altKey: true }));
+  });
+  assert.equal(await page.evaluate(() => window.captured), null);
   await page.locator("img").click({ button: "right", modifiers: ["Alt"] });
   const target = new URL(await page.evaluate(() => window.captured));
   assert.equal(
@@ -51,6 +58,16 @@ async function quickSaveFeed(page) {
     target.searchParams.get("source"),
     "https://x.com/artist/status/123",
   );
+  await page.evaluate(() => {
+    window.captured = null;
+    const article = document.querySelector("article");
+    article.insertAdjacentHTML("afterbegin", '<a href="/someone/status/999">Quote</a><button aria-label="Share">Share</button>');
+    article.querySelector('a[href*="123"]').innerHTML="<time>Today</time>";
+    article.querySelector("button").onclick=()=>document.body.insertAdjacentHTML("beforeend",'<div role="menu"></div>');
+  });
+  await page.getByRole("button", {name:"Share",exact:true}).click();
+  await page.getByRole("menuitem", {name:"Save to myPins"}).click();
+  assert.equal(new URL(await page.evaluate(()=>window.captured)).searchParams.get("url"),"https://x.com/artist/status/123");
   const bounds = await page.locator("img").boundingBox();
   await page.locator("img").evaluate(img => {
     img.style.pointerEvents = "none";
@@ -78,7 +95,8 @@ async function quickSaveFeed(page) {
   );
   await page.getByText("Save to myPins").nth(1).waitFor({ timeout: 2000 });
   await page.keyboard.press("Escape");
-  assert.equal(await page.locator("button").count(), 0);
+  assert.equal(await page.getByText("Save to myPins").count(), 0);
+  assert.equal(await page.locator("button[aria-label=Share]").count(), 1);
 }
 
 async function selectionAndCrop(page) {

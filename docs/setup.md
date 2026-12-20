@@ -62,7 +62,7 @@ On Mac, the layout menu offers **Always Play Videos and GIFs** and **Sound on Ho
 
 Save a direct HLS link or a page with an exposed on-demand playlist. myPins downloads supported unencrypted presentations when saving, including MPEG-TS and fragmented MP4 with separate audio. It stores the resulting MP4 in the encrypted library. Live broadcasts, protected streams, discontinuities and oversized media are skipped. A saved source link is not proof that a video was archived.
 
-Choose **Quick Save** in the browser toolbar to enable Option-right-click for media on the current page. On supported X and Instagram posts, a save button appears in the feed. Option-right-click an image to keep its source page with the media. Press Escape or reload to remove the controls. This uses the existing active-tab permission.
+Choose **Quick Save** in the browser toolbar to enable Option-click or Option-right-click for media on the current page. On supported X and Instagram posts, a save button appears in the feed. Option-right-click an image to keep its source page with the media. Press Escape or reload to remove the controls. This uses the existing active-tab permission.
 
 The browser picker can list public playlists for blob-backed players. Right-click selected text to copy it and confirm a new note in myPins. Only the source URL and a digest travel in the app link.
 
@@ -315,3 +315,15 @@ Right-click a pin on Mac or hold it on iPhone or iPad and choose **Share Pins…
 Each attached file is included once. Pins without attachments contribute their web address or the text of a saved note. Check the file count before sending, especially when offline. **Reference for Agent** copies a single line of JSON with pin IDs, item links, short titles and web addresses. **Share References** is separate and can include personal annotations and tags.
 
 When you save a web link from the extension, myPins confirms whether it archived media or only saved the link. Batch imports show the number of attached files before closing.
+
+## Capture and viewing in 0.6.31
+
+Open Library and Capture in Settings (under Advanced on Mac). Choose a default for each supported service. Link keeps a web address without archiving the page. Both adds a separate link card when media can be saved. Ask prompts for a choice during interactive saves. Enable reuse to file an existing pin in another collection. A new note or author on a pasted link still makes a separate pin.
+
+Paste several web addresses separated by spaces or newlines to pin them individually. On Mac, use Edit → Paste as Link (⌥⌘V) with the library focused for one address. ⌘M minimizes the window. Right-click the menu bar icon to keep myPins in the Dock when the library closes.
+
+Quick Save only runs on the current page. Option-click an image or use the Save to myPins action beside a supported post or in its X Share menu. The Mac app confirms external capture requests. Escape turns off Quick Save.
+
+Tap or click a still image in pin details to enlarge it. Use the mode picker, pinch to zoom or drag to pan. Z toggles actual pixel size and F toggles Fill. Very large images use a reduced resolution preview.
+
+Sample Collections in Library and Capture downloads either three landscapes or three Japanese prints from [The Met Open Access collection](https://www.metmuseum.org/art/collection). Each work links to its museum record. Undo removes the newly added samples together.
