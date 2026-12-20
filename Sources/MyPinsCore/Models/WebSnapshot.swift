@@ -55,7 +55,7 @@ enum WebSnapshot {
     static func eligible(_ pin: Clip, style: LinkAppearance) -> Bool {
         guard !pin.isArchived, pin.savedSnapshot == nil, (pin.linkAppearance ?? style) == .snapshot,
               let url = link(pin), permits(url),
-              !["jpg","jpeg","png","gif","webp","avif","heic","svg","mp4","webm","mov","m4v","mp3","pdf","zip","dmg","ipa","m3u8"].contains(url.pathExtension.lowercased())
+              !["jpg","jpeg","png","gif","webp","avif","heic","svg","mp4","webm","mov","m4v","mp3","pdf","zip","dmg","ipa","m3u8","mpd"].contains(url.pathExtension.lowercased())
               else { return false }
         return true
     }

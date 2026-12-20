@@ -23,7 +23,24 @@ api.runtime.onInstalled.addListener(() => {
 });
 api.contextMenus.onClicked.addListener(async (info,tab) => {
   if (info.menuItemId === "mypins") {
-    send(info.srcUrl?.startsWith("blob:") ? info.pageUrl : info.srcUrl || info.linkUrl || info.pageUrl, info.srcUrl ? info.pageUrl : undefined);
+    let target = info.srcUrl || info.linkUrl || info.pageUrl;
+    if (info.srcUrl?.startsWith("blob:")) {
+      target = info.pageUrl;
+      try {
+        const [{result}] = await api.scripting.executeScript({
+          target:{tabId:tab.id}, args:[info.srcUrl,info.pageUrl],
+          func:(blob,page)=>{
+            if (location.href !== page) return;
+            const movie = [...document.querySelectorAll("video")].find(el=>el.currentSrc===blob);
+            if (!movie || movie.mediaKeys) return;
+            return [...movie.querySelectorAll("source[src]")].map(el=>el.src)
+              .find(url=>/^https?:\/\/[^?#]+\.(?:mp4|mov|m4v|m3u8|mpd)$/i.test(url));
+          }
+        });
+        if (result) target = result;
+      } catch {} // A frame without activeTab access still has its page link.
+    }
+    send(target, info.srcUrl ? info.pageUrl : undefined);
     return;
   }
   if (info.menuItemId !== "mypins-note" || !info.selectionText?.trim() || !tab?.id) return;

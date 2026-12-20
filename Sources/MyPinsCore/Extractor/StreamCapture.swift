@@ -1,7 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
 
-final class StreamRedirects: NSObject, URLSessionTaskDelegate {
+final class StreamRedirects: NSObject, URLSessionDownloadDelegate {
+    let maximum: Int64
+    init(maximum: Int) { self.maximum = Int64(maximum) }
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
+                    didFinishDownloadingTo location: URL) {}
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
+                    totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+        if totalBytesWritten > maximum || totalBytesExpectedToWrite > maximum { downloadTask.cancel() }
+    }
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
         guard let from = response.url, let to = request.url,
@@ -18,7 +26,7 @@ struct StreamCapture: Sendable {
     let limit: Int
 
     static func isPlaylist(_ response: HTTPResponseData) -> Bool {
-        response.data.starts(with: "#EXTM3U".utf8) || response.finalURL.pathExtension.lowercased() == "m3u8" ||
+        DASHManifest.matches(response) || response.data.starts(with: "#EXTM3U".utf8) || response.finalURL.pathExtension.lowercased() == "m3u8" ||
             response.mimeType?.lowercased().contains("mpegurl") == true
     }
 
@@ -68,7 +76,7 @@ struct StreamCapture: Sendable {
         return lines
     }
 
-    private func fetch(_ url: URL, range: Range<Int>? = nil, maximum: Int) async throws -> HTTPResponseData {
+    func fetch(_ url: URL, range: Range<Int>? = nil, maximum: Int) async throws -> HTTPResponseData {
         try Task.checkCancellation()
         guard maximum > 0, (range?.count ?? 0) <= maximum else { throw StreamError.tooLarge }
         var headers = ["Accept-Encoding":"identity"]
@@ -151,6 +159,7 @@ struct StreamCapture: Sendable {
     }
 
     func movie(_ root: HTTPResponseData) async throws -> Data {
+        if DASHManifest.matches(root) { return try await dashMovie(root) }
         let lines = try Self.lines(root)
         var variants: [(rate: Int, path: String, group: String?)] = []
         var audio: [String:String] = [:]

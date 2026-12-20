@@ -21,20 +21,20 @@ const chrome = {
   scripting:{executeScript:async({func})=>[{result:func()}]}
 };
 async function run() {
-  const performance={getEntriesByType:()=>["master.m3u8","master.m3u8","manifest.m3u8?token=private","segment.ts"].map(name=>({name:"https://example.org/"+name}))};
+  const performance={getEntriesByType:()=>["master.m3u8","master.m3u8","static.mpd","private.mpd?token=secret","manifest.m3u8?token=private","segment.ts"].map(name=>({name:"https://example.org/"+name}))};
   const env=vm.createContext({chrome,document,URL,performance});
   for (const file of ["tools.js","picker.js"]) await vm.runInContext(fs.readFileSync(path.join(__dirname,"../Browser",file),"utf8"),env);
-  assert.equal(buttons.length,27);
+  assert.equal(buttons.length,28);
   controls.pick.onclick();
   await controls.save.onclick();
   assert.equal(sent[0].searchParams.get("source"),"https://example.org/");
-  assert.equal(sent[0].searchParams.getAll("url").length,27);
+  assert.equal(sent[0].searchParams.getAll("url").length,28);
   controls.filter.value = "video";
   controls.filter.onchange();
   assert.equal(controls.save.disabled,true);
   controls.pick.onclick();
   await controls.save.onclick();
-  assert.deepEqual(sent[1].searchParams.getAll("url"),["https://example.org/movie.mp4","https://example.org/master.m3u8"]);
+  assert.deepEqual(sent[1].searchParams.getAll("url"),["https://example.org/movie.mp4","https://example.org/master.m3u8","https://example.org/static.mpd"]);
   controls.filter.value = "large";
   controls.filter.onchange();
   controls.pick.onclick();
@@ -106,6 +106,17 @@ async function run() {
   assert.equal(sent.at(-1).searchParams.get("source"),page);
   await click({menuItemId:"mypins",pageUrl:"https://user:pass@example.org",srcUrl:"https://images.example/art.jpg"},{id:2});
   assert.equal(sent.at(-1).searchParams.has("source"),false);
+  const movie = {currentSrc:"blob:https://example.org/key",querySelectorAll:()=>[
+    {src:"https://example.org/private.mpd?token=secret"},{src:"https://example.org/demo.mpd"}
+  ]};
+  menu.document.querySelectorAll=()=>[movie];
+  const videoClick = {menuItemId:"mypins",pageUrl:page,srcUrl:movie.currentSrc};
+  await click(videoClick,{id:2});
+  assert.equal(sent.at(-1).searchParams.get("url"),"https://example.org/demo.mpd");
+  assert.equal(sent.at(-1).searchParams.get("source"),page);
+  movie.mediaKeys={};
+  await click(videoClick,{id:2});
+  assert.equal(sent.at(-1).searchParams.get("url"),page);
   const note={menuItemId:"mypins-note",selectionText:" First \n \n\nLast ",pageUrl:page};
   await click(note,{id:2});
   assert.equal(copiedText,"First\n\nLast");

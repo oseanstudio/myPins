@@ -402,6 +402,8 @@ public final class ClipStore: ObservableObject {
         selecting = false
         clips = []
         clearMatches()
+        retryTask?.cancel()
+        retryTask = nil
         originalOrder = []; isShuffled = false
         sidebarCounts = SidebarCounts()
         stackPath = []; stackChildren = []; similarPin = nil
@@ -468,7 +470,10 @@ public final class ClipStore: ObservableObject {
                 self.lastError = nil
                 await refreshBoard(vault, ids: allClips.map(\.id))
                 await refreshInk(vault)
-                if self.vault === vault { indexResidentImages(allClips, in: vault) }
+                if self.vault === vault {
+                    scheduleRetries()
+                    indexResidentImages(allClips, in: vault)
+                }
             } catch {
                 if self.vault === vault, revision == vaultRevision { self.lastError = error.localizedDescription }
             }
@@ -488,6 +493,8 @@ public final class ClipStore: ObservableObject {
             galleryMemory.clear()
             self.clips = []
             clearMatches()
+            retryTask?.cancel()
+            retryTask = nil
             originalOrder = []; isShuffled = false
             self.stackPath = []; self.stackChildren = []; self.similarPin = nil
             self.recentClips = []
@@ -1054,7 +1061,9 @@ public final class ClipStore: ObservableObject {
                 await refreshBoard(vault, ids: [clip.id])
                 #endif
                 await indexSavedClip(clip, in: vault)
-                if self.vault === vault && deferredURL == nil && rule != .link { scheduleSnapshot(clip) }
+                if self.vault === vault && deferredURL == nil && rule != .link {
+                    finishCapture(clip, draft: draft)
+                }
             }
             if let url = deferredURL {
                 pendingArchives += 1
@@ -1178,12 +1187,98 @@ public final class ClipStore: ObservableObject {
                 clip.archiveStatus = clip.media.isEmpty ? draft.archiveStatus : .complete
             }), self.vault === vault else { return nil }
             await indexSavedClip(updated, in: vault)
-            if self.vault === vault { scheduleSnapshot(updated) }
+            if self.vault === vault { finishCapture(updated, draft: draft) }
             return updated
         } catch {
             if self.vault === vault { self.lastError = "Pin saved. Media archiving failed. \(error.localizedDescription)" }
             return nil
         }
+    }
+
+    private var retryTask: Task<Void, Never>?
+
+    private func finishCapture(_ clip: Clip, draft: ExtractedPostDraft) {
+        guard !draft.retrySuppressed else { return }
+        guard let date = draft.retryAfter, clip.media.isEmpty, let url = URL(string: clip.url),
+              CaptureService.match(url) == .instagram else {
+            scheduleSnapshot(clip)
+            return
+        }
+        var jobs = CaptureRetry.load(appearance).filter { $0.id != clip.id }
+        for i in jobs.indices { jobs[i].date = max(jobs[i].date, date) }
+        jobs.append(CaptureRetry(clip, after: date))
+        CaptureRetry.save(jobs, to: appearance)
+        retryTask?.cancel()
+        retryTask = nil
+        scheduleRetries()
+    }
+
+    private func scheduleRetries() {
+        guard retryTask == nil, isUnlocked, let source = vault,
+              let date = CaptureRetry.load(appearance).map(\.date).min() else { return }
+        retryTask = Task(priority: .utility) { [weak self, weak source] in
+            do { try await Task.sleep(for: .seconds(max(0, date.timeIntervalSinceNow))) }
+            catch { return }
+            guard let self, let source, self.vault === source, !Task.isCancelled else { return }
+            await self.retryDueCapture()
+            guard !Task.isCancelled, self.vault === source else { return }
+            self.retryTask = nil
+            self.scheduleRetries()
+        }
+    }
+
+    func retryDueCapture(now: Date = Date()) async {
+        guard let source = vault, isUnlocked, !Task.isCancelled else { return }
+        let defaults = appearance
+        var jobs = CaptureRetry.load(defaults)
+        guard let i = jobs.indices.min(by: { jobs[$0].date < jobs[$1].date }), jobs[i].date <= now else { return }
+        var job = jobs.remove(at: i)
+        // Space out a batch of saved posts even after a long suspension.
+        for i in jobs.indices { jobs[i].date = max(jobs[i].date, now.addingTimeInterval(60)) }
+        job.attempts += 1
+        job.date = now.addingTimeInterval(job.attempts == 1 ? 1800 : 7200)
+        if job.attempts < 3 { jobs.append(job) }
+        CaptureRetry.save(jobs, to: defaults)
+        let current = job
+        func complete() {
+            CaptureRetry.save(CaptureRetry.load(defaults).filter { $0.id != current.id }, to: defaults)
+        }
+        guard let pin = await searchIndex.activePins([job.id]).first, job.matches(pin),
+              let url = URL(string: pin.url), CaptureService.match(url) == .instagram,
+              captureMode(for: pin.url) != .link else { complete(); return }
+        guard vault === source, isUnlocked, !Task.isCancelled else { return }
+        let options = ExtractionOptions(maxImagesPerPost: preferences.maxImagesPerPost, enablePlatformAPIFallbacks: false)
+        guard let draft = try? await extractor.extractPost(from: pin.url, options: options),
+              vault === source, isUnlocked, !Task.isCancelled else { return }
+        if let date = draft.retryAfter {
+            var remaining = CaptureRetry.load(defaults)
+            for i in remaining.indices { remaining[i].date = max(remaining[i].date, date) }
+            CaptureRetry.save(remaining, to: defaults)
+            return
+        }
+        if draft.retrySuppressed { complete(); return }
+        guard draft.archiveStatus != .offlineLinkOnly else { return }
+        let media = await extractor.downloadAndEncryptMedia(candidates: draft.mediaCandidates, into: source, options: options)
+        guard vault === source, isUnlocked, !Task.isCancelled, !media.isEmpty else { return }
+        do {
+            vaultRevision += 1
+            let updated = try await source.editClip(id: current.id) { clip in
+                guard current.matches(clip) else { throw NoteIssue.unavailable }
+                if clip.title == url.host || clip.title.isEmpty { clip.title = draft.title }
+                if clip.postText.isEmpty { clip.postText = draft.postText }
+                if clip.rawExtractedText.isEmpty { clip.rawExtractedText = draft.rawExtractedText }
+                clip.uploaderHandle = clip.uploaderHandle ?? draft.uploaderHandle
+                clip.uploaderDisplayName = clip.uploaderDisplayName ?? draft.uploaderDisplayName
+                clip.publishedAt = clip.publishedAt ?? draft.publishedAt
+                clip.media = media
+                clip.archiveStatus = .complete
+            }
+            complete()
+            if let updated, vault === source, isUnlocked {
+                await indexSavedClip(updated, in: source)
+            }
+        } catch NoteIssue.unavailable { complete() }
+        catch { return }
     }
 
     private func indexSavedClip(_ clip: Clip, in vault: EncryptedVault) async {

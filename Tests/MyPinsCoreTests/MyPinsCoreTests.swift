@@ -2930,6 +2930,68 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(store.clips.count, 2)
     }
 
+    func testInstagramRetryDelay() {
+        let now = Date(timeIntervalSince1970: 0)
+        XCTAssertEqual(CaptureRetry.deadline("180", now: now), now.addingTimeInterval(180))
+        XCTAssertEqual(CaptureRetry.deadline("Thu, 01 Jan 1970 00:10:00 GMT", now: now), now.addingTimeInterval(600))
+        XCTAssertEqual(CaptureRetry.deadline("0", now: now), now.addingTimeInterval(60))
+        XCTAssertEqual(CaptureRetry.deadline(nil, now: now), now.addingTimeInterval(900))
+        XCTAssertNil(CaptureRetry.deadline("1000000", now: now))
+    }
+
+    @MainActor
+    func testInstagramRetryReusesSavedLinkAndPreservesEdits() async throws {
+        let page = URL(string: "https://www.instagram.com/p/unit123/")!
+        let image = URL(string: "https://example.org/asset.png")!
+        let mock = MockHTTPClient()
+        mock.responses[page.absoluteString] = .init(data: Data(), statusCode: 429, mimeType: nil, finalURL: page, retryAfter: "900")
+        let store = try ClipStore(appSupportDirectory: makeTempDir(), keyStore: MemoryKeyStore(), httpClient: mock)
+        await store.refreshStateFromVault()
+        let value = await store.savePost(rawURL: page.absoluteString, captureChoice: .media)
+        let pin = try XCTUnwrap(value)
+        let job = try XCTUnwrap(CaptureRetry.load(store.appearance).first)
+        XCTAssertEqual(job.id, pin.id)
+        await store.editClip(id: pin.id) { clip in
+            clip.title = "My own title"
+            clip.notes = "keep this"
+            clip.tags = ["keep"]
+        }
+        mock.responses[page.absoluteString] = .init(data: Data("""
+        <meta property="og:title" content="Remote title">
+        <meta property="og:image" content="\(image.absoluteString)">
+        """.utf8), statusCode: 200, mimeType: "text/html", finalURL: page)
+        mock.responses[image.absoluteString] = .init(data: try XCTUnwrap(ColorChip("#117766")).png(), statusCode: 200,
+                                                     mimeType: "image/png", finalURL: image)
+        await store.retryDueCapture(now: job.date.addingTimeInterval(-1))
+        XCTAssertEqual(store.clips.first?.media.count, 0)
+        await store.retryDueCapture(now: job.date.addingTimeInterval(1))
+        let updated = try XCTUnwrap(store.clips.first)
+        XCTAssertEqual(store.clips.count, 1)
+        XCTAssertEqual(updated.id, pin.id)
+        XCTAssertEqual(updated.media.count, 1)
+        XCTAssertEqual(updated.title, "My own title")
+        XCTAssertEqual(updated.notes, "keep this")
+        XCTAssertEqual(updated.tags, ["keep"])
+        XCTAssertTrue(CaptureRetry.load(store.appearance).isEmpty)
+    }
+
+    @MainActor
+    func testInstagramRetriesStopForDeletedAndLinkOnlyPins() async throws {
+        let page = URL(string: "https://www.instagram.com/reel/unit234/")!
+        let mock = MockHTTPClient()
+        mock.responses[page.absoluteString] = .init(data: Data(), statusCode: 429, mimeType: nil, finalURL: page)
+        let store = try ClipStore(appSupportDirectory: makeTempDir(), keyStore: MemoryKeyStore(), httpClient: mock)
+        await store.refreshStateFromVault()
+        _ = await store.savePost(rawURL: page.absoluteString, captureChoice: .link)
+        XCTAssertTrue(CaptureRetry.load(store.appearance).isEmpty)
+        let value = await store.savePost(rawURL: page.absoluteString, notes: "new", captureChoice: .media)
+        let pin = try XCTUnwrap(value)
+        let job = try XCTUnwrap(CaptureRetry.load(store.appearance).first)
+        await store.editClip(id: pin.id) { $0.trashedAt = Date() }
+        await store.retryDueCapture(now: job.date.addingTimeInterval(1))
+        XCTAssertTrue(CaptureRetry.load(store.appearance).isEmpty)
+    }
+
     @MainActor
     func testCaptureCommitsLinkWithPreviewBeforeArchivingMedia() async throws {
         let directory = try makeTempDir()

@@ -1,4 +1,4 @@
-# Atlas workflow coverage in myPins 0.6.36
+# Atlas workflow coverage in myPins 0.6.37
 
 This is a release checklist for the [Atlas feature overview](https://atlasformac.com/) and [release notes](https://atlasformac.com/release-notes). See the [myPins guide](setup.md) for controls and setup.
 
@@ -45,6 +45,12 @@ Library Tools → Send Feedback (⌘⌥F) opens a public GitHub issue draft afte
 Run `bash scripts/benchmark-library.sh` on macOS to time an in-memory index of 10,000 synthetic pins, 200-result searches and frame generation at 390 and 1440 points. These measurements exclude disk sync, decoding, drawing and gesture latency.
 
 The mobile share inbox accepts up to 64 MiB per file. YouTube metadata and preview images depend on the provider. Capture defaults to Preview Only. A height limit opts into downloading a publicly supplied combined MP4 up to the chosen size and library byte limit. If the watch page offers only separate tracks, encrypted URLs or no direct movie, the pin retains its preview. Browser captures use a confirmation step for external requests. The Safari build check does not sign or publish an extension. A LiveContainer guest cannot register the standalone iOS share extension.
+
+## Video and deferred saves
+
+Save public HLS and static MPEG-DASH recordings as MP4. DASH accepts a single period with MP4 files or numbered and time-based segment templates, including separate audio. Live, protected, unsupported and over-budget streams retain a link. A browser video with a temporary blob URL can use its own public source when available.
+
+An Instagram page returning HTTP 429 can be retried on the device where it was saved. The library must be unlocked. Saved notes, tags and edited titles survive. Link-only saves are excluded.
 
 ## Similar images and settings search
 

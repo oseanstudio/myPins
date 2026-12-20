@@ -22,6 +22,18 @@ assert.equal(target.searchParams.get('url'),'https://images.example/pic.jpg');
 assert.equal(target.searchParams.get('source'),'https://x.com/artist/status/123');
 await page.evaluate(()=>document.body.insertAdjacentHTML('beforeend','<article><a href="/artist/status/456">Two</a></article>'));
 await page.getByText('Save to myPins').nth(1).waitFor({timeout:2000});
+await page.evaluate(()=>{
+  const video=document.createElement('video');
+  video.style.cssText='display:block;width:240px;height:100px';
+  video.preload='none';
+  const source=document.createElement('source');
+  source.src='https://example.org/recording.mpd';
+  video.append(source);
+  document.body.append(video);
+  Object.defineProperty(video,'currentSrc',{value:'blob:https://x.com/key'});
+});
+await page.locator('video').click({modifiers:['Alt']});
+assert.equal(new URL(await page.evaluate(()=>window.captured)).searchParams.get('url'),'https://example.org/recording.mpd');
 await page.keyboard.press('Escape');
 assert.equal(await page.locator('button').count(),0);
 assert.deepEqual(errors,[]);

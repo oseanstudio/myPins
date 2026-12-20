@@ -60,7 +60,9 @@ On Mac, the layout menu offers **Always Play Videos and GIFs** and **Sound on Ho
 
 ## Streaming video
 
-Save a direct HLS link or a page with an exposed on-demand playlist. myPins downloads supported unencrypted presentations when saving, including MPEG-TS and fragmented MP4 with separate audio. It stores the resulting MP4 in the encrypted library. Live broadcasts, protected streams, discontinuities and oversized media are skipped. A saved source link is not proof that a video was archived.
+Save a direct HLS or static MPEG-DASH link or a page with an exposed on-demand playlist. myPins downloads supported unencrypted presentations when saving, including MPEG-TS and fragmented MP4 with separate audio. It stores the resulting MP4 in the encrypted library. Live broadcasts, protected streams, discontinuities and oversized media are skipped. A saved source link is not proof that a video was archived.
+
+A rate-limited Instagram page is saved as a link first. The saving device retries up to three times when the library is open and unlocked, respecting Retry-After. Long waits beyond seven days stop retries. Changing the Instagram rule to Link Only, archiving, or moving the pin to Trash stops pending recovery.
 
 Choose **Quick Save** in the browser toolbar to enable Option-click or Option-right-click for media on the current page. On supported X and Instagram posts, a save button appears in the feed. Option-right-click an image to keep its source page with the media. Press Escape or reload to remove the controls. This uses the existing active-tab permission.
 

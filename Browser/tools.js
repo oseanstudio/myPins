@@ -11,6 +11,11 @@ function dragPanel() {
     const stack = document.elementsFromPoint(e.clientX,e.clientY);
     const media = stack.find(el=>el.matches("img,video"));
     source = media?.currentSrc || media?.src || stack.find(el=>el.matches("a[href]"))?.href;
+    if (source?.startsWith("blob:") && media?.matches("video")) {
+      const file = !media.mediaKeys && [...media.querySelectorAll("source[src]")].map(item=>item.src)
+        .find(url=>/^https?:\/\/[^?#]+\.(?:mp4|mov|m4v|m3u8|mpd)$/i.test(url));
+      source = file || location.origin + location.pathname;
+    }
   }
   function escape(e) { if (e.key === "Escape") stop(); }
   function stop() {
@@ -90,7 +95,10 @@ function quickSave() {
         }
       }
     }
-    const media=element && !element.mediaKeys && (link(element.currentSrc) || link(element.src));
+    const alternate = element?.matches("video") && !element.mediaKeys &&
+      [...element.querySelectorAll("source[src]")].map(item=>link(item.src))
+        .find(url=>url && /^https?:\/\/[^?#]+\.(?:mp4|mov|m4v|m3u8|mpd)$/i.test(url));
+    const media=element && !element.mediaKeys && (link(element.currentSrc) || link(element.src) || alternate);
     let background;
     if (!element) {
       for (const item of stack) {

@@ -65,7 +65,7 @@ async function start() {
       if (streaming) {
         for (const entry of globalThis.performance?.getEntriesByType?.("resource") || []) {
           if (found.size >= 60) break;
-          if (!/^https?:\/\/[^?#]+\.m3u8$/i.test(entry.name) || found.has(entry.name)) continue;
+          if (!/^https?:\/\/[^?#]+\.(?:m3u8|mpd)$/i.test(entry.name) || found.has(entry.name)) continue;
           let source;
           try { source = new URL(entry.name); } catch { continue; }
           if (source.username || source.password) continue;

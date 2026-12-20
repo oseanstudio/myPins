@@ -7,12 +7,14 @@ public struct HTTPResponseData: Sendable {
     public let statusCode: Int
     public let mimeType: String?
     public let finalURL: URL
+    let retryAfter: String?
 
-    public init(data: Data, statusCode: Int, mimeType: String?, finalURL: URL) {
+    public init(data: Data, statusCode: Int, mimeType: String?, finalURL: URL, retryAfter: String? = nil) {
         self.data = data
         self.statusCode = statusCode
         self.mimeType = mimeType
         self.finalURL = finalURL
+        self.retryAfter = retryAfter
     }
 }
 
@@ -38,7 +40,7 @@ public final class URLSessionHTTPClient: HTTPClient, @unchecked Sendable {
         var request = URLRequest(url: url)
         request.allHTTPHeaderFields = headers
         request.httpShouldHandleCookies = false
-        let (file, response) = try await session.download(for: request, delegate: StreamRedirects())
+        let (file, response) = try await session.download(for: request, delegate: StreamRedirects(maximum: maximum))
         defer { try? FileManager.default.removeItem(at: file) }
         guard let http = response as? HTTPURLResponse, let final = http.url,
               let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > 0, size <= maximum else {
@@ -64,7 +66,7 @@ public final class URLSessionHTTPClient: HTTPClient, @unchecked Sendable {
             data: data,
             statusCode: http.statusCode,
             mimeType: http.mimeType,
-            finalURL: http.url ?? url
+            finalURL: http.url ?? url, retryAfter: http.value(forHTTPHeaderField: "Retry-After")
         )
     }
 }
@@ -132,6 +134,8 @@ public struct ExtractedPostDraft: Sendable {
     public var mediaCandidates: [MediaCandidate]
     public var archiveStatus: ArchiveStatus
     public var usedStructuredExtraction: Bool = false
+    var retryAfter: Date? = nil
+    var retrySuppressed = false
 
     public struct MediaCandidate: Sendable, Hashable {
         public let url: String
@@ -231,6 +235,12 @@ public final class PostExtractor: Sendable {
         // 2. Fetch HTML directly & parse OpenGraph / Twitter Cards / JSON-LD / <img> / readable text.
         do {
             let response = try await http.get(url, headers: [:])
+            if response.statusCode == 429, CaptureService.match(url) == .instagram {
+                var draft = Self.linkOnlyDraft(for: url)
+                draft.retryAfter = CaptureRetry.deadline(response.retryAfter, now: Date())
+                draft.retrySuppressed = draft.retryAfter == nil
+                return draft
+            }
             if (200..<400).contains(response.statusCode) {
                 let mime = response.mimeType?.lowercased() ?? ""
                 if mime.hasPrefix("image/") || mime.hasPrefix("video/") || StreamCapture.isPlaylist(response) {

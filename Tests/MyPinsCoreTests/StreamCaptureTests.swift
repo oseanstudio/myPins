@@ -32,6 +32,81 @@ final class StreamCaptureTests: XCTestCase {
         XCTAssertTrue(video.contains("https://customer-demo.cloudflarestream.com/abc123/manifest/video.m3u8"))
     }
 
+    func testDASHFileWithSoundAndSizeLimit() async throws {
+        let http = MockHTTPClient()
+        let url = base.appendingPathComponent("recording.mpd")
+        let xml = """
+        <MPD mediaPresentationDuration="PT2S"><Period>
+          <AdaptationSet mimeType="video/mp4">
+            <SegmentTemplate timescale="100" initialization="$RepresentationID$.init" media="$RepresentationID$-$Number%03d$.m4s" duration="200"/>
+            <Representation id="large" bandwidth="50000000"/>
+            <Representation id="v" bandwidth="80000"/>
+          </AdaptationSet>
+          <AdaptationSet mimeType="audio/mp4">
+            <Representation id="a" bandwidth="60000">
+              <SegmentTemplate initialization="a.init" media="a-$Time$.m4s">
+                <SegmentTimeline><S t="100" d="2"/></SegmentTimeline>
+              </SegmentTemplate>
+            </Representation>
+          </AdaptationSet>
+        </Period></MPD>
+        """
+        let source = HTTPResponseData(data: Data(xml.utf8), statusCode: 200, mimeType: "application/dash+xml", finalURL: url)
+        http.responses[url.absoluteString] = source
+        for name in ["a","v"] {
+            let file = try Data(contentsOf: folder.appendingPathComponent(name+".mp4"))
+            let split = try XCTUnwrap(file.range(of: Data("moof".utf8))).lowerBound - 4
+            for (path, data) in [(name+".init", Data(file.prefix(split))), (name == "a" ? "a-100.m4s" : "v-001.m4s", Data(file.dropFirst(split)))] {
+                let part = base.appendingPathComponent(path)
+                http.responses[part.absoluteString] = HTTPResponseData(data: data, statusCode: 200, mimeType: nil, finalURL: part)
+            }
+        }
+        let extractor = PostExtractor(http: http)
+        let draft = try await extractor.extractPost(from: url.absoluteString)
+        XCTAssertEqual(draft.mediaCandidates.first?.kind, .video)
+        let skipped = await extractor.downloadPreviewMedia(candidates: draft.mediaCandidates, includeStreams: false)
+        XCTAssertTrue(skipped.isEmpty)
+        let data = try await StreamCapture(http: http, limit: 100000).movie(source)
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".mp4")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try data.write(to: file)
+        let asset = AVURLAsset(url: file)
+        let video = try await asset.loadTracks(withMediaType: .video)
+        let sound = try await asset.loadTracks(withMediaType: .audio)
+        XCTAssertEqual(video.count, 1)
+        XCTAssertEqual(sound.count, 1)
+        let duration = try await asset.load(.duration)
+        XCTAssertEqual(duration.seconds, 2, accuracy: 0.4)
+        do {
+            _ = try await StreamCapture(http: http, limit: 6500).movie(source)
+            XCTFail("Over-budget stream")
+        } catch is StreamError {}
+    }
+
+    func testDASHChoosesPreferredAudioLanguageBeforeBitrate() {
+        let audio = ["de","fr","en"].enumerated().map { index, language in
+            DASHManifest.Track(audio: true, language: language, main: index == 0,
+                               rate: 500 - index, seconds: 1, parts: [])
+        }
+        XCTAssertEqual(DASHManifest.preferredAudio(audio, languages: ["en-US", "fr"])?.language, "en")
+        XCTAssertEqual(DASHManifest.preferredAudio(audio, languages: ["it"])?.language, "de")
+    }
+
+    func testDASHRejectsUnsupportedPresentations() throws {
+        let clear = #"<MPD type="static" mediaPresentationDuration="PT4S"><Period><AdaptationSet mimeType="video/mp4"><Representation><BaseURL>file.mp4</BaseURL></Representation></AdaptationSet></Period></MPD>"#
+        func parse(_ xml: String) throws -> [DASHManifest.Track] {
+            try DASHManifest.tracks(.init(data: Data(xml.utf8), statusCode: 200, mimeType: nil, finalURL: base))
+        }
+        XCTAssertEqual(try parse(clear).first?.parts.first, base.appendingPathComponent("file.mp4"))
+        let html = #"<script>const movie="https://media.example.org/post.mpd"</script>"#
+        XCTAssertTrue(HTMLMetadataParser.parse(html: html, baseURL: base).videoURLs.contains("https://media.example.org/post.mpd"))
+        for (target, replacement) in [("static","dynamic"), ("<Period>","<Period><ContentProtection/>"),
+             ("file.mp4","http://127.0.0.1/file"), ("<MPD","<!DOCTYPE MPD><MPD"),
+             ("<Period>","<Period/><Period>"), ("<BaseURL>",#"<SegmentTemplate media="$Time$" initialization="a"><SegmentTimeline><S d="1" r="999999"/></SegmentTimeline></SegmentTemplate><BaseURL>"#)] {
+            XCTAssertThrowsError(try parse(clear.replacingOccurrences(of: target, with: replacement)))
+        }
+    }
+
     func testClearVODBecomesOfflineMovie() async throws {
         let http = MockHTTPClient()
         let root = base.appendingPathComponent("master.m3u8")
