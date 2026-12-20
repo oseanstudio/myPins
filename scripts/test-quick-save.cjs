@@ -12,7 +12,7 @@ page.on('pageerror',e=>errors.push(e.message));
 
 await page.route('**/*',r=>r.fulfill({contentType:'text/html',body:'<article><a href="/artist/status/123?a">Post</a><div role="group"></div><img src="https://images.example/pic.jpg" width="80" height="80"></article>'}));
 await page.goto('https://x.com/test');
-await page.addScriptTag({content:read('Browser/tools.js').replace('location.href = destination','window.captured = destination')});
+await page.addScriptTag({content:read('Browser/tools.js').replaceAll('location.href = destination','window.captured = destination')});
 assert(await page.evaluate(()=>quickSave()));
 await page.getByText('Save to myPins').click();
 assert.equal(new URL(await page.evaluate(()=>window.captured)).searchParams.get('url'),'https://x.com/artist/status/123');

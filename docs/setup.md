@@ -38,7 +38,7 @@ Use **Quick Actions** to find and open an active pin from any collection without
 
 Open **Library Tools → Tags → Manage Tag Folders**. Drag tags to a folder header or choose a destination beside a tag. Folder counts exclude archived and trashed pins and count each matching pin once. Dissolving a tag folder keeps all pin tags. Tag folders are encrypted in the vault. Search with `taggroup:summer` or find tags and folders in Quick Actions.
 
-Press Space on a selected pin or hover over a gallery thumbnail and press Space to preview its first attachment. On the Mac canvas, click a pin and press Space. Pins without attachments open a text preview.
+Press Space on a selected pin or hover over a gallery thumbnail and press Space to open Quick Look. Move between available attachments in the same pin. On the Mac canvas, click a pin and press Space. Pins without attachments open a text preview.
 
 On Mac the layout menu includes **Play Videos and GIFs on Hover**. Open a GIF on iPhone or iPad for inline playback and tap Pause to freeze it. Automatic previews respect Reduce Motion.
 
@@ -123,7 +123,7 @@ In **Crop & Rotate**, choose **Apply** to update the image in its current pin or
 
 To transfer entire collections, right-click or long-press a collection in the sidebar and choose **Transfer to Library**. You can select multiple branches. Copy includes empty folders, archived pins and nested stacks, even outside the current search. Only memberships under the selected branches are copied. Existing destination paths merge and existing pin IDs are skipped. Move keeps a shared pin in its other source collections and sends a pin with no remaining memberships to Trash. Source folders remain if there are skipped pins, trashed items or new additions.
 
-**Clean Up Library** compares exact links and identical uploaded files across the library, including archived pins. Review sizes and collections before moving a pin to Trash. Shared media is already stored once. Reported sizes use original file bytes and include cloud-only attachments. Enable **Reuse identical file uploads** to add an existing active file pin to a new collection on this device. Leave it off for separate pins.
+**Clean Up Library** compares exact links and identical uploaded files across the library, including archived pins. Review sizes and collections before moving a pin to Trash. Shared media is already stored once. Reported sizes use original file bytes and include cloud-only attachments. Set **Duplicate Files** to **Use Existing** to add an existing active pin to a new collection, **Save Another Copy** for separate pins, or **Ask Each Time** for a choice.
 
 In Info, **Copy Tags** copies tags shared by all selected pins. **Paste Tags** previews comma-separated or line-separated tags before adding them.
 

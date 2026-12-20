@@ -15,7 +15,7 @@ This is a release checklist for the [Atlas feature overview](https://atlasformac
 | Capture | Mac menu drops, browser picker, in-page Quick Save, X Share menu, Option-click, selection notes, cropped and full-page screenshots with source links and batch imports | Browser tests use fixtures and simulated extension APIs. The picker accepts up to 180 URLs. Signed-in sites may provide only a link. |
 | Share | Pin menus, multi-selection and Quick Actions share attachments, web links and text notes. Mac offers compatible AirDrop, Mail and Messages services. | Verify delivery with an actual recipient separately. Private tags and notes are excluded from this action. Share References includes metadata. |
 | Rename | Numbered previews in gallery order, individual file extensions, connected-folder undo and vault history | Tests cover exported file bytes and names, collision preflight and grouped undo. File provider behavior needs device checks. |
-| View and edit | PDFs, inline video previews with playback handoff, precision scrubbing, frame capture, covers, Quick Look, slideshows, crop and rotate | Multi-selection quarter turns preserve originals, check for conflicting changes and share a single Undo record. Crop and rotation can update an attachment with an encrypted original or save a copy. Quick Look displays the first attachment. Live, encrypted and discontinuous HLS are excluded. |
+| View and edit | PDFs, inline video previews with playback handoff, precision scrubbing, frame capture, covers, Quick Look, slideshows, crop and rotate | Multi-selection quarter turns preserve originals, check for conflicting changes and share a single Undo record. Crop and rotation can update an attachment with an encrypted original or save a copy. Quick Look starts on the first available attachment and includes the other available files in that pin. Live, encrypted and discontinuous HLS are excluded. |
 | Search | Quick Actions pin results, text, OCR, labels, colors, site, source, duration, dimensions and similarity | Search by Meaning reads local image labels and text in connected folders. Choose 10–200 additional results for pins and files. Exact matches always stay visible. Cloud-only images are skipped. Gallery spacing ranges from 0 to 96 pt. New palettes rank hex matches by pixel coverage. Older ones use swatch order. Recognition depends on media availability and device support. |
 | Storage | Encrypted local and iCloud Drive vaults, nested folder import, connected folder copy, move, rename and undo, Eagle browsing, pin and collection tree transfers | Finder tags are read on Mac. File changes affect the original connected folder. File provider and offline drive behavior need device checks. LiveContainer may require a first folder grant. A successful package build cannot verify two-device sync. |
 | Drawing | Mac and touch canvas transforms, independent collection layouts, nested layout duplication, groups and library-wide synced ink | Merge and geometry tests run in CI. Pencil and live device round trips need physical hardware. |
@@ -29,6 +29,12 @@ Library Tools → Send Feedback (⌘⌥F) opens a public GitHub issue draft afte
 - On a Mac run `swift test` and `node scripts/test-reference-server.cjs "$(swift build --show-bin-path)/myPins"` after building the executable.
 - Run `node scripts/test-browser-picker.cjs` from the repository root. With Playwright and its Chromium, Firefox and WebKit engines installed, run `node scripts/test-browser-ui.cjs`.
 - Run the Safari extension check in GitHub Actions to validate Xcode conversion and packaged resources.
+
+## Performance and remaining limits
+
+Run `bash scripts/benchmark-library.sh` on macOS to time an in-memory index of 10,000 synthetic pins, 200-result searches and frame generation at 390 and 1440 points. These measurements exclude disk sync, decoding, drawing and gesture latency.
+
+The mobile share inbox accepts up to 64 MiB per file. YouTube metadata and preview images depend on the provider. A selectable YouTube video download quality is not implemented. Browser captures use a confirmation step for external requests. The Safari build check does not sign or publish an extension. A LiveContainer guest cannot register the standalone iOS share extension.
 
 ## Device acceptance
 
