@@ -122,13 +122,15 @@ public struct PinPlayer: View {
     let media: ArchivedMedia
     let url: URL
     @State private var player: AVPlayer
+    private let showsTools: Bool
     private let speeds: [Float] = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2]
     @State private var speed: Float = 1
     @State private var muted = false
     @State private var savingFrame = false
     @State private var status = ""
 
-    public init(store: ClipStore, pinID: UUID, media: ArchivedMedia, url: URL) {
+    public init(store: ClipStore, pinID: UUID, media: ArchivedMedia, url: URL, showsTools: Bool = true) {
+        self.showsTools = showsTools
         self.store = store
         self.pinID = pinID
         self.media = media
@@ -139,41 +141,43 @@ public struct PinPlayer: View {
     public var body: some View {
         VStack {
             VideoPlayer(player: player).frame(height: media.kind == .audio ? 88 : 260)
-            if media.kind == .video { MovieTimeline(player) }
-            HStack {
-                if media.kind == .video {
-                    FrameControls(player)
-                    Button {
-                        muted = !player.isMuted
-                        player.isMuted = muted
-                    } label: {
-                        Image(systemName: muted ? "speaker.slash" : "speaker.wave.2")
-                    }
-                    .accessibilityLabel(LocalizedStringKey(muted ? "Unmute" : "Mute"))
-                    #if os(macOS)
-                    .keyboardShortcut("m", modifiers: [])
-                    #endif
-                    Menu("Cover", systemImage: "photo") {
-                        Button("Use Current Frame") {
-                            player.pause()
-                            let time = player.currentTime().seconds
-                            if time.isFinite && time >= 0 { updateCover(time) }
+            if showsTools {
+                if media.kind == .video { MovieTimeline(player) }
+                HStack {
+                    if media.kind == .video {
+                        FrameControls(player)
+                        Button {
+                            muted = !player.isMuted
+                            player.isMuted = muted
+                        } label: {
+                            Image(systemName: muted ? "speaker.slash" : "speaker.wave.2")
                         }
-                        Button("Reset Cover") { updateCover(nil) }
-                        Divider()
-                        Button("Save Frame to Inbox") { saveStill() }.disabled(savingFrame || store.isBusy)
-                    }.fixedSize()
-                }
-                Spacer()
-                Menu {
-                    ForEach(speeds, id: \.self) { value in
-                        Button(value.formatted() + "×") {
-                            setSpeed(value)
-                        }
+                        .accessibilityLabel(LocalizedStringKey(muted ? "Unmute" : "Mute"))
+                        #if os(macOS)
+                        .keyboardShortcut("m", modifiers: [])
+                        #endif
+                        Menu("Cover", systemImage: "photo") {
+                            Button("Use Current Frame") {
+                                player.pause()
+                                let time = player.currentTime().seconds
+                                if time.isFinite && time >= 0 { updateCover(time) }
+                            }
+                            Button("Reset Cover") { updateCover(nil) }
+                            Divider()
+                            Button("Save Frame to Inbox") { saveStill() }.disabled(savingFrame || store.isBusy)
+                        }.fixedSize()
                     }
-                } label: { Text(speed.formatted() + "×") }
-                .fixedSize().accessibilityLabel("Playback speed")
-            }.controlSize(.small)
+                    Spacer()
+                    Menu {
+                        ForEach(speeds, id: \.self) { value in
+                            Button(value.formatted() + "×") {
+                                setSpeed(value)
+                            }
+                        }
+                    } label: { Text(speed.formatted() + "×") }
+                    .fixedSize().accessibilityLabel("Playback speed")
+                }.controlSize(.small)
+            }
             if !status.isEmpty { Text(status).font(.caption) }
         }
         .focusable()

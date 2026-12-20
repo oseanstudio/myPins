@@ -12,6 +12,8 @@ struct ClipDetailView: View {
     @State private var notesText: String
     @State private var showFullArchiveText: Bool = false
 
+    @State private var tools = false
+    @State private var editing = false
     let onBack: () -> Void
     let onFilterByHandle: (String) -> Void
 
@@ -34,13 +36,14 @@ struct ClipDetailView: View {
         VStack(spacing: 0) {
             HStack {
                 Button(action: onBack) {
-                    Label("Back", systemImage: "chevron.left")
+                    Label("Back", systemImage: "chevron.left").labelStyle(.iconOnly)
                 }
                 .buttonStyle(.borderless)
 
-                Spacer()
+                Text(clip.displayTitle).font(.headline).lineLimit(1).truncationMode(.tail)
+                Spacer(minLength: 0)
 
-                FolderButton(folders: store.folders, current: clip.folder) { folder in
+                FolderButton(folders: store.folders, current: clip.folder, compact: true) { folder in
                     Task { await store.moveClip(clip, toFolder: folder) }
                 }
 
@@ -53,25 +56,36 @@ struct ClipDetailView: View {
                 .buttonStyle(.borderless)
                 .help(clip.isFavorite ? "Remove from Favorites" : "Add to Favorites")
 
-                Button {
-                    Task { await store.toggleArchived(clip) }
-                } label: {
-                    Image(systemName: clip.isArchived ? "tray.and.arrow.up.fill" : "archivebox")
-                }
-                .buttonStyle(.borderless)
-                .help(clip.isArchived ? "Unarchive" : "Archive")
-
-                Button(role: .destructive) {
-                    Task {
-                        await store.editClip(id: clip.id) { $0.trashedAt = $0.trashedAt == nil ? Date() : nil }
-                        onBack()
+                DownloadButton(store: store, media: clip.media)
+                    .buttonStyle(.borderless)
+                    .fixedSize()
+                Menu {
+                    if let url = BasicClipsShortcut.webURL(for: clip) {
+                        Link("Open Original", destination: url)
+                        Button("Copy Link", systemImage: "link") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(url.absoluteString, forType: .string)
+                        }
+                        ShareLink("Share Link", item: url)
                     }
-                } label: {
-                    Image(systemName: clip.trashedAt == nil ? "trash" : "arrow.uturn.backward")
-                        .foregroundStyle(.red)
-                }
-                .buttonStyle(.borderless)
-                .help(clip.trashedAt == nil ? "Move to Trash" : "Restore")
+                    Button("Edit Pin", systemImage: "pencil") { editing = true }
+                    Toggle("Details & Tools", isOn: $tools)
+                    Divider()
+                    Button(LocalizedStringKey(clip.isArchived ? "Unarchive" : "Archive"), systemImage: "archivebox") {
+                        Task { await store.toggleArchived(clip) }
+                    }
+                    Button(role: .destructive) {
+                        Task {
+                            await store.editClip(id: clip.id) { $0.trashedAt = $0.trashedAt == nil ? Date() : nil }
+                            onBack()
+                        }
+                    } label: {
+                        Text(LocalizedStringKey(clip.trashedAt == nil ? "Move to Trash" : "Restore"))
+                    }
+                } label: { Label("More…", systemImage: "ellipsis.circle").labelStyle(.iconOnly) }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
@@ -83,110 +97,80 @@ struct ClipDetailView: View {
                     if !clip.media.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
                             ForEach(clip.media) { item in
-                                ArchivedMediaDetailCard(store: store, pinID: clip.id, media: item)
+                                ArchivedMediaDetailCard(store: store, pinID: clip.id, media: item, tools: tools)
                             }
                         }
                     }
 
-                    HStack(spacing: 6) {
-                        if let handle = clip.uploaderHandle {
-                            Button {
-                                onFilterByHandle(handle)
-                            } label: {
-                                Text(handle)
-                                    .font(.caption.weight(.semibold))
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 3)
-                                    .background(Color.accentColor.opacity(0.15))
-                                    .foregroundStyle(Color.accentColor)
-                                    .clipShape(Capsule())
-                            }
-                            .buttonStyle(.plain)
-                        }
-                        if let displayName = clip.uploaderDisplayName, !displayName.isEmpty {
-                            Text(displayName)
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Text(clip.platform)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    if clip.url != Clip.clipboardTextURL {
-                        Text(clip.displayTitle)
-                            .font(.title3.weight(.semibold))
-                            .textSelection(.enabled)
-                    }
-
-                    if !clip.postText.isEmpty {
+                    if !clip.postText.isEmpty && (clip.url == Clip.clipboardTextURL || clip.postText != clip.displayTitle) {
                         LinkedText(store.clips.first { $0.id == clip.id }?.postText ?? clip.postText)
                             .font(.body)
                             .textSelection(.enabled)
                     }
 
-                    if ![Clip.clipboardImageURL, Clip.clipboardFileURL, Clip.clipboardTextURL].contains(clip.url) {
-                        HStack(spacing: 8) {
-                            if let url = URL(string: clip.url) {
+                    if tools {
+                        HStack(spacing: 6) {
+                            if let handle = clip.uploaderHandle {
                                 Button {
-                                    NSWorkspace.shared.open(url)
+                                    onFilterByHandle(handle)
                                 } label: {
-                                    Label("Open Original", systemImage: "safari")
+                                    Text(handle)
+                                        .font(.caption.weight(.semibold))
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 3)
+                                        .background(Color.accentColor.opacity(0.15))
+                                        .foregroundStyle(Color.accentColor)
+                                        .clipShape(Capsule())
                                 }
-                                .buttonStyle(.bordered)
+                                .buttonStyle(.plain)
+                            }
+                            if let displayName = clip.uploaderDisplayName, !displayName.isEmpty {
+                                Text(displayName)
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Text(clip.platform)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+
+                        PinInfo(clip, store: store)
+                        GroupBox("Metadata & Notes") {
+                            VStack(alignment: .leading, spacing: 8) {
+                                TextField("@username", text: $handleText)
+                                    .textFieldStyle(.roundedBorder)
+                                TextField("Tags (comma-separated)", text: $tagsText)
+                                    .textFieldStyle(.roundedBorder)
+                                TextField("Personal notes…", text: $notesText, axis: .vertical)
+                                    .lineLimit(2...5)
+                                    .textFieldStyle(.roundedBorder)
+
+                                Button("Save Changes") {
+                                    Task { await saveEdits() }
+                                }
+                                .buttonStyle(.borderedProminent)
                                 .controlSize(.small)
                             }
-                            if let url = BasicClipsShortcut.webURL(for: clip) {
-                                ShareLink("Share Link", item: url)
-                                    .buttonStyle(.bordered)
-                                    .controlSize(.small)
-                            }
-                            Button {
-                                NSPasteboard.general.clearContents()
-                                NSPasteboard.general.setString(clip.url, forType: .string)
-                            } label: {
-                                Label("Copy Link", systemImage: "link")
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
+                            .padding(4)
                         }
-                    }
 
-                    PinInfo(clip, store: store)
-                    GroupBox("Metadata & Notes") {
-                        VStack(alignment: .leading, spacing: 8) {
-                            TextField("@username", text: $handleText)
-                                .textFieldStyle(.roundedBorder)
-                            TextField("Tags (comma-separated)", text: $tagsText)
-                                .textFieldStyle(.roundedBorder)
-                            TextField("Personal notes…", text: $notesText, axis: .vertical)
-                                .lineLimit(2...5)
-                                .textFieldStyle(.roundedBorder)
-
-                            Button("Save Changes") {
-                                Task { await saveEdits() }
+                        if clip.url != Clip.clipboardTextURL, !clip.rawExtractedText.isEmpty {
+                            DisclosureGroup("Full Offline Text Snapshot", isExpanded: $showFullArchiveText) {
+                                Text(clip.rawExtractedText)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .textSelection(.enabled)
+                                    .padding(.top, 4)
                             }
-                            .buttonStyle(.borderedProminent)
-                            .controlSize(.small)
+                            .font(.caption.weight(.semibold))
                         }
-                        .padding(4)
-                    }
-
-                    if clip.url != Clip.clipboardTextURL, !clip.rawExtractedText.isEmpty {
-                        DisclosureGroup("Full Offline Text Snapshot", isExpanded: $showFullArchiveText) {
-                            Text(clip.rawExtractedText)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .textSelection(.enabled)
-                                .padding(.top, 4)
-                        }
-                        .font(.caption.weight(.semibold))
                     }
                 }
                 .padding(12)
             }
         }
+        .sheet(isPresented: $editing) { PinEditor(store: store, pins: [clip]) }
         .onChange(of: clip.uploaderHandle) { old, new in
             if handleText == (old ?? "") { handleText = new ?? "" }
         }
@@ -212,6 +196,7 @@ private struct ArchivedMediaDetailCard: View {
     @ObservedObject var store: ClipStore
     let pinID: UUID
     let media: ArchivedMedia
+    let tools: Bool
     @State private var image: NSImage?
     @State private var fileURL: URL?
     @State private var retries = 0
@@ -224,7 +209,7 @@ private struct ArchivedMediaDetailCard: View {
                     if media.isPDF {
                         DocumentReader(url: fileURL)
                     } else {
-                        PinPlayer(store: store, pinID: pinID, media: media, url: fileURL)
+                        PinPlayer(store: store, pinID: pinID, media: media, url: fileURL, showsTools: tools)
                     }
                 } else if failed {
                     Button("Retry Attachment") { retries += 1 }
@@ -236,52 +221,55 @@ private struct ArchivedMediaDetailCard: View {
                     .clipShape(RoundedRectangle(cornerRadius: 8))
             }
 
-            if media.kind == .image { ImageTools(store: store, pinID: pinID, media: media) }
-            HStack {
-                Text(media.filename ?? media.mimeType)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                Text("• \(ByteCountFormatter.string(fromByteCount: Int64(media.byteSize), countStyle: .file))")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                Spacer()
-                if media.kind == .image, let image {
-                    ShareLink(
-                        item: Image(nsImage: image),
-                        preview: SharePreview("Pin Image", image: Image(nsImage: image))
-                    ) {
-                        Text("Share Image")
-                    }
-                    .font(.caption2)
-                    .buttonStyle(.bordered)
-                    .controlSize(.mini)
-                    Button("Copy Image") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.writeObjects([image])
-                    }
-                    .font(.caption2)
-                    .buttonStyle(.bordered)
-                    .controlSize(.mini)
-                } else if let fileURL {
-                    ShareLink("Share File", item: fileURL)
+            if tools || (media.kind != .image && media.kind != .video) {
+                if media.kind == .image { ImageTools(store: store, pinID: pinID, media: media) }
+                HStack {
+                    Text(media.filename ?? media.mimeType)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    Text("• \(ByteCountFormatter.string(fromByteCount: Int64(media.byteSize), countStyle: .file))")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    if media.kind == .image, let image {
+                        ShareLink(
+                            item: Image(nsImage: image),
+                            preview: SharePreview("Pin Image", image: Image(nsImage: image))
+                        ) {
+                            Text("Share Image")
+                        }
                         .font(.caption2)
                         .buttonStyle(.bordered)
                         .controlSize(.mini)
+                        Button("Copy Image") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.writeObjects([image])
+                        }
+                        .font(.caption2)
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                    } else if let fileURL {
+                        ShareLink("Share File", item: fileURL)
+                            .font(.caption2)
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
+                    }
+                    Button("Save Copy…") {
+                        exportDecryptedMedia()
+                    }
+                    .font(.caption2)
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
                 }
-                Button("Save Copy…") {
-                    exportDecryptedMedia()
-                }
-                .font(.caption2)
-                .buttonStyle(.bordered)
-                .controlSize(.mini)
             }
         }
-        .padding(8)
+        .padding(tools ? 8 : 0)
         .background(Color(nsColor: .controlBackgroundColor))
         .clipShape(RoundedRectangle(cornerRadius: 8))
-        .task(id: media.sha256 + String(retries)) {
+        .task(id: media.sha256 + String(retries) + String(media.kind == .image && tools)) {
             failed = false
             if media.kind == .image {
+                guard tools else { return }
                 image = await store.loadDecryptedImage(for: media)
             } else {
                 fileURL = await store.decryptedMediaTempURL(for: media)

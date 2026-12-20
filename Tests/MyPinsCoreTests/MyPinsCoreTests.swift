@@ -1817,6 +1817,26 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: file), Data("two".utf8))
     }
 
+    func testPinDownloadUsesOriginalBytesAndNeverOverwrites() throws {
+        let folder = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let image = ArchivedMedia(originalURL: "", encryptedFilename: "", mimeType: "image/jpeg",
+                                  byteSize: 1, sha256: "a", filename: "../Photo.exe")
+        var video = image
+        video.kind = .video
+        video.mimeType = "video/mp4"
+        var audio = image
+        audio.kind = .audio
+        XCTAssertEqual(PinDownload.originals([image, audio, video]), [video, image])
+        let first = try PinDownload.save(Data([1]), media: video, to: folder)
+        let next = try PinDownload.save(Data([2]), media: video, to: folder)
+        XCTAssertEqual(first, folder.appendingPathComponent("Photo.mp4"))
+        XCTAssertEqual(next.lastPathComponent, "Photo 2.mp4")
+        XCTAssertEqual(try Data(contentsOf: first), Data([1]))
+        XCTAssertEqual(try Data(contentsOf: next), Data([2]))
+        XCTAssertEqual(try PinDownload.save(Data([3]), media: image, to: folder).lastPathComponent, "Photo.jpg")
+    }
+
     func testBatchRenameConnectedFilesPreflightOrderAndUndo() throws {
         let root = try makeTempDir()
         let files = ReferenceFiles(root: root)

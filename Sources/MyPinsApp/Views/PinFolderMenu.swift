@@ -103,71 +103,76 @@ private struct PinFolderMenu: ViewModifier {
     func body(content: Content) -> some View {
         content
             .contextMenu {
-                LinkCardMenu(clip: clip, store: store, capture: $captureWebsite)
-                if !clip.media.isEmpty {
-                    Button("Refresh Thumbnail", systemImage: "arrow.clockwise") { store.refreshThumbnail(clip) }
+                DownloadButton(store: store, media: clip.media)
+                if let url = BasicClipsShortcut.webURL(for: clip) {
+                    Button("Copy Link", systemImage: "link") { copy(url.absoluteString) }
+                    Link("Open Original", destination: url)
                 }
-                Button("Edit Pin…", systemImage: "pencil") { editing = true }
-                if clip.trashedAt == nil {
-                    Button("Rename", systemImage: "text.cursor") { renameSelection = store.transferSelection(for: clip) }
-                    Button("Transfer to Library…", systemImage: "folder.badge.arrow.forward") {
-                        transfer = store.transferSelection(for: clip)
-                    }.disabled(store.isBusy)
-                }
-                if clip.visual != nil {
-                    Button("Show Similar Images First", systemImage: "photo.stack") { store.rankSimilar(to: clip) }
-                }
-                Button(LocalizedStringKey(clip.isFavorite ? "Remove Favorite" : "Favorite"), systemImage: "heart") {
-                    Task { await store.toggleFavorite(clip) }
-                }
-                Menu("Tags", systemImage: "tag") {
-                    Button("Edit Tags…") { editing = true }
-                    Button("Copy Tags") { copy(clip.tags.joined(separator: ", ")) }.disabled(clip.tags.isEmpty)
-                    Button("Paste Tags") {
-                        guard let input = NSPasteboard.general.string(forType: .string), input.count <= 4096 else { return }
-                        let tags = input.components(separatedBy: CharacterSet(charactersIn: ",\n"))
-                            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
-                        Task {
-                            await store.editClip(id: clip.id) { pin in
-                                for tag in tags where !pin.tags.contains(tag) { pin.tags.append(tag) }
-                            }
-                        }
-                    }
-                    Divider()
-                    ForEach(Set(store.clips.flatMap(\.tags) + (clip.visual?.labels ?? [])).sorted(), id: \.self) { name in
-                        Button(name, systemImage: clip.tags.contains(name) ? "checkmark" : "tag") { toggle(name) }
-                    }
-                }
-                if !store.folders.isEmpty && clip.trashedAt == nil { MembershipMenu(store: store, clip: clip) }
                 Menu("Move to Folder", systemImage: "folder") {
                     FolderChoices(folders: store.folders, current: clip.folder, choose: move) {
                         newFolderName = ""
                         showsNewFolder = true
                     }
                 }
-                Divider()
-                if let url = BasicClipsShortcut.webURL(for: clip) {
-                    Link("Open Original", destination: url)
-                    ShareLink(item: url) { Text("Share Link") }
-                }
-                Button("Share Pins…", systemImage: "square.and.arrow.up") { sharingPin = true }
-                Menu("Copy", systemImage: "doc.on.doc") {
-                    Button("Item Link") { copy("mypins://item/" + clip.id.uuidString) }
-                    Button("Reference for Agent") { copy(Clip.agentReferences([clip])) }
-                    if let file = clip.media.first?.filename { Button("Filename") { copy(file) } }
-                    if let text = clip.visual?.text, !text.isEmpty { Button("Recognized Text") { copy(text) } }
-                }
-                if let media = clip.media.first {
-                    Button("Open Attachment With…") {
-                        Task {
-                            guard let url = await store.decryptedMediaTempURL(for: media) else { return }
-                            let panel = NSOpenPanel()
-                            panel.allowedContentTypes = [.application]
-                            panel.directoryURL = URL(fileURLWithPath: "/Applications")
-                            panel.prompt = "Open With"
-                            guard panel.runModal() == .OK, let app = panel.url, store.isUnlocked else { return }
-                            do { _ = try await NSWorkspace.shared.open([url], withApplicationAt: app, configuration: .init()) }
-                            catch { NSAlert(error: error).runModal() }
+                Menu("More…", systemImage: "ellipsis.circle") {
+                    if let url = BasicClipsShortcut.webURL(for: clip) {
+                        ShareLink(item: url) { Text("Share Link") }
+                    }
+                    LinkCardMenu(clip: clip, store: store, capture: $captureWebsite)
+                    if !clip.media.isEmpty {
+                        Button("Refresh Thumbnail", systemImage: "arrow.clockwise") { store.refreshThumbnail(clip) }
+                    }
+                    Button("Edit Pin…", systemImage: "pencil") { editing = true }
+                    if clip.trashedAt == nil {
+                        Button("Rename", systemImage: "text.cursor") { renameSelection = store.transferSelection(for: clip) }
+                        Button("Transfer to Library…", systemImage: "folder.badge.arrow.forward") {
+                            transfer = store.transferSelection(for: clip)
+                        }.disabled(store.isBusy)
+                    }
+                    if clip.visual != nil {
+                        Button("Show Similar Images First", systemImage: "photo.stack") { store.rankSimilar(to: clip) }
+                    }
+                    Button(LocalizedStringKey(clip.isFavorite ? "Remove Favorite" : "Favorite"), systemImage: "heart") {
+                        Task { await store.toggleFavorite(clip) }
+                    }
+                    Menu("Tags", systemImage: "tag") {
+                        Button("Edit Tags…") { editing = true }
+                        Button("Copy Tags") { copy(clip.tags.joined(separator: ", ")) }.disabled(clip.tags.isEmpty)
+                        Button("Paste Tags") {
+                            guard let input = NSPasteboard.general.string(forType: .string), input.count <= 4096 else { return }
+                            let tags = input.components(separatedBy: CharacterSet(charactersIn: ",\n"))
+                                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+                            Task {
+                                await store.editClip(id: clip.id) { pin in
+                                    for tag in tags where !pin.tags.contains(tag) { pin.tags.append(tag) }
+                                }
+                            }
+                        }
+                        Divider()
+                        ForEach(Set(store.clips.flatMap(\.tags) + (clip.visual?.labels ?? [])).sorted(), id: \.self) { name in
+                            Button(name, systemImage: clip.tags.contains(name) ? "checkmark" : "tag") { toggle(name) }
+                        }
+                    }
+                    if !store.folders.isEmpty && clip.trashedAt == nil { MembershipMenu(store: store, clip: clip) }
+                    Button("Share Pins…", systemImage: "square.and.arrow.up") { sharingPin = true }
+                    Menu("Copy", systemImage: "doc.on.doc") {
+                        Button("Item Link") { copy("mypins://item/" + clip.id.uuidString) }
+                        Button("Reference for Agent") { copy(Clip.agentReferences([clip])) }
+                        if let file = clip.media.first?.filename { Button("Filename") { copy(file) } }
+                        if let text = clip.visual?.text, !text.isEmpty { Button("Recognized Text") { copy(text) } }
+                    }
+                    if let media = clip.media.first {
+                        Button("Open Attachment With…") {
+                            Task {
+                                guard let url = await store.decryptedMediaTempURL(for: media) else { return }
+                                let panel = NSOpenPanel()
+                                panel.allowedContentTypes = [.application]
+                                panel.directoryURL = URL(fileURLWithPath: "/Applications")
+                                panel.prompt = "Open With"
+                                guard panel.runModal() == .OK, let app = panel.url, store.isUnlocked else { return }
+                                do { _ = try await NSWorkspace.shared.open([url], withApplicationAt: app, configuration: .init()) }
+                                catch { NSAlert(error: error).runModal() }
+                            }
                         }
                     }
                 }

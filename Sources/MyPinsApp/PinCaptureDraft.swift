@@ -50,6 +50,7 @@ final class PinCaptureDraft: ObservableObject {
     @Published var url = "" {
         didSet {
             if url != oldValue {
+                automaticChange = nil
                 pasteFeedback = nil
                 schedulePreview()
             }
@@ -71,7 +72,14 @@ final class PinCaptureDraft: ObservableObject {
     private let store: ClipStore
     private let basicClips: BasicClipsHandoff
     private var previewTask: Task<Void, Never>?
-    private var lastClipboardChangeCount: Int?
+    private var automaticChange: Int?
+    private var pendingFile: Int?
+
+    private func discardAutomaticPreview() {
+        guard automaticChange != nil, handle.isEmpty, tags.isEmpty, notes.isEmpty else { return }
+        url = ""
+        removeAttachment()
+    }
 
     init(store: ClipStore, basicClips: BasicClipsHandoff) {
         self.store = store
@@ -93,44 +101,49 @@ final class PinCaptureDraft: ObservableObject {
     }
 
     func prefillFromClipboard() {
-        guard store.isUnlocked, isEmpty, !isSaving, !store.isBusy else { return }
+        guard store.isUnlocked, !isSaving else { return }
         let pasteboard = NSPasteboard.general
         let changeCount = pasteboard.changeCount
-        guard lastClipboardChangeCount != changeCount else { return }
+        guard automaticChange != changeCount, pendingFile != changeCount else { return }
+        discardAutomaticPreview()
+        guard isEmpty else { return }
         if #available(macOS 15.4, *), pasteboard.accessBehavior == .alwaysDeny { return }
         let privateTypes = [
             NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"),
             NSPasteboard.PasteboardType("org.nspasteboard.TransientType")
         ]
         guard pasteboard.availableType(from: privateTypes) == nil else { return }
-        lastClipboardChangeCount = changeCount
 
         if pasteboard.availableType(from: [.fileURL]) != nil {
             let files = pasteboard.readObjects(
                 forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]
             ) as? [URL] ?? []
             if files.count == 1, let file = files.first {
+                pendingFile = changeCount
                 let vaultURL = store.vaultStatus?.vaultURL
                 Task {
+                    defer { if pendingFile == changeCount { pendingFile = nil } }
                     let item = await Task.detached(priority: .userInitiated) {
                         try? PastedPinContent.loadFile(file)
                     }.value
                     guard let item, isEmpty, store.isUnlocked, store.vaultStatus?.vaultURL == vaultURL,
                           pasteboard.changeCount == changeCount else { return }
-                    paste([item])
+                    if paste([item], automatic: true) { automaticChange = changeCount }
                 }
             }
         } else if let data = pasteboard.data(forType: .png) ?? pasteboard.data(forType: .tiff) {
-            paste([.image(data)])
+            if paste([.image(data)], automatic: true) { automaticChange = changeCount }
         } else if let text = pasteboard.string(forType: .URL) ?? pasteboard.string(forType: .string),
                   !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            paste([.text(text)])
+            if paste([.text(text)], automatic: true) { automaticChange = changeCount }
         }
     }
 
     @discardableResult
-    func paste(_ items: [PastedPinContent]) -> Bool {
-        guard !isSaving, !store.isBusy else { return false }
+    func paste(_ items: [PastedPinContent], automatic: Bool = false) -> Bool {
+        guard !isSaving, automatic || !store.isBusy else { return false }
+        if !automatic { discardAutomaticPreview() }
+        automaticChange = nil
         pasteFeedback = nil
         for item in items {
             switch item {
@@ -246,6 +259,7 @@ final class PinCaptureDraft: ObservableObject {
 
     private func canReceiveDrop() -> Bool {
         guard store.isUnlocked, !isSaving, !store.isBusy else { return false }
+        discardAutomaticPreview()
         guard isEmpty else {
             pasteFeedback = "Save or clear the current pin before dropping another."
             return false
@@ -254,6 +268,7 @@ final class PinCaptureDraft: ObservableObject {
     }
 
     func removeAttachment() {
+        automaticChange = nil
         capturedAttachment = nil
         attachFile = false
     }

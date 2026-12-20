@@ -39,8 +39,10 @@ struct PinsRootView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            headerBar
-            Divider()
+            if !isCompact || navigation.selectedClip == nil || navigation.showSettings || !store.isUnlocked {
+                headerBar
+                Divider()
+            }
             if !navigation.showSettings && store.isUnlocked && store.vaultStatus?.locationKind == .iCloudDrive {
                 DeviceApprovals(store: store)
             }

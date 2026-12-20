@@ -152,6 +152,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var pendingBrowserURL: URL?
     private var pendingFiles: [URL] = []
     private var captureDraft: PinCaptureDraft?
+    private var clipboardRefresh: Task<Void, Never>?
     private var deviceRefresh: Task<Void, Never>?
     private var cloudRefresh: Task<Void, Never>?
     private let updater = AppUpdater()
@@ -423,6 +424,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     func applicationWillTerminate(_ notification: Notification) {
         store?.assistant.stop()
+        clipboardRefresh?.cancel()
         deviceRefresh?.cancel()
         cloudRefresh?.cancel()
         store?.cleanupTempMediaFiles()
@@ -487,14 +489,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         NSApp.activate()
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         popover.contentViewController?.view.window?.makeKey()
-        if prefillClipboard { captureDraft?.prefillFromClipboard() }
+        clipboardRefresh?.cancel()
+        if prefillClipboard {
+            let initial = store?.isUnlocked == true ? NSPasteboard.general.changeCount : -1
+            captureDraft?.prefillFromClipboard()
+            clipboardRefresh = Task { [weak self, weak popover] in
+                var count = initial
+                while let popover, popover.isShown, let self {
+                    try? await Task.sleep(for: .milliseconds(300))
+                    guard !Task.isCancelled, popover.isShown else { break }
+                    guard !self.popoverNavigation.showSettings, self.popoverNavigation.selectedClip == nil,
+                          self.store?.isUnlocked == true else { count = -1; continue }
+                    let next = NSPasteboard.general.changeCount
+                    if count != next {
+                        count = next
+                        self.captureDraft?.prefillFromClipboard()
+                    }
+                }
+            }
+        }
         if captureDraft?.isSaving != true {
             Task { [weak self] in
                 guard let self else { return }
                 await store?.refreshStateFromVault()
-                if prefillClipboard, popover.isShown, !popoverNavigation.showSettings, popoverNavigation.selectedClip == nil {
-                    captureDraft?.prefillFromClipboard()
-                }
             }
         }
     }
