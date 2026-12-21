@@ -5,12 +5,13 @@ import AppKit
 #endif
 
 enum SidebarRow: Hashable {
-    case filter(ClipFilter), source(PinSource), folder(String)
+    case filter(ClipFilter), source(PinSource), tag(String), tagGroup(String), folder(String)
 
     static func step(from current: Self, down: Bool, sources: [PinSource], paths: [String],
-                     extending: Bool = false) -> Self {
+                     tags: [Self] = [], extending: Bool = false) -> Self {
         var rows = ClipFilter.allCases.map(Self.filter)
         rows += sources.map(Self.source)
+        rows += tags
         rows += paths.map(Self.folder)
         guard let index = rows.firstIndex(of: current) else { return .filter(.all) }
         let next = index + (down ? 1 : -1)
@@ -30,6 +31,10 @@ public struct LibrarySidebar: View {
     @AppStorage("sidebarIncludesCollections") private var includesCollections = true
     @AppStorage("sidebarSources") private var showSources = true
     @AppStorage("sidebarCollections") private var showCollections = true
+    @AppStorage("sidebarIncludesTags") private var includesTags = true
+    @AppStorage("sidebarTags") private var showTags = false
+    @AppStorage("frequentTagsFirst") private var frequentTags = false
+    @State private var managingTags = false
     @State private var collapsed = Set<String>()
     @State private var selecting = false
     @State private var anchor: String?
@@ -39,6 +44,7 @@ public struct LibrarySidebar: View {
     @State private var name = ""
     @State private var removing = false
     @State private var pending = Set<String>()
+    @State private var trashDrop = [UUID]()
     @State private var transfer: EncryptedVault.BranchTransfer?
     @FocusState private var focused: Bool
 
@@ -54,7 +60,10 @@ public struct LibrarySidebar: View {
     }
 
     private func select(_ paths: Set<String>, focus: String?, filter: ClipFilter = .all) {
-        if PinSource.allCases.contains(where: { $0.query == store.searchQuery }) { store.searchQuery = "" }
+        switch selectedRow {
+        case .source, .tag, .tagGroup: store.searchQuery = ""
+        default: break
+        }
         if !store.stackPath.isEmpty { store.showStack([]) }
         store.selectedFilter = filter
         store.selectedFolder = focus
@@ -109,10 +118,13 @@ public struct LibrarySidebar: View {
         default: return false
         }
         guard !ids.isEmpty, ids.isSubset(of: Set(store.clips.map(\.id))) else { return false }
+        if filter == .trash {
+            trashDrop = Array(ids)
+            return true
+        }
         Task {
             _ = await store.batch(Array(ids)) { _, pin in
                 switch filter {
-                case .trash: pin.trashedAt = Date()
                 case .inbox: pin.moveToCollection(nil); pin.isArchived = false
                 case .archived: pin.trashedAt = nil; pin.isArchived = true
                 case .favorites: pin.trashedAt = nil; pin.isArchived = false; pin.isFavorite = true
@@ -210,6 +222,12 @@ public struct LibrarySidebar: View {
     private var selectedRow: SidebarRow {
         if let path = store.selectedFolder { return .folder(path) }
         if let source = PinSource.allCases.first(where: { $0.query == store.searchQuery }) { return .source(source) }
+        for (prefix, makeRow) in [("taggroup:", SidebarRow.tagGroup), ("tag:", SidebarRow.tag)] {
+            if store.searchQuery.hasPrefix(prefix),
+               let name = String(store.searchQuery.dropFirst(prefix.count)).removingPercentEncoding {
+                return makeRow(name)
+            }
+        }
         return .filter(store.selectedFilter)
     }
 
@@ -221,13 +239,15 @@ public struct LibrarySidebar: View {
             let sources = includesSources && showSources ? PinSource.allCases.filter { store.sidebarCounts.sources[$0] != nil } : []
             let extend = event.modifiers.contains(.shift)
             let next = SidebarRow.step(from: selectedRow, down: event.key == .downArrow, sources: sources,
-                                       paths: rows, extending: extend)
+                                       paths: rows, tags: tagRows, extending: extend)
             guard next != selectedRow else { return .handled }
             switch next {
             case let .filter(filter): select([], focus: nil, filter: filter)
             case let .source(source):
                 select([], focus: nil)
                 store.searchQuery = source.query
+            case let .tag(name): openTag(name, group: false)
+            case let .tagGroup(name): openTag(name, group: true)
             case let .folder(path): choose(path, extend: extend)
             }
         } else if let current, index >= 0 {
@@ -269,6 +289,61 @@ public struct LibrarySidebar: View {
         }
     }
 
+    private var tagRows: [SidebarRow] {
+        guard includesTags, showTags else { return [] }
+        let counts = store.sidebarCounts.tags
+        let groups = store.tagFolders.groups
+        let order = counts.keys.sorted { left, right in
+            let a = counts[left, default: 0], b = counts[right, default: 0]
+            if frequentTags && a != b { return a > b }
+            let comparison = left.localizedStandardCompare(right)
+            return comparison == .orderedSame ? left < right : comparison == .orderedAscending
+        }
+        var membership = [String:String]()
+        let groupNames = groups.keys.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        for name in groupNames {
+            for tag in groups[name] ?? [] { membership[tag] = name }
+        }
+        let byGroup = Dictionary(grouping: order) { membership[$0] }
+        var rows = [SidebarRow]()
+        for name in groupNames {
+            rows.append(.tagGroup(name))
+            rows += (byGroup[name] ?? []).map(SidebarRow.tag)
+        }
+        rows += (byGroup[nil] ?? []).map(SidebarRow.tag)
+        return rows
+    }
+
+    private func openTag(_ name: String, group: Bool) {
+        select([], focus: nil)
+        store.searchQuery = TagFolders.query(name, group: group)
+        if compact { store.showsSidebar = false }
+    }
+
+    private func tagRow(_ row: SidebarRow) -> some View {
+        let name: String
+        let group: Bool
+        if case .tagGroup(let title) = row { name = title; group = true }
+        else if case .tag(let title) = row { name = title; group = false }
+        else { name = ""; group = false }
+        return Button {
+            openTag(name, group: group)
+        } label: {
+            HStack {
+                Label(group ? name : store.sidebarCounts.tagNames[name] ?? name, systemImage: group ? "folder" : "tag")
+                    .lineLimit(1)
+                Spacer()
+                if !group { counter(store.sidebarCounts.tags[name]) }
+            }
+            .padding(.leading, group ? 8 : 16)
+            .frame(minHeight: compact ? 44 : 32)
+            .background(selectedRow == row ? Color.accentColor.opacity(0.19) : .clear, in: RoundedRectangle(cornerRadius: 7))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .id(row)
+    }
+
     public var body: some View {
         VStack(spacing: 6) {
             HStack {
@@ -306,6 +381,17 @@ public struct LibrarySidebar: View {
                         Divider().padding(.vertical, 4)
                         if includesSources {
                             sourceRows.contextMenu { Button("Hide Section") { includesSources = false } }
+                        }
+                        if includesTags && (!store.sidebarCounts.tags.isEmpty || !store.tagFolders.groups.isEmpty) {
+                            DisclosureGroup(isExpanded: $showTags) {
+                                ForEach(tagRows, id: \.self) { tagRow($0) }
+                            } label: {
+                                Text("Tags").contextMenu {
+                                    Toggle("Most used first", isOn: $frequentTags)
+                                    Button("Manage Tag Folders") { managingTags = true }
+                                    Button("Hide Section") { includesTags = false }
+                                }
+                            }.padding(.vertical, 4)
                         }
                         if includesCollections {
                         HStack {
@@ -351,6 +437,8 @@ public struct LibrarySidebar: View {
                     .accessibilityLabel("Resize sidebar")
             }
         }
+        .trashRequest($trashDrop, store: store)
+        .sheet(isPresented: $managingTags) { TagBrowser(store: store) }
         .sheet(item: $transfer) { branch in
             LibraryTransfer(store: store, pins: branch.pins, branch: branch)
         }

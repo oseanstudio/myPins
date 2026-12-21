@@ -930,16 +930,21 @@ final class MyPinsCoreTests: XCTestCase {
         post.sourceLinks = ["https://mobile.twitter.com/person/status/123"]
         post.folder = "Art/Photo"
         post.additionalFolders = ["Art/Design", "Other"]
+        post.tags = ["Photo", "photo"]
         post.isFavorite = true
         let unrelated = Clip(url: "https://notx.com/a")
         var old = Clip(url: "https://instagram.com/p/1")
         old.isArchived = true
+        old.tags = ["Photo"]
         var deleted = Clip(url: "https://x.com/person/status/1")
         deleted.trashedAt = Date()
+        deleted.tags = ["Photo"]
         let counts = SidebarCounts([post,unrelated,old,deleted])
         XCTAssertEqual(counts.paths, ["Art":1,"Art/Photo":1,"Art/Design":1,"Other":1])
         XCTAssertEqual(counts.filters, [.all:2,.inbox:1,.favorites:1,.links:2,.archived:1,.trash:1])
         XCTAssertEqual(counts.sources, [.x:1])
+        XCTAssertEqual(counts.tags, ["photo":1])
+        XCTAssertEqual(counts.tagNames, ["photo":"Photo"])
         let results = LibraryQuery("source:x").apply([post,unrelated], folder: nil, filter: .all, sort: .newest, limit: 50)
         XCTAssertEqual(results.map(\.id), [post.id])
     }
@@ -2928,6 +2933,53 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertTrue(store.clips.isEmpty)
         await store.replayHistory(redo: true)
         XCTAssertEqual(store.clips.count, 2)
+    }
+
+    @MainActor
+    func testUndoClearedSearchAndRedo() async throws {
+        let store = try ClipStore(appSupportDirectory: makeTempDir(), keyStore: MemoryKeyStore())
+        await store.refreshStateFromVault()
+        var note = LibraryNote()
+        note.title = "Porcelain"
+        note.body = "blue porcelain"
+        try await store.saveNote(note)
+        note.title = "Ceramic"
+        note.body = "red ceramic"
+        try await store.saveNote(note)
+        store.searchQuery = "porcelain"
+        try await store.reloadSearchResults()
+        XCTAssertEqual(store.clips.count, 1)
+        store.clearSearch()
+        XCTAssertEqual(store.searchQuery, "")
+        await store.replayHistory(redo: false)
+        XCTAssertEqual(store.searchQuery, "porcelain")
+        XCTAssertEqual(store.clips.count, 1)
+        await store.replayHistory(redo: true)
+        XCTAssertEqual(store.searchQuery, "")
+        XCTAssertEqual(store.clips.count, 2)
+    }
+
+    @MainActor
+    func testShowInCollectionRevealsPinFromSearchIncludingStack() async throws {
+        let store = try ClipStore(appSupportDirectory: makeTempDir(), keyStore: MemoryKeyStore())
+        await store.refreshStateFromVault()
+        let id = UUID()
+        var note = LibraryNote()
+        note.title = "Vase"
+        note.body = "red ceramic"
+        try await store.saveNote(note, newID: id, source: URL(string: "https://example.org/vase"),
+                                 destination: "References/Ceramic")
+        await store.editClip(id: id) { $0.stackPath = ["Vases"] }
+        let updated = try XCTUnwrap(store.clips.first(where: { $0.id == id }))
+        store.searchQuery = "ceramic"
+        try await store.reloadSearchResults()
+        await store.showInCollection(updated)
+        XCTAssertEqual(store.selectedFolder, "References/Ceramic")
+        XCTAssertEqual(store.stackPath, ["Vases"])
+        XCTAssertEqual(store.searchQuery, "")
+        XCTAssertEqual(store.collectionReveal, id)
+        store.didRevealInCollection(id)
+        XCTAssertNil(store.collectionReveal)
     }
 
     func testInstagramRetryDelay() {

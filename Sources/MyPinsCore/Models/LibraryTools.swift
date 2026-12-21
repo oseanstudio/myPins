@@ -96,7 +96,7 @@ struct LibraryTools: View {
                     }
                     Menu("Filter", systemImage: "line.3.horizontal.decrease.circle") {
                         Button("Build Filter…", systemImage: "slider.horizontal.3") { filtering = true }
-                        Button("Clear Search") { search("") }
+                        Button("Clear Search") { store.clearSearch() }
                         ForEach(["image","video","audio","document","pdf","gif","link","note"], id: \.self) { type in
                             Button(type.capitalized) { search("type:" + type) }
                         }

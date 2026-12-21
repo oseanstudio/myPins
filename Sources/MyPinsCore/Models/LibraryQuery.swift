@@ -88,6 +88,8 @@ struct SidebarCounts: Equatable, Sendable {
     var filters = [ClipFilter:Int]()
     var paths = [String:Int]()
     var sources = [PinSource:Int]()
+    var tags = [String:Int]()
+    var tagNames = [String:String]()
 
     init() {}
     init(_ pins: some Sequence<Clip>) {
@@ -105,6 +107,13 @@ struct SidebarCounts: Equatable, Sendable {
             if pin.paths.isEmpty { filters[.inbox, default: 0] += 1 }
             if !pin.media.isEmpty { filters[.withMedia, default: 0] += 1 }
             if let source = PinSource.identify(pin) { sources[source, default: 0] += 1 }
+            var counted = Set<String>()
+            for name in pin.tags {
+                let key = name.lowercased()
+                if let label = tagNames[key] { tagNames[key] = min(label, name) }
+                else { tagNames[key] = name }
+                if counted.insert(key).inserted { tags[key, default: 0] += 1 }
+            }
             var seen = Set<String>()
             for path in pin.paths {
                 var prefix = ""

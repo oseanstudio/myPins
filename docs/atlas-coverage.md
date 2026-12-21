@@ -1,4 +1,4 @@
-# Atlas workflow coverage in myPins 0.6.37
+# Atlas workflow coverage in myPins 0.6.38
 
 This is a release checklist for the [Atlas feature overview](https://atlasformac.com/) and [release notes](https://atlasformac.com/release-notes). See the [myPins guide](setup.md) for controls and setup.
 
@@ -59,6 +59,12 @@ Show Similar Images uses on-device Vision feature prints alongside labels, palet
 Search settings on Mac or in the mobile Settings tab for controls such as spacing, RAW, selection color, and capture quality. Results use the same library preferences as the gallery.
 
 ## Library controls
+
+Show in Collection clears search and opens the pin's collection and stack at the selected item. Clearing search can be undone or redone with the library's other changes. Dragging pins to Trash uses the same optional confirmation as the pin menu.
+
+The collapsed Tags section in the sidebar shows tag folders and pin counts. Open its header menu to sort by usage or hide the section. Search Settings for Show Tags to bring it back.
+
+Video covers skip near-black opening frames when an early visible frame is available. Choosing a cover manually keeps that frame, including the first frame.
 
 Shuffle temporarily rearranges results. Reset Shuffle returns to the saved sort. On Mac use R to reshuffle the gallery and Shift-R to focus a random canvas pin. R still rotates on the canvas. Appearance includes RAW preview rendering, selection color, initial zoom and sidebar visibility. Mac also supports one-click opening.
 

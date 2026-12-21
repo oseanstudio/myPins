@@ -91,6 +91,12 @@ struct PinsRootView: View {
         .onChange(of: store.selectedFolder) { _, _ in
             if !keepCollectionView { navigation.showCanvas = false; mode = .grid }
         }
+        .onChange(of: store.collectionReveal) { _, id in
+            if id != nil {
+                navigation.showCanvas = false
+                navigation.selectedClip = nil
+            }
+        }
         .dropDestination(for: PastedPinContent.self) { items, _ in
             guard store.isUnlocked, !navigation.showSettings, draft.drop(items) else { return false }
             navigation.selectedClip = nil
@@ -398,7 +404,7 @@ struct PinsRootView: View {
                 .textFieldStyle(.plain)
                 if !store.searchQuery.isEmpty {
                     Button {
-                        updateSearchQuery("")
+                        store.clearSearch()
                     } label: {
                         Image(systemName: "xmark.circle.fill")
                             .foregroundStyle(.secondary)

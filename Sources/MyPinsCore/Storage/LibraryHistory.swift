@@ -99,6 +99,7 @@ struct LibraryEdit: Sendable {
     var folders: (before: [String], after: [String])?
     var tags: (before: TagFolders, after: TagFolders)?
     var layouts: LayoutChange?
+    var search: (before: String, after: String)?
     var requireUnchangedOnRedo = false
 }
 

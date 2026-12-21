@@ -126,6 +126,56 @@ public struct MovieTimeline: View {
 }
 
 enum MovieStill {
+    static func cover(url: URL, seconds: Double?) async -> CGImage? {
+        let asset = AVURLAsset(url: url)
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.maximumSize = CGSize(width: 720, height: 720)
+        generator.appliesPreferredTrackTransform = true
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+        let time = CMTime(seconds: seconds ?? 0, preferredTimescale: 600)
+        let first = try? await generator.image(at: time).image
+        guard !Task.isCancelled else { return nil }
+        if let first, seconds != nil || hasVisibleDetail(first) { return first }
+
+        if seconds == nil, let duration = try? await asset.load(.duration).seconds, duration.isFinite, duration > 0 {
+            // Favor the earliest visible scene. Cap sampling for long movies
+            // and scale it down for short loops.
+            for fraction in [0.08, 0.2, 0.4, 0.65] {
+                guard !Task.isCancelled else { return nil }
+                let position = CMTime(seconds: min(6, duration * fraction), preferredTimescale: 600)
+                if let frame = try? await generator.image(at: position).image, hasVisibleDetail(frame) {
+                    return frame
+                }
+                if position.seconds >= 6 { break }
+            }
+        }
+        if let first { return first }
+        generator.requestedTimeToleranceBefore = .positiveInfinity
+        generator.requestedTimeToleranceAfter = .positiveInfinity
+        return try? await generator.image(at: .zero).image
+    }
+
+    private static func hasVisibleDetail(_ image: CGImage) -> Bool {
+        let side = 16
+        guard let sample = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side,
+                                     space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue),
+              let pixels = sample.data?.assumingMemoryBound(to: UInt8.self) else { return true }
+        sample.interpolationQuality = .medium
+        sample.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+        // Preserve low-key images with visible highlights. Ignore isolated
+        // compression noise in frames that are otherwise essentially black.
+        let count = side * side
+        var highlights = 0
+        var sum = 0
+        for i in 0..<count {
+            let level = Int(pixels[i])
+            if level >= 36 { highlights += 1 }
+            sum += level
+        }
+        return highlights >= 6 || sum >= count * 14
+    }
+
     static func png(url: URL, at time: CMTime) async throws -> Data {
         let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
         generator.appliesPreferredTrackTransform = true

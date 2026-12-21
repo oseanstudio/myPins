@@ -214,19 +214,7 @@ public struct PinThumbnail: View {
                         }
                         #endif
                         if video {
-                            let generator = AVAssetImageGenerator(asset: AVURLAsset(url: file))
-                            generator.maximumSize = CGSize(width: 720, height: 720)
-                            generator.appliesPreferredTrackTransform = true
-                            let time = CMTime(seconds: media.previewTime, preferredTimescale: 600)
-                            generator.requestedTimeToleranceBefore = .zero
-                            generator.requestedTimeToleranceAfter = .zero
-                            if let frame = try? await generator.image(at: time) {
-                                preview = frame.image
-                            } else {
-                                generator.requestedTimeToleranceBefore = .positiveInfinity
-                                generator.requestedTimeToleranceAfter = .positiveInfinity
-                                preview = try? await generator.image(at: .zero).image
-                            }
+                            preview = await MovieStill.cover(url: file, seconds: media.coverSeconds == nil ? nil : media.previewTime)
                         } else {
                             let request = QLThumbnailGenerator.Request(fileAt: file, size: CGSize(width: 720, height: 720), scale: 1, representationTypes: .thumbnail)
                             preview = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).cgImage
@@ -368,12 +356,8 @@ public struct PinGallery<Card: View>: View {
             #endif
         case .similar where first.visual != nil: store.rankSimilar(to: first)
         case .analyze where selected.count == 1: Task { await store.analyzeImage(first) }
-        case .navigate:
-            store.selecting = false
-            store.searchQuery = ""
-            store.selectedFilter = .all
-            store.selectedFolder = first.folder
-            Task { try? await store.reloadSearchResults() }
+        case .navigate where !first.paths.isEmpty:
+            Task { await store.showInCollection(first) }
         case .thumbnail:
             for pin in selected {
                 for media in pin.media { store.evictThumbnail(media) }
@@ -437,13 +421,18 @@ public struct PinGallery<Card: View>: View {
                 restored = nil
                 cursor = nil
                 anchor = nil
-                if let target = store.galleryMemory.anchor(in: scope, pins: clips) {
+                if store.collectionReveal == nil, let target = store.galleryMemory.anchor(in: scope, pins: clips) {
                     await Task.yield()
                     guard !Task.isCancelled, store.galleryScope == scope else { return }
                     proxy.scrollTo(target, anchor: .top)
                 }
                 await Task.yield()
                 if !Task.isCancelled { restored = scope }
+            }
+            .onChange(of: store.collectionReveal, initial: true) { _, id in
+                guard let id, clips.contains(where: { $0.id == id }) else { return }
+                proxy.scrollTo(id, anchor: .center)
+                store.didRevealInCollection(id)
             }
             .onPreferenceChange(TopPin.self) { item in
                 Task { @MainActor in

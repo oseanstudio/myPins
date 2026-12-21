@@ -425,6 +425,12 @@ private struct MobilePinActions: ViewModifier {
                 if clip.visual != nil {
                     Button("Show Similar Images First", systemImage: "photo.stack") { store.rankSimilar(to: clip) }
                 }
+                if !clip.paths.isEmpty, !clip.isArchived, clip.trashedAt == nil {
+                    Button("Show in Collection", systemImage: "folder") {
+                        details = false
+                        Task { await store.showInCollection(clip) }
+                    }
+                }
                 if !store.folders.isEmpty && clip.trashedAt == nil { MembershipMenu(store: store, clip: clip) }
             }
               .navigationTitle("Details & Tools").navigationBarTitleDisplayMode(.inline)

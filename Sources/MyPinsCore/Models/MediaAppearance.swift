@@ -133,6 +133,7 @@ struct MediaAppearance: View {
     @AppStorage("pictureOpenMode") private var zoom = PictureMode.fit
     @AppStorage("sidebarIncludesSources") private var sources = true
     @AppStorage("sidebarIncludesCollections") private var collections = true
+    @AppStorage("sidebarIncludesTags") private var tags = true
     @AppStorage("selectionTint") private var tint = SelectionTint.system
     @AppStorage("rawDevelop") private var develop = false
     var body: some View {
@@ -159,6 +160,9 @@ struct MediaAppearance: View {
         }
         if search.matches("Show Sources", "sidebar hide") {
             Toggle("Show Sources", isOn: $sources)
+        }
+        if search.matches("Show Tags", "sidebar hide") {
+            Toggle("Show Tags", isOn: $tags)
         }
         if search.matches("Show Collections", "sidebar hide folders") {
             Toggle("Show Collections", isOn: $collections)

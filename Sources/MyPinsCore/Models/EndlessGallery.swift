@@ -76,6 +76,14 @@ struct EndlessGallery<Card: View>: View {
                 }
             }
             .contentShape(Rectangle()).clipped()
+            .onChange(of: store.collectionReveal, initial: true) { _, id in
+                guard let id, let index = clips.firstIndex(where: { $0.id == id }) else { return }
+                let columns = clips.count == 2 ? 1 : Int(ceil(sqrt(Double(clips.count))))
+                let pitch = base + gap
+                pan = CGSize(width: geo.size.width / 2 - (CGFloat(index % columns) + 0.5) * pitch,
+                             height: geo.size.height / 2 - (CGFloat(index / columns) + 0.5) * pitch)
+                store.didRevealInCollection(id)
+            }
             .simultaneousGesture(DragGesture(minimumDistance: 7)
                 .updating($drag) { value, state, _ in state = value.translation }
                 .onEnded { value in

@@ -80,6 +80,12 @@ public final class ClipStore: ObservableObject {
     public func replayHistory(redo: Bool) async {
         guard isUnlocked, let vault, !isBusy, !editingBatch,
               let edit = redo ? history.redo.last : history.undo.last else { return }
+        if let search = edit.search {
+            history.finish(redoing: redo)
+            searchQuery = redo ? search.after : search.before
+            try? await reloadSearchResults()
+            return
+        }
         isBusy = true
         vaultRevision += 1
         defer { isBusy = false }
@@ -220,6 +226,36 @@ public final class ClipStore: ObservableObject {
     }
 
     @Published public var searchQuery: String = ""
+    @Published public private(set) var collectionReveal: UUID?
+    private var pendingReveal: (id: UUID, folder: String)?
+
+    public func showInCollection(_ clip: Clip) async {
+        guard isUnlocked, !clip.isArchived, clip.trashedAt == nil,
+              let folder = clip.paths.first else { return }
+        collectionReveal = nil
+        selecting = false
+        searchQuery = ""
+        resetShuffle()
+        similarPin = nil
+        selectedFilter = .all
+        selectedFolder = folder
+        stackPath = clip.stackPath ?? []
+        pendingReveal = (clip.id, folder)
+        try? await reloadSearchResults()
+    }
+
+    public func didRevealInCollection(_ id: UUID) {
+        if collectionReveal == id { collectionReveal = nil }
+    }
+
+    public func clearSearch() {
+        guard isUnlocked, !searchQuery.isEmpty else { return }
+        let transition = (before: searchQuery, after: "")
+        history.record(LibraryEdit(title: AppLanguage.text("Clear Search"), pins: [], search: transition))
+        searchQuery = ""
+        Task { try? await reloadSearchResults() }
+    }
+
     @Published public var selectedFilter: ClipFilter = .all
     @Published private(set) var tagFolders = TagFolders()
     @Published public var showsSidebar = false
@@ -414,6 +450,8 @@ public final class ClipStore: ObservableObject {
         history = LibraryHistory()
         tagFolders = TagFolders()
         galleryMemory.clear()
+        pendingReveal = nil
+        collectionReveal = nil
         vaultStatus = nil
         lastError = nil
         #if os(macOS)
@@ -491,6 +529,8 @@ public final class ClipStore: ObservableObject {
             history = LibraryHistory()
             tagFolders = TagFolders()
             galleryMemory.clear()
+            pendingReveal = nil
+            collectionReveal = nil
             self.clips = []
             clearMatches()
             retryTask?.cancel()
@@ -684,6 +724,14 @@ public final class ClipStore: ObservableObject {
             if nextScope != galleryScope { isShuffled = false; originalOrder = [] }
             galleryScope = nextScope
             clips = isShuffled ? Self.preservingOrder(normal, ids: clips.map(\.id)) : normal
+            if let request = pendingReveal {
+                pendingReveal = nil
+                if nextScope.folders == [request.folder], nextScope.filter == .all, nextScope.query.isEmpty,
+                   clips.contains(where: { $0.id == request.id }) {
+                    galleryMemory.remember(request.id, in: nextScope)
+                    collectionReveal = request.id
+                }
+            }
         }
     }
 

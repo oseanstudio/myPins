@@ -147,7 +147,7 @@ struct MobilePinsView: View {
                                 .autocorrectionDisabled()
                                 .onAppear { searchFocused = true }
                             Button("Close", systemImage: "xmark.circle.fill") {
-                                store.searchQuery = ""
+                                store.clearSearch()
                                 searching = false
                                 searchFocused = false
                             }.labelStyle(.iconOnly).frame(width: 44, height: 44)
@@ -233,6 +233,9 @@ struct MobilePinsView: View {
             reload()
         }
         .onChange(of: store.selectedFilter) { _, _ in reload() }
+        .onChange(of: store.collectionReveal) { _, id in
+            if id != nil { canvas = false }
+        }
         .sheet(isPresented: $references) {
             ReferenceBrowser(store: store) { choosing, selected in
                 VaultDirectoryPicker(requested: choosing, selected: selected)
@@ -242,43 +245,50 @@ struct MobilePinsView: View {
     }
 
     private var list: some View {
-        List(store.clips) { clip in
-            NavigationLink(value: clip.id) {
-                HStack(spacing: 12) {
-                    if clip.media.isEmpty {
-                        Image(systemName: symbol(for: clip))
-                            .font(.title3).foregroundStyle(.secondary).frame(width: 56, height: 56)
-                    } else {
-                        PinThumbnail(store: store, clip: clip)
-                            .frame(width: 56, height: 56).clipShape(.rect(cornerRadius: 8))
-                    }
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(PreviewContent.title(clip)).font(.body.weight(.medium)).lineLimit(2)
-                        if let address = clip.previewAddress { PinSourceLine(url: address) }
-                        ViewThatFits(in: .horizontal) {
-                            HStack(spacing: 5) {
-                                if let folder = clip.folder {
-                                    Label(folder, systemImage: "folder").lineLimit(1)
+        ScrollViewReader { reader in
+            List(store.clips) { clip in
+                NavigationLink(value: clip.id) {
+                    HStack(spacing: 12) {
+                        if clip.media.isEmpty {
+                            Image(systemName: symbol(for: clip))
+                                .font(.title3).foregroundStyle(.secondary).frame(width: 56, height: 56)
+                        } else {
+                            PinThumbnail(store: store, clip: clip)
+                                .frame(width: 56, height: 56).clipShape(.rect(cornerRadius: 8))
+                        }
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(PreviewContent.title(clip)).font(.body.weight(.medium)).lineLimit(2)
+                            if let address = clip.previewAddress { PinSourceLine(url: address) }
+                            ViewThatFits(in: .horizontal) {
+                                HStack(spacing: 5) {
+                                    if let folder = clip.folder {
+                                        Label(folder, systemImage: "folder").lineLimit(1)
+                                    }
+                                    Text(clip.savedAt, format: .dateTime.month(.abbreviated).day().year())
                                 }
                                 Text(clip.savedAt, format: .dateTime.month(.abbreviated).day().year())
                             }
-                            Text(clip.savedAt, format: .dateTime.month(.abbreviated).day().year())
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
                         }
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        if clip.isFavorite {
+                            Spacer(minLength: 4)
+                            Image(systemName: "heart.fill").foregroundStyle(.pink)
+                                .accessibilityLabel("Favorite")
+                        }
                     }
-                    if clip.isFavorite {
-                        Spacer(minLength: 4)
-                        Image(systemName: "heart.fill").foregroundStyle(.pink)
-                            .accessibilityLabel("Favorite")
-                    }
+                    .padding(.vertical, 3)
                 }
-                .padding(.vertical, 3)
+                .mobileCollectionActions(clip, store: store)
+                .draggable(CollectionDrag.pin(clip.id))
             }
-            .mobileCollectionActions(clip, store: store)
-            .draggable(CollectionDrag.pin(clip.id))
+            .listStyle(.plain)
+            .onChange(of: store.collectionReveal, initial: true) { _, id in
+                guard let id, store.clips.contains(where: { $0.id == id }) else { return }
+                reader.scrollTo(id, anchor: .center)
+                store.didRevealInCollection(id)
+            }
         }
-        .listStyle(.plain)
     }
 
     private var searchShortcuts: some View {

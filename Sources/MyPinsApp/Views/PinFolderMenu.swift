@@ -125,6 +125,10 @@ private struct PinFolderMenu: ViewModifier {
                         Button("Refresh Thumbnail", systemImage: "arrow.clockwise") { store.refreshThumbnail(clip) }
                     }
                     Button("Edit Pin…", systemImage: "pencil") { editing = true }
+                    if (clip.folder != nil || !(clip.additionalFolders ?? []).isEmpty),
+                       !clip.isArchived, clip.trashedAt == nil {
+                        Button("Show in Collection", systemImage: "folder") { Task { await store.showInCollection(clip) } }
+                    }
                     if clip.trashedAt == nil {
                         Button("Rename", systemImage: "text.cursor") { renameSelection = store.transferSelection(for: clip) }
                         Button("Transfer to Library…", systemImage: "folder.badge.arrow.forward") {
