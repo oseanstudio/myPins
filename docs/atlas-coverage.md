@@ -1,4 +1,4 @@
-# Atlas workflow coverage in myPins 0.6.46
+# Atlas workflow coverage in myPins 0.6.47
 
 This is a release checklist for the [Atlas feature overview](https://atlasformac.com/) and [release notes](https://atlasformac.com/release-notes). See the [myPins guide](setup.md) for controls and setup.
 
@@ -79,6 +79,8 @@ Dragging a Mac gallery pin to Finder offers a copy of its first attachment, a we
 Mac gallery videos pause when myPins leaves the foreground. Previously playing previews resume when you return if they are still visible.
 
 ## Library controls
+
+Saved personal notes are visible on Mac pin details. Web links in those notes open directly. Details & Tools shows the editable note field.
 
 Show in Collection clears search and opens the pin's collection and stack at the selected item. Clearing search can be undone or redone with the library's other changes. Dragging pins to Trash uses the same optional confirmation as the pin menu.
 

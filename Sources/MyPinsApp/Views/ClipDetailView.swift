@@ -115,6 +115,11 @@ struct ClipDetailView: View {
                             .textSelection(.enabled)
                     }
 
+                    if !tools, !clip.notes.isEmpty, clip.notes != clip.postText {
+                        LinkedText(clip.notes)
+                            .textSelection(.enabled)
+                    }
+
                     if tools {
                         HStack(spacing: 6) {
                             if let handle = clip.uploaderHandle {
