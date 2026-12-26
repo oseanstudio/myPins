@@ -1,4 +1,4 @@
-# Atlas workflow coverage in myPins 0.6.42
+# Atlas workflow coverage in myPins 0.6.43
 
 This is a release checklist for the [Atlas feature overview](https://atlasformac.com/) and [release notes](https://atlasformac.com/release-notes). See the [myPins guide](setup.md) for controls and setup.
 
@@ -32,7 +32,7 @@ The full gallery query on XOX returned the remaining 24,500 pins in a median of 
 | Assistants | Export tools plus opt-in live MCP and CLI for pins, notes, image edits, collections, tag groups and import receipts | Live sessions require an unlocked Mac and expire after 15 minutes. Folder imports require a separate folder grant. |
 | Browser distribution | Chrome ZIP, Firefox development ZIP, Safari build from source | Safari CI verifies an unsigned extension bundle. Signed Safari distribution remains open. |
 
-Library Tools → Send Feedback (⌘⌥F) opens a public GitHub issue draft after confirmation. It includes the app and OS versions. No logs, crash reports, files, or pin contents are attached.
+Library Tools → Send Feedback (⌘⌥F) opens a public GitHub issue draft after confirmation. The draft can include an optional, previewed library size range and summary of up to 20 typed search durations from the current library session. It never includes search terms, logs, paths, files, or pin contents.
 
 ## Reproduce the checks
 
@@ -69,6 +69,8 @@ Select a card on the canvas and open Canvas Item to duplicate it. Copies share t
 Re-import an Eagle item to recover its add date. A unique match in the destination with the same filename and file bytes updates the original pin without replacing its notes, tags or memberships. Undo restores the date. Ambiguous matches keep both existing pins intact and follow the ordinary duplicate setting.
 
 Mac Settings includes Roll Back for an intentional return to the closest available stable release. It requires confirmation and uses the normal release checksum, app signature and atomic installer. Builds below 0.6.41 are excluded because they cannot preserve canvas-copy source identifiers. Signed Safari release packaging and the native iOS share sheet require Apple distribution configuration. Physical Apple Pencil behavior needs an iPad.
+
+Mac Settings and mobile Tools include Version History. Releases show the installed version, publication date and GitHub notes. The app fetches more releases as you scroll and checks each entry for the expected published package. Version History cannot install an older build.
 
 ## Library controls
 

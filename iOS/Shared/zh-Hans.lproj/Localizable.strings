@@ -614,3 +614,11 @@
 "Install Previous Version?" = "安装上一版本？";
 "No compatible previous release available." = "没有兼容的上一版本。";
 "Restore Original Add Date" = "恢复原始添加日期";
+"Version History" = "版本历史";
+"Couldn’t load version history." = "无法加载版本历史。";
+"Loading Releases" = "正在加载版本";
+"No Releases Yet" = "暂无版本";
+"Installed Version" = "已安装版本";
+"Release Notes" = "发布说明";
+"GitHub issues are public. Review the draft before posting." = "GitHub 议题是公开的。发布前请检查草稿。";
+"Include App Diagnostics" = "包含应用诊断信息";

@@ -299,6 +299,10 @@ public final class ClipStore: ObservableObject {
     private var previewTask: Task<Void, Never>?
     private var activePreviewInputURL: URL?
     private var searchRevision = 0
+    private var searchTiming = SearchTiming()
+    var feedbackDiagnostics: String {
+        searchTiming.report(activePins: sidebarCounts.filters[.all, default: 0])
+    }
     private(set) var galleryScope = GalleryScope() {
         didSet {
             if oldValue.folders != galleryScope.folders { projectBoard() }
@@ -429,6 +433,7 @@ public final class ClipStore: ObservableObject {
         boardError = nil
         boardRevision += 1
         searchRevision += 1
+        searchTiming = SearchTiming()
         #if os(macOS)
         assistant.stop()
         #endif
@@ -523,6 +528,8 @@ public final class ClipStore: ObservableObject {
             self.snapshots.reset()
             self.previewPlayback.clear()
             self.isUnlocked = false
+            searchRevision += 1
+            searchTiming = SearchTiming()
             try? await searchIndex.replaceAll(with: [])
             guard self.vault === vault, revision == vaultRevision, !self.isUnlocked else { return }
             self.selecting = false
@@ -734,6 +741,7 @@ public final class ClipStore: ObservableObject {
         if selectedFilter == .inbox { selectedFolder = nil }
         searchRevision += 1
         let revision = searchRevision
+        let started = searchQuery.isEmpty ? nil : ContinuousClock.now
         let results = try await searchIndex.search(
             query: searchQuery,
             filter: selectedFilter,
@@ -763,6 +771,7 @@ public final class ClipStore: ObservableObject {
             if nextScope != galleryScope { isShuffled = false; originalOrder = [] }
             galleryScope = nextScope
             clips = isShuffled ? Self.preservingOrder(normal, ids: clips.map(\.id)) : normal
+            if let started { searchTiming.record(started.duration(to: .now)) }
             if let request = pendingReveal {
                 pendingReveal = nil
                 if nextScope.folders == [request.folder], nextScope.filter == .all, nextScope.query.isEmpty,

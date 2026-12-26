@@ -614,3 +614,11 @@
 "Install Previous Version?" = "Установити попередню версію?";
 "No compatible previous release available." = "Немає сумісної попередньої версії.";
 "Restore Original Add Date" = "Відновити початкову дату додавання";
+"Version History" = "Історія версій";
+"Couldn’t load version history." = "Не вдалося завантажити історію версій.";
+"Loading Releases" = "Завантаження версій";
+"No Releases Yet" = "Версій ще немає";
+"Installed Version" = "Встановлена версія";
+"Release Notes" = "Примітки до випуску";
+"GitHub issues are public. Review the draft before posting." = "Звернення на GitHub є публічними. Перевірте чернетку перед публікацією.";
+"Include App Diagnostics" = "Додати діагностичні дані";

@@ -34,6 +34,18 @@ public enum AppUpdateError: LocalizedError {
     }
 }
 
+public struct AppReleaseHistoryPage: Sendable {
+    public struct Entry: Identifiable, Sendable {
+        public let version: AppVersion
+        public let date: Date?
+        public let notesURL: URL
+        public var id: String { version.description }
+    }
+
+    public let entries: [Entry]
+    public let hasMore: Bool
+}
+
 public struct AppUpdateRelease: Sendable {
     private static let repository = "oseanstudio/myPins"
     public static let assetName = "myPins-macOS-Universal.dmg"
@@ -62,6 +74,7 @@ public struct AppUpdateRelease: Sendable {
         let draft: Bool
         let prerelease: Bool
         let assets: [Asset]
+        let published_at: String?
     }
 
     private struct Asset: Decodable {
@@ -115,14 +128,46 @@ public struct AppUpdateRelease: Sendable {
         try parsePrevious(await releaseFeed(), before: current)
     }
 
+    public static func history(page: Int, mobile: Bool) async throws -> AppReleaseHistoryPage {
+        var components = URLComponents(url: releasesAPI, resolvingAgainstBaseURL: false)!
+        components.queryItems = [
+            URLQueryItem(name: "per_page", value: "16"),
+            URLQueryItem(name: "page", value: String(page)),
+        ]
+        let (data, response) = try await fetchFeed(from: components.url!)
+        return try parseHistory(data, link: response.value(forHTTPHeaderField: "Link"), mobile: mobile)
+    }
+
+    static func parseHistory(_ data: Data, link: String?, mobile: Bool) throws -> AppReleaseHistoryPage {
+        let releases = try JSONDecoder().decode([Release].self, from: data)
+        let prefix = mobile ? "ios-v" : "v"
+        let dates = ISO8601DateFormatter()
+        let entries = releases.compactMap { release -> AppReleaseHistoryPage.Entry? in
+            guard !release.draft, (mobile || !release.prerelease),
+                  release.tag_name.hasPrefix(prefix),
+                  let version = AppVersion(String(release.tag_name.dropFirst(prefix.count))),
+                  (try? validated(release, version: version, mobile: mobile)) != nil else { return nil }
+            let notes = URL(string: "https://github.com/\(repository)/releases/tag/\(prefix)\(version)")!
+            return AppReleaseHistoryPage.Entry(
+                version: version, date: release.published_at.flatMap { dates.date(from: $0) }, notesURL: notes
+            )
+        }
+        let hasMore = link?.contains("rel=\"next\"") == true
+        return AppReleaseHistoryPage(entries: entries, hasMore: hasMore)
+    }
+
     private static func releaseFeed() async throws -> Data {
-        var request = URLRequest(url: releasesAPI, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+        try await fetchFeed(from: releasesAPI).0
+    }
+
+    private static func fetchFeed(from url: URL) async throws -> (Data, HTTPURLResponse) {
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue("myPins", forHTTPHeaderField: "User-Agent")
         let (data, response) = try await session.data(for: request)
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard status == 200 else { throw AppUpdateError.http(status) }
-        return data
+        guard let response = response as? HTTPURLResponse else { throw AppUpdateError.http(0) }
+        guard response.statusCode == 200 else { throw AppUpdateError.http(response.statusCode) }
+        return (data, response)
     }
 
     private static func validated(_ release: Release, version: AppVersion, mobile: Bool) throws -> Self {

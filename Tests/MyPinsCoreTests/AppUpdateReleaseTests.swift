@@ -93,6 +93,35 @@ final class AppUpdateReleaseTests: XCTestCase {
         XCTAssertThrowsError(try AppUpdateRelease.parseMobile(feed(good, metadata(tag: "ios-v1.0.0", name: name, digest: "bad"))))
     }
 
+    func testReleaseHistoryFiltersPlatformAndUsesPaginationEvenWhenPageIsEmpty() throws {
+        let entries = try [
+            metadata(tag: "v0.6.42"), metadata(tag: "v0.6.41", digest: "invalid"),
+            metadata(tag: "v0.6.43", draft: true), metadata(tag: "v0.6.44", prerelease: true),
+            metadata(tag: "ios-v0.6.40", prerelease: true, name: AppUpdateRelease.mobileAsset),
+        ]
+        let data = try JSONSerialization.data(withJSONObject: entries.map { try JSONSerialization.jsonObject(with: $0) })
+        let link = "<https://api.github.com/example?page=2>; rel=\"next\""
+        let mac = try AppUpdateRelease.parseHistory(data, link: link, mobile: false)
+        XCTAssertEqual(mac.entries.map(\.id), ["0.6.42"])
+        XCTAssertEqual(mac.entries.first?.notesURL.path, "/oseanstudio/myPins/releases/tag/v0.6.42")
+        XCTAssertTrue(mac.hasMore)
+
+        let ios = try AppUpdateRelease.parseHistory(data, link: nil, mobile: true)
+        XCTAssertEqual(ios.entries.map(\.id), ["0.6.40"])
+        XCTAssertFalse(ios.hasMore)
+        let empty = try AppUpdateRelease.parseHistory(Data("[]".utf8), link: link, mobile: true)
+        XCTAssertTrue(empty.entries.isEmpty)
+        XCTAssertTrue(empty.hasMore)
+    }
+
+    func testFeedbackSearchMetricsKeepOnlyRecentAggregates() {
+        var timing = SearchTiming()
+        XCTAssertEqual(timing.report(activePins: 0), "Active library pins: 0")
+        for elapsed in 1...21 { timing.record(.milliseconds(elapsed)) }
+        XCTAssertEqual(timing.report(activePins: 123),
+                       "Active library pins: 100–999\nRecent searches: 20 · median 12 ms · max 21 ms")
+    }
+
     private func metadata(
         tag: String = "v0.2.0", draft: Bool = false, prerelease: Bool = false,
         name: String = AppUpdateRelease.assetName, state: String = "uploaded", digest: String? = nil

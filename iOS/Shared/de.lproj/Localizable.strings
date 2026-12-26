@@ -614,3 +614,11 @@
 "Install Previous Version?" = "Vorherige Version installieren?";
 "No compatible previous release available." = "Keine kompatible Vorgängerversion verfügbar.";
 "Restore Original Add Date" = "Ursprüngliches Hinzufügedatum wiederherstellen";
+"Version History" = "Versionsverlauf";
+"Couldn’t load version history." = "Der Versionsverlauf konnte nicht geladen werden.";
+"Loading Releases" = "Versionen werden geladen";
+"No Releases Yet" = "Noch keine Versionen";
+"Installed Version" = "Installierte Version";
+"Release Notes" = "Versionshinweise";
+"GitHub issues are public. Review the draft before posting." = "GitHub-Issues sind öffentlich. Prüfe den Entwurf vor dem Veröffentlichen.";
+"Include App Diagnostics" = "App-Diagnosedaten beifügen";

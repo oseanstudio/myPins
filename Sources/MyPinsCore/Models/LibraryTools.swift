@@ -24,17 +24,7 @@ struct LibraryTools: View {
     var createFolder: (() -> Void)? = nil
     @State private var requested: UUID?
     @State private var feedback = false
-    @Environment(\.openURL) private var openURL
 
-    private var feedbackURL: URL? {
-        let info = Bundle.main.infoDictionary
-        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
-        let build = info?["CFBundleVersion"] as? String ?? "?"
-        let system = ProcessInfo.processInfo.operatingSystemVersionString
-        var url = URLComponents(string: "https://github.com/oseanstudio/myPins/issues/new")
-        url?.queryItems = [URLQueryItem(name: "body", value: "\n\n---\nmyPins \(version) (\(build)) · \(system)")]
-        return url?.url
-    }
     @State private var keys = false
     @State private var tagBrowser = false
     @State private var cleanup = false
@@ -191,12 +181,7 @@ struct LibraryTools: View {
                 .keyboardShortcut("f", modifiers: [.command, .option])
                 .frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
         }
-        .alert("Send Feedback", isPresented: $feedback) {
-            Button("Cancel", role: .cancel) {}
-            Button("Open GitHub") { if let feedbackURL { openURL(feedbackURL) } }
-        } message: {
-            Text("GitHub issues are public. The draft includes only app and system versions. Review it before posting.")
-        }
+        .sheet(isPresented: $feedback) { FeedbackView(store: store) }
         .sheet(isPresented: $keys) { GalleryKeySettings() }
         .sheet(isPresented: $tagBrowser) { TagBrowser(store: store) }
         .sheet(isPresented: $cleanup) { LibraryCleanup(store: store) }

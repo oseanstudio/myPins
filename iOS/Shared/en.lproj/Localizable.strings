@@ -614,3 +614,11 @@
 "Install Previous Version?" = "Install Previous Version?";
 "No compatible previous release available." = "No compatible previous release available.";
 "Restore Original Add Date" = "Restore Original Add Date";
+"Version History" = "Version History";
+"Couldn’t load version history." = "Couldn’t load version history.";
+"Loading Releases" = "Loading Releases";
+"No Releases Yet" = "No Releases Yet";
+"Installed Version" = "Installed Version";
+"Release Notes" = "Release Notes";
+"GitHub issues are public. Review the draft before posting." = "GitHub issues are public. Review the draft before posting.";
+"Include App Diagnostics" = "Include App Diagnostics";

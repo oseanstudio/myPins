@@ -203,6 +203,7 @@ struct MobilePinsView: View {
                     #if LIVECONTAINER
                     MobileUpdateButton()
                     #endif
+                    ReleaseHistoryButton()
                     LanguagePicker()
                 }
                 if search.matches("Automatic Clipboard Preview", "paste permissions") {
@@ -212,9 +213,7 @@ struct MobilePinsView: View {
                     }
                 }
                 if search.matches("Send Feedback", "report issue") {
-                    Link(destination: URL(string: "https://github.com/oseanstudio/myPins/issues/new")!) {
-                        Label("Send Feedback", systemImage: "bubble.left")
-                    }
+                    FeedbackButton(store: store)
                 }
             }.presentationDetents([.medium, .large])
         }

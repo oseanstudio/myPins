@@ -28,8 +28,9 @@ struct AppServicesSettingsView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             loginItem.refresh()
         }
-        if updater.supportsRollback {
-            Section("Updates") {
+        Section("Updates") {
+            ReleaseHistoryButton()
+            if updater.supportsRollback {
                 Button("Roll Back", systemImage: "arrow.uturn.backward") {
                     Task {
                         previous = await updater.checkPreviousRelease()
@@ -41,12 +42,12 @@ struct AppServicesSettingsView: View {
                     Text(message).font(.caption).foregroundStyle(.secondary)
                 }
             }
-            .alert("Install Previous Version?", isPresented: $confirmRollback, presenting: previous) { release in
-                Button("Roll Back") { Task { await updater.rollBack(to: release, whileIdle: store, draft: draft) } }
-                Button("Cancel", role: .cancel) {}
-            } message: { release in
-                Text("myPins will restart with version \(release.version.description). Your library stays in place.")
-            }
+        }
+        .alert("Install Previous Version?", isPresented: $confirmRollback, presenting: previous) { release in
+            Button("Roll Back") { Task { await updater.rollBack(to: release, whileIdle: store, draft: draft) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { release in
+            Text("myPins will restart with version \(release.version.description). Your library stays in place.")
         }
     }
 
