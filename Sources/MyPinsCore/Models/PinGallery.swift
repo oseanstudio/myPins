@@ -269,6 +269,29 @@ enum GalleryNavigation {
     }
 }
 
+private struct GalleryScrollingKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+public extension EnvironmentValues {
+    var galleryIsScrolling: Bool {
+        get { self[GalleryScrollingKey.self] }
+        set { self[GalleryScrollingKey.self] = newValue }
+    }
+}
+
+private struct GalleryScrolling: ViewModifier {
+    @Binding var scrolling: Bool
+
+    func body(content: Content) -> some View {
+        if #available(macOS 15, iOS 18, *) {
+            content.onScrollPhaseChange { _, phase in scrolling = phase.isScrolling }
+        } else {
+            content
+        }
+    }
+}
+
 public struct PinGallery<Card: View>: View {
     @AppStorage("selectionTint") private var selectionTint = SelectionTint.system
     @ObservedObject var store: ClipStore
@@ -289,6 +312,7 @@ public struct PinGallery<Card: View>: View {
     @State private var scrollSpace = UUID()
     @State private var restored: GalleryScope?
     @State private var ratios: [UUID: CGFloat] = [:]
+    @State private var scrolling = false
 
     public init(store: ClipStore, mode: GalleryViewMode, size: Double,
                 @ViewBuilder card: @escaping (Clip, PinThumbnail) -> Card) {
@@ -419,7 +443,9 @@ public struct PinGallery<Card: View>: View {
                 .modifier(GalleryMarquee(store: store, frames: frames, clips: clips))
                 #endif
             }
+            .modifier(GalleryScrolling(scrolling: $scrolling))
             .coordinateSpace(name: scrollSpace)
+            .onDisappear { scrolling = false }
             .task(id: scope) {
                 restored = nil
                 cursor = nil
@@ -479,6 +505,7 @@ public struct PinGallery<Card: View>: View {
                 guard mode == .masonry || mode == .justified else { return }
                 if ratios[clip.id] != ratio { ratios[clip.id] = ratio }
             })
+            .environment(\.galleryIsScrolling, scrolling)
             .frame(width: max(1, frame.width), height: max(1, frame.height))
             .onHover { inside in
                 if inside { hovered = clip.id } else if hovered == clip.id { hovered = nil }

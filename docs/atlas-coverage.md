@@ -1,4 +1,4 @@
-# Atlas workflow coverage in myPins 0.6.39
+# Atlas workflow coverage in myPins 0.6.40
 
 This is a release checklist for the [Atlas feature overview](https://atlasformac.com/) and [release notes](https://atlasformac.com/release-notes). See the [myPins guide](setup.md) for controls and setup.
 
@@ -62,7 +62,9 @@ Search settings on Mac or in the mobile Settings tab for controls such as spacin
 
 Grid shows immediate child collections and stacks as cards with preview covers and pin counts. Back goes up a stack level first, then a collection level. On Mac, Escape also goes back when the gallery is open and there is no selection. The Mac inspector shows the lead attachment size. Hide Video Tools When Idle is optional and applies to the extra controls below the Mac player. New imports from the Eagle browser keep the source add date and all memberships when a specific destination is not selected.
 
-Atlas features still awaiting implementation or validation include in-place canvas duplicates that share one file, a user-facing release rollback, browser capture for images exposed only as pixels, and correcting dates on previously imported items. Signed Safari release packaging and the native iOS share sheet require Apple distribution configuration. Physical Apple Pencil behavior needs an iPad.
+In Chromium and Firefox, the browser context menu can save a loaded top-level image supplied by a blob or embedded image URL. myPins confirms the capture and keeps the source page. Resize limits apply to large images. Mac autoplay waits until scrolling finishes on macOS 15 and later.
+
+Atlas features still awaiting implementation or validation include in-place canvas duplicates that share one file, a user-facing release rollback, and correcting dates on previously imported items. Signed Safari release packaging and the native iOS share sheet require Apple distribution configuration. Physical Apple Pencil behavior needs an iPad.
 
 ## Library controls
 

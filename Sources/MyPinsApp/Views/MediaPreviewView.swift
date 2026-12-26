@@ -183,6 +183,7 @@ struct HoverMovie: ViewModifier {
     let video: ArchivedMedia?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var phase
+    @Environment(\.galleryIsScrolling) private var scrolling
     @AppStorage("previewOnHover") private var previews = true
     @AppStorage("previewAlways") private var always = false
     @AppStorage("previewSound") private var sound = false
@@ -192,7 +193,7 @@ struct HoverMovie: ViewModifier {
 
     func body(content: Content) -> some View {
         if let video, (previews || always), !reduceMotion, phase == .active, store.isUnlocked, !store.selecting {
-            let active = always || hovered
+            let active = !scrolling && (always || hovered)
             content
                 .overlay {
                     if let animation, active {

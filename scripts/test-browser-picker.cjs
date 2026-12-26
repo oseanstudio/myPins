@@ -117,6 +117,25 @@ async function run() {
   movie.mediaKeys={};
   await click(videoClick,{id:2});
   assert.equal(sent.at(-1).searchParams.get("url"),page);
+  const rendered = {currentSrc:"blob:https://example.org/test-image", naturalWidth:8000, naturalHeight:8000,complete:true};
+  let drawnSize;
+  const canvas = {
+    getContext: () => ({drawImage: (_, x, y, w, h) => { drawnSize = [w,h]; }}),
+    toDataURL: () => "data:image/png;base64,AA=="
+  };
+  menu.document.images=[rendered];
+  menu.document.createElement=()=>canvas;
+  const imageClick={menuItemId:"mypins",mediaType:"image",pageUrl:page,srcUrl:rendered.currentSrc};
+  await click(imageClick,{id:2});
+  assert.deepEqual(drawnSize,[2449,2449]);
+  assert.equal(sent.at(-1).host,"screenshot");
+  assert.equal(sent.at(-1).searchParams.get("kind"),"image");
+  assert.equal(sent.at(-1).searchParams.get("url"),page);
+  assert.equal(sent.at(-1).searchParams.get("imageDigest"),require("node:crypto").createHash("sha256").update(copiedText).digest("hex"));
+  assert.equal(sent.at(-1).href.includes("AA=="),false);
+  await click({...imageClick,frameId:1},{id:2});
+  assert.equal(sent.at(-1).host,"capture");
+  assert.equal(sent.at(-1).searchParams.get("url"),page);
   const note={menuItemId:"mypins-note",selectionText:" First \n \n\nLast ",pageUrl:page};
   await click(note,{id:2});
   assert.equal(copiedText,"First\n\nLast");

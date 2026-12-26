@@ -331,7 +331,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                     return
                 }
                 guard store.isUnlocked, store.vaultStatus?.vaultURL == root else { return }
-                alert.messageText = "Save screenshot?"
+                let importedImage = URLComponents(url: request, resolvingAgainstBaseURL: false)?.queryItems?
+                    .contains { $0.name == "kind" && $0.value == "image" } == true
+                alert.messageText = importedImage ? "Save image?" : "Save screenshot?"
                 alert.informativeText = capture.page.absoluteString
                 let stack = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 198))
                 let image = NSImageView(frame: NSRect(x: 0, y: 38, width: 300, height: 160))
