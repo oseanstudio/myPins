@@ -1839,11 +1839,39 @@ public final class ClipStore: ObservableObject {
     func galleryDragProvider(for clip: Clip) -> NSItemProvider {
         let provider = NSItemProvider()
         provider.register(CollectionDrag.pin(clip.id))
-        guard isUnlocked, let vault, let media = clip.media.first else { return provider }
-        let filename = media.filename.flatMap { ArchivedMedia.validBase($0) ? $0 : nil }
-            ?? "myPins-\(clip.id.uuidString.prefix(8)).\(Self.fileExtension(for: media.mimeType))"
-        let type = UTType(mimeType: media.mimeType)
-            ?? UTType(filenameExtension: (filename as NSString).pathExtension) ?? .data
+        guard isUnlocked, let vault else { return provider }
+        let title = ArchivedMedia.validBase(clip.displayTitle) ? clip.displayTitle : "myPins-\(clip.id.uuidString.prefix(8))"
+        let filename: String
+        let mimeType: String
+        let type: UTType
+        let contents: @MainActor @Sendable (ClipStore) async throws -> (bytes: Data, cacheKey: String)
+        if let media = clip.media.first {
+            filename = media.filename.flatMap { ArchivedMedia.validBase($0) ? $0 : nil }
+                ?? "myPins-\(clip.id.uuidString.prefix(8)).\(Self.fileExtension(for: media.mimeType))"
+            mimeType = media.mimeType
+            type = UTType(mimeType: mimeType)
+                ?? UTType(filenameExtension: (filename as NSString).pathExtension) ?? .data
+            contents = { store in (try await store.loadDecryptedMediaBytes(for: media), media.sha256) }
+        } else if let link = BasicClipsShortcut.webURL(for: clip) {
+            filename = "\(title).webloc"
+            mimeType = "application/x-webloc"
+            type = BasicClipsDrop.webLocationType
+            contents = { _ in
+                let data = try BasicClipsDrop.webLocationData(for: link)
+                return (data, "link-\(VaultCrypto.sha256Hex(data))")
+            }
+        } else if clip.url == Clip.clipboardTextURL {
+            filename = "\(title).txt"
+            mimeType = "text/plain"
+            type = .utf8PlainText
+            contents = { _ in
+                let text = clip.postText.isEmpty ? clip.title : clip.postText
+                let data = Data(text.utf8)
+                return (data, "note-\(VaultCrypto.sha256Hex(data))")
+            }
+        } else {
+            return provider
+        }
         provider.suggestedName = filename
         provider.registerFileRepresentation(for: type, visibility: .all) { [weak self, weak vault] completion in
             let reply = GalleryDragReply(complete: completion)
@@ -1853,11 +1881,11 @@ public final class ClipStore: ObservableObject {
                     guard let self, let vault, self.vault === vault, self.isUnlocked else {
                         throw EncryptedVaultError.vaultLocked
                     }
-                    let bytes = try await self.loadDecryptedMediaBytes(for: media)
+                    let asset = try await contents(self)
                     try Task.checkCancellation()
                     guard self.vault === vault, self.isUnlocked,
-                          let file = self.tempMediaURL(for: bytes, mimeType: media.mimeType,
-                                                       cacheKey: media.sha256, filename: filename) else {
+                          let file = self.tempMediaURL(for: asset.bytes, mimeType: mimeType,
+                                                       cacheKey: asset.cacheKey, filename: filename) else {
                         throw CocoaError(.fileReadNoPermission)
                     }
                     reply.complete(file, false, nil)

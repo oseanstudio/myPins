@@ -1438,14 +1438,52 @@ final class MyPinsCoreTests: XCTestCase {
         }
         guard case .pin(let id) = payload else { return XCTFail("Expected the collection drag payload") }
         XCTAssertEqual(id, pin.id)
-        let exported: Data = try await withCheckedThrowingContinuation { continuation in
-            _ = provider.loadFileRepresentation(forTypeIdentifier: "public.plain-text") { url, error in
+        let exported = try await readGalleryExport(provider, type: "public.plain-text")
+        XCTAssertEqual(exported, data)
+    }
+
+    @MainActor
+    func testGalleryDragExportsWebLocationsAndCurrentNoteBody() async throws {
+        let store = try ClipStore(appSupportDirectory: makeTempDir(), keyStore: MemoryKeyStore())
+        await store.refreshStateFromVault()
+
+        let link = Clip(url: "https://example.org/a?view=gallery", title: "Reference", notes: "Private notes")
+        let linkProvider = store.galleryDragProvider(for: link)
+        XCTAssertEqual(linkProvider.suggestedName, "Reference.webloc")
+        let locator = try await readGalleryExport(linkProvider, type: "com.apple.web-internet-location")
+        let plist = try PropertyListSerialization.propertyList(from: locator, format: nil)
+        XCTAssertEqual(plist as? [String: String], ["URL": link.url])
+
+        var note = Clip(url: Clip.clipboardTextURL, title: "Sketches", postText: "First draft", notes: "Private annotation")
+        let noteProvider = store.galleryDragProvider(for: note)
+        XCTAssertEqual(noteProvider.suggestedName, "Sketches.txt")
+        let noteBytes = try await readGalleryExport(noteProvider, type: "public.utf8-plain-text")
+        XCTAssertEqual(noteBytes, Data("First draft".utf8))
+
+        note.postText = "Second draft"
+        let editedBytes = try await readGalleryExport(store.galleryDragProvider(for: note), type: "public.utf8-plain-text")
+        XCTAssertEqual(editedBytes, Data("Second draft".utf8))
+
+        let unsupported = Clip(url: "https://name:secret@example.org/", title: "Do not export")
+        let unsupportedProvider = store.galleryDragProvider(for: unsupported)
+        XCTAssertFalse(unsupportedProvider.hasItemConformingToTypeIdentifier("com.apple.web-internet-location"))
+
+        try store.openVault(at: makeTempDir())
+        do {
+            _ = try await readGalleryExport(noteProvider, type: "public.utf8-plain-text")
+            XCTFail("A pending drag must not export after switching libraries.")
+        } catch {}
+    }
+
+    @MainActor
+    private func readGalleryExport(_ provider: NSItemProvider, type: String) async throws -> Data {
+        try await withCheckedThrowingContinuation { continuation in
+            _ = provider.loadFileRepresentation(forTypeIdentifier: type) { url, error in
                 if let error { continuation.resume(throwing: error) }
                 else if let url { continuation.resume(with: Result { try Data(contentsOf: url) }) }
                 else { continuation.resume(throwing: CocoaError(.fileNoSuchFile)) }
             }
         }
-        XCTAssertEqual(exported, data)
     }
     #endif
 

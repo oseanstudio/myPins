@@ -547,10 +547,21 @@ public struct PinGallery<Card: View>: View {
                             }
                     }.buttonStyle(.plain).accessibilityLabel(clip.displayTitle)
                     .accessibilityAddTraits(selected ? .isSelected : [])
+                    #if os(macOS)
+                    .onDrag {
+                        guard selected, store.selection.count > 1 else {
+                            return store.galleryDragProvider(for: clip)
+                        }
+                        let provider = NSItemProvider()
+                        provider.register(CollectionDrag.pins(store.selection))
+                        return provider
+                    }
+                    #else
                     .draggable(selected ? CollectionDrag.pins(store.selection) : CollectionDrag.pin(clip.id)) {
                         Label(selected ? "\(store.selection.count) Pins" : clip.displayTitle, systemImage: "square.stack")
                             .padding(8).background(.regularMaterial, in: Capsule())
                     }
+                    #endif
                 }
             }
             .background {

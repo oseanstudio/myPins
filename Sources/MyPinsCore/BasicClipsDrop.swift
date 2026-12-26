@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 
 /// Sends links and files through the same Launch Services interface as a drop on the Dock.
 public enum BasicClipsDrop {
-    private static let webLocationType = "com.apple.web-internet-location"
+    static let webLocationType = UTType(importedAs: "com.apple.web-internet-location")
 
     @MainActor
     public static func canOpen(_ url: URL, with app: URL) -> Bool {
@@ -38,7 +38,7 @@ public enum BasicClipsDrop {
             guard let role = type["CFBundleTypeRole"] as? String,
                   ["Viewer", "Editor", "Shell"].contains(role) else { return false }
             if let identifiers = type["LSItemContentTypes"] as? [String] {
-                return identifiers.contains(webLocationType)
+                return identifiers.contains(webLocationType.identifier)
             }
             return (type["CFBundleTypeExtensions"] as? [String])?.contains("webloc") == true
         }

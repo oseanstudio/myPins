@@ -1,4 +1,4 @@
-# Atlas workflow coverage in myPins 0.6.45
+# Atlas workflow coverage in myPins 0.6.46
 
 This is a release checklist for the [Atlas feature overview](https://atlasformac.com/) and [release notes](https://atlasformac.com/release-notes). See the [myPins guide](setup.md) for controls and setup.
 
@@ -74,7 +74,7 @@ Mac Settings and mobile Tools include Version History. Releases show the install
 
 If the saved Mac library is on an unavailable drive or cloud folder, myPins waits for the existing library. Retry checks immediately. myPins reconnects automatically and leaves the configured folder untouched while it is unavailable.
 
-Dragging an attachment pin from the Mac gallery offers its first attachment to Finder as a copy. A collection drop still receives the pin reference. The provider test verifies the copied file and the internal reference. Finder pointer gestures need a live UI check.
+Dragging a Mac gallery pin to Finder offers a copy of its first attachment, a web location for a link, or a plain-text file for a note. A collection drop receives only the pin reference. Dragging several selected pins together still moves their references within the library. Provider tests verify exported bytes and the internal reference. Finder pointer gestures need a live UI check.
 
 Mac gallery videos pause when myPins leaves the foreground. Previously playing previews resume when you return if they are still visible.
 
