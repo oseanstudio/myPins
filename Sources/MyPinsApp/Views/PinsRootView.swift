@@ -51,6 +51,18 @@ struct PinsRootView: View {
 
             if navigation.showSettings {
                 SettingsView(store: store, draft: draft)
+            } else if store.waitingForSavedLibrary {
+                ContentUnavailableView {
+                    Label("Waiting for Your Library", systemImage: "externaldrive")
+                } description: {
+                    if let error = store.lastError {
+                        Text(verbatim: error)
+                    } else {
+                        Text("myPins will reconnect when your saved drive or cloud folder becomes available.")
+                    }
+                } actions: {
+                    Button("Retry") { store.retrySavedLibrary() }
+                }
             } else if store.vaultStatus == nil && store.lastError == nil {
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)

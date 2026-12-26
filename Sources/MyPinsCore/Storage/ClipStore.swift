@@ -161,6 +161,7 @@ public final class ClipStore: ObservableObject {
     @Published private(set) var sidebarCounts = SidebarCounts()
     @Published public private(set) var folders: [String] = []
     @Published public private(set) var vaultStatus: VaultStatus?
+    @Published public private(set) var waitingForSavedLibrary = false
     @Published public private(set) var isUnlocked: Bool = false
     @Published public private(set) var isBusy: Bool = false
     @Published public private(set) var isPreviewLoading: Bool = false
@@ -324,6 +325,7 @@ public final class ClipStore: ObservableObject {
         useSecurityScopedVault: Bool = false,
         grantedFolder: URL? = nil,
         preferCloudOnFirstLaunch: Bool = false,
+        waitForSavedLibrary: Bool = false,
         keepIndexInMemory: Bool = false,
         searchResultLimit: Int = 200
     ) throws {
@@ -363,6 +365,9 @@ public final class ClipStore: ObservableObject {
 
         if let vaultURL {
             try openVault(at: vaultURL, locationKind: useSecurityScopedVault ? .iCloudDrive : nil)
+        } else if waitForSavedLibrary, preferences.customVaultPath != nil || preferences.useICloudDrive {
+            waitingForSavedLibrary = true
+            retrySavedLibrary()
         } else if let path = preferences.customVaultPath {
             try openVault(at: URL(fileURLWithPath: path, isDirectory: true))
         } else if preferences.pendingInitialCloudSetup == true {
@@ -389,7 +394,25 @@ public final class ClipStore: ObservableObject {
         try openVault(at: customURL, locationKind: locationKind, persistLocation: true)
     }
 
-    private func openVault(at customURL: URL?, locationKind: VaultLocationKind? = nil, persistLocation: Bool) throws {
+    public func retrySavedLibrary() {
+        guard waitingForSavedLibrary else { return }
+        do {
+            if let path = preferences.customVaultPath {
+                try openVault(at: URL(fileURLWithPath: path, isDirectory: true), existingOnly: true)
+            } else {
+                try openVault(at: nil, locationKind: .iCloudDrive, existingOnly: true)
+            }
+        } catch EncryptedVaultError.missingVault {
+            lastError = nil
+        } catch EncryptedVaultError.iCloudDriveUnavailable {
+            lastError = nil
+        } catch {
+            lastError = error.localizedDescription
+        }
+    }
+
+    private func openVault(at customURL: URL?, locationKind: VaultLocationKind? = nil,
+                           persistLocation: Bool = true, existingOnly: Bool = false) throws {
         let kind = locationKind ?? (customURL == nil ? .localFallback : .customFolder)
         let url: URL
         if let customURL {
@@ -410,10 +433,11 @@ public final class ClipStore: ObservableObject {
             locationKind: kind,
             keyStore: keyStore ?? LocalVaultKeyStore(directory: keyDirectory, vaultURL: url),
             protectNewKeyWithTouchID: protectNewVaultKeysWithTouchID,
-            openExisting: openExistingVault,
+            openExisting: openExistingVault || existingOnly,
             useSecurityScope: useSecurityScopedVault, grantedFolder: grantedFolder
         )
         self.vault = newVault
+        waitingForSavedLibrary = false
         snapshots.reset()
         appearance = LibraryAppearance.open(url, sort: preferences.sortMode)
         #if os(iOS)

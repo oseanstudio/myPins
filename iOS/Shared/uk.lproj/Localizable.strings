@@ -622,3 +622,5 @@
 "Release Notes" = "Примітки до випуску";
 "GitHub issues are public. Review the draft before posting." = "Звернення на GitHub є публічними. Перевірте чернетку перед публікацією.";
 "Include App Diagnostics" = "Додати діагностичні дані";
+"Waiting for Your Library" = "Очікування бібліотеки";
+"myPins will reconnect when your saved drive or cloud folder becomes available." = "myPins повторно підключиться, коли збережений диск або хмарна папка стануть доступними.";

@@ -186,7 +186,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         do {
-            let store = try ClipStore(automaticallyRecoverLegacyKeys: true, protectNewVaultKeysWithTouchID: true, preferCloudOnFirstLaunch: true, searchResultLimit: .max)
+            let store = try ClipStore(automaticallyRecoverLegacyKeys: true, protectNewVaultKeysWithTouchID: true, preferCloudOnFirstLaunch: true, waitForSavedLibrary: true, searchResultLimit: .max)
             self.store = store
             store.assistant.reveal = { [weak self] pin in
                 guard let self, self.mainWindow?.attachedSheet == nil else { return false }
@@ -197,8 +197,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             }
             cloudRefresh = Task { [weak store] in
                 while !Task.isCancelled {
-                    try? await Task.sleep(for: .seconds(30))
-                    guard !Task.isCancelled, let store else { return }
+                    guard let store else { return }
+                    do { try await Task.sleep(for: .seconds(store.waitingForSavedLibrary ? 5 : 30)) }
+                    catch { return }
+                    if store.waitingForSavedLibrary {
+                        store.retrySavedLibrary()
+                        continue
+                    }
                     await store.retryInitialCloudSetup()
                     if store.vaultStatus?.locationKind == .iCloudDrive, store.isUnlocked {
                         await store.refreshStateFromVault()

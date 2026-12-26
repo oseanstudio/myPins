@@ -1423,6 +1423,43 @@ final class MyPinsCoreTests: XCTestCase {
     #endif
 
     @MainActor
+    func testSavedLibraryReconnectsWithoutCreatingAFallback() async throws {
+        let directory = try makeTempDir()
+        let support = directory.appendingPathComponent("Support")
+        let original = directory.appendingPathComponent("Saved")
+        let unmounted = directory.appendingPathComponent("Unmounted")
+        let manager = FileManager.default
+        let keys = MemoryKeyStore()
+        let first = try ClipStore(vaultURL: original, appSupportDirectory: support, keyStore: keys)
+        await first.refreshStateFromVault()
+        let saved = UUID()
+        var note = LibraryNote()
+        note.title = "Pin already on the drive"
+        note.body = "Test the original library."
+        try await first.saveNote(note, newID: saved)
+        try manager.moveItem(at: original, to: unmounted)
+
+        let reopened = try ClipStore(appSupportDirectory: support, keyStore: keys, waitForSavedLibrary: true)
+        XCTAssertTrue(reopened.waitingForSavedLibrary)
+        XCTAssertFalse(reopened.isUnlocked)
+        XCTAssertFalse(manager.fileExists(atPath: original.path))
+        XCTAssertFalse(manager.fileExists(atPath: support.appendingPathComponent("Vault").path))
+
+        try manager.createDirectory(at: original, withIntermediateDirectories: false)
+        reopened.retrySavedLibrary()
+        XCTAssertTrue(reopened.waitingForSavedLibrary)
+        XCTAssertTrue(try manager.contentsOfDirectory(atPath: original.path).isEmpty)
+        try manager.removeItem(at: original)
+        try manager.moveItem(at: unmounted, to: original)
+
+        reopened.retrySavedLibrary()
+        await reopened.refreshStateFromVault()
+        XCTAssertFalse(reopened.waitingForSavedLibrary)
+        XCTAssertTrue(reopened.isUnlocked)
+        XCTAssertEqual(reopened.clips.map(\.id), [saved])
+    }
+
+    @MainActor
     func testCaptureIntoFolder() async throws {
         let directory = try makeTempDir()
         let store = try ClipStore(appSupportDirectory: directory, keyStore: MemoryKeyStore())

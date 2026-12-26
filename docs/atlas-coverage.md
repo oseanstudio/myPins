@@ -1,4 +1,4 @@
-# Atlas workflow coverage in myPins 0.6.43
+# Atlas workflow coverage in myPins 0.6.44
 
 This is a release checklist for the [Atlas feature overview](https://atlasformac.com/) and [release notes](https://atlasformac.com/release-notes). See the [myPins guide](setup.md) for controls and setup.
 
@@ -71,6 +71,10 @@ Re-import an Eagle item to recover its add date. A unique match in the destinati
 Mac Settings includes Roll Back for an intentional return to the closest available stable release. It requires confirmation and uses the normal release checksum, app signature and atomic installer. Builds below 0.6.41 are excluded because they cannot preserve canvas-copy source identifiers. Signed Safari release packaging and the native iOS share sheet require Apple distribution configuration. Physical Apple Pencil behavior needs an iPad.
 
 Mac Settings and mobile Tools include Version History. Releases show the installed version, publication date and GitHub notes. The app fetches more releases as you scroll and checks each entry for the expected published package. Version History cannot install an older build.
+
+If the saved Mac library is on an unavailable drive or cloud folder, myPins waits for the existing library. Retry checks immediately. myPins reconnects automatically and leaves the configured folder untouched while it is unavailable.
+
+Mac gallery videos pause when myPins leaves the foreground. Previously playing previews resume when you return if they are still visible.
 
 ## Library controls
 

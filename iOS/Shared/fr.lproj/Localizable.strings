@@ -622,3 +622,5 @@
 "Release Notes" = "Notes de version";
 "GitHub issues are public. Review the draft before posting." = "Les tickets GitHub sont publics. Relisez le brouillon avant de le publier.";
 "Include App Diagnostics" = "Inclure les données de diagnostic";
+"Waiting for Your Library" = "En attente de votre bibliothèque";
+"myPins will reconnect when your saved drive or cloud folder becomes available." = "myPins se reconnectera lorsque votre disque ou dossier dans le cloud sera disponible.";

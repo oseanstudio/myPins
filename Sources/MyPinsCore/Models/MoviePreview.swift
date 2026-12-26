@@ -3,6 +3,8 @@ import AVKit
 import SwiftUI
 
 #if os(macOS)
+import AppKit
+
 private struct PreviewSurface: NSViewRepresentable {
     let player: AVPlayer
     func makeNSView(context: Context) -> NSView {
@@ -54,6 +56,9 @@ final class PreviewPlayback {
     func restore(_ id: UUID) {
         guard let player = paused.removeValue(forKey: id)?.player,
               player.currentItem != nil, entries[id] == nil else { return }
+        #if os(macOS)
+        guard NSApplication.shared.isActive else { return }
+        #endif
         start(id, player: player)
         player.play()
     }
@@ -97,6 +102,9 @@ public struct MoviePreview: View {
     let audible: Bool
     @State private var player = AVQueuePlayer()
     @State private var looper: AVPlayerLooper?
+    #if os(macOS)
+    @State private var resumeOnActivation = false
+    #endif
 
     public init(store: ClipStore, mediaID: UUID, url: URL, audible: Bool) {
         playback = store.previewPlayback
@@ -118,8 +126,25 @@ public struct MoviePreview: View {
                 player.isMuted = !audible
                 looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: url))
                 playback.start(mediaID, player: player)
+                #if os(macOS)
+                resumeOnActivation = !NSApplication.shared.isActive
+                if !resumeOnActivation { player.play() }
+                #else
+                player.play()
+                #endif
+            }
+            #if os(macOS)
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
+                guard looper != nil else { return }
+                resumeOnActivation = player.timeControlStatus != .paused
+                player.pause()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                guard looper != nil, resumeOnActivation else { return }
+                resumeOnActivation = false
                 player.play()
             }
+            #endif
             .onDisappear {
                 playback.stop(mediaID, player: player)
                 player.pause()

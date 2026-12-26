@@ -622,3 +622,5 @@
 "Release Notes" = "发布说明";
 "GitHub issues are public. Review the draft before posting." = "GitHub 议题是公开的。发布前请检查草稿。";
 "Include App Diagnostics" = "包含应用诊断信息";
+"Waiting for Your Library" = "正在等待资料库";
+"myPins will reconnect when your saved drive or cloud folder becomes available." = "保存的磁盘或云文件夹可用后，myPins 会重新连接。";
