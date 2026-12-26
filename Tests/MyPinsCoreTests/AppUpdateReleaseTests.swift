@@ -19,6 +19,22 @@ final class AppUpdateReleaseTests: XCTestCase {
         XCTAssertNil(AppVersion("1.2.3-rc"))
     }
 
+    func testRollbackOffersOnlyTheClosestCompatibleStableRelease() throws {
+        func feed(_ entries: Data...) throws -> Data {
+            try JSONSerialization.data(withJSONObject: entries.map { try JSONSerialization.jsonObject(with: $0) })
+        }
+        let current = try XCTUnwrap(AppVersion("0.6.43"))
+        let previous = try AppUpdateRelease.parsePrevious(feed(
+            metadata(tag: "v0.6.40"), metadata(tag: "v0.6.41"), metadata(tag: "v0.6.42"),
+            metadata(tag: "v0.6.43"), metadata(tag: "v0.6.44"), metadata(tag: "ios-v0.6.42"),
+            metadata(tag: "v0.6.42", draft: true), metadata(tag: "v0.6.42", prerelease: true)), before: current)
+        XCTAssertEqual(previous?.version.description, "0.6.42")
+        XCTAssertNil(try AppUpdateRelease.parsePrevious(feed(metadata(tag: "v0.6.40")), before: current))
+        XCTAssertThrowsError(try AppUpdateRelease.parsePrevious(
+            feed(metadata(tag: "v0.6.42", digest: "bad")), before: current))
+        XCTAssertNil(try AppUpdateRelease.parse(metadata(tag: "v0.6.42"), newerThan: current))
+    }
+
     func testReleaseRequiresTheUploadedUniversalInstallerAndDigest() throws {
         let current = try XCTUnwrap(AppVersion("0.1.0"))
         XCTAssertThrowsError(try AppUpdateRelease.parse(metadata(name: "some-other.dmg"), newerThan: current))

@@ -7,6 +7,7 @@ import SwiftUI
 
 struct SettingsView: View {
     @ObservedObject var store: ClipStore
+    @ObservedObject var draft: PinCaptureDraft
     @EnvironmentObject private var basicClips: BasicClipsHandoff
 
     @State private var query = ""
@@ -26,7 +27,7 @@ struct SettingsView: View {
         Form {
             TextField("Search settings", text: $query).textFieldStyle(.roundedBorder)
             if matches("language system " + AppLanguage.text("Language")) { LanguagePicker() }
-            if matches("services start launch at login version updates check download install github") { AppServicesSettingsView() }
+            if matches("services start launch at login version updates check download install github roll back previous version") { AppServicesSettingsView(store: store, draft: draft) }
             if matches("myPins on iphone ipad sync send device approval update prepare icloud library") { iPhoneSyncSection }
             if matches("basicclips on iphone direct web links sync details help") { basicClipsSection }
             if matches("vault unlock touch id remember privacy icloud local folder location finder passphrase recovery key sync") { vaultSection }

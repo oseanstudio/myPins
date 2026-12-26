@@ -889,6 +889,38 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(CollectionTree.children(of: "Art", in: ["Art", "Art/Ink", "Art/Ink/Red", "Art/Photo", "Article"]), ["Art/Ink", "Art/Photo"])
     }
 
+    @MainActor
+    func testReimportRepairsOnlyAnUnambiguousAddDateAndCanUndo() async throws {
+        let store = try ClipStore(appSupportDirectory: makeTempDir(), keyStore: MemoryKeyStore())
+        await store.refreshStateFromVault()
+        store.appearance.set(false, forKey: "reuseLocalFiles")
+        let attachment = PinAttachment(data: Data("reference".utf8), mimeType: "text/plain", kind: .document, filename: "reference.txt")
+        let date = Date(timeIntervalSince1970: 1_700_000_000)
+        let first = await store.savePost(rawURL: Clip.clipboardFileURL, tags: ["keep"], folder: "Art", attachedFile: attachment)
+        let pin = try XCTUnwrap(first)
+        await store.editClip(id: pin.id) { $0.notes = "Keep my annotation" }
+        let result = await store.savePost(rawURL: Clip.clipboardFileURL, tags: ["import"], folder: "Art",
+                                          attachedFile: attachment, importedAt: date)
+        XCTAssertEqual(result?.id, pin.id)
+        XCTAssertEqual(result?.savedAt, date)
+        XCTAssertEqual(result?.notes, "Keep my annotation")
+        XCTAssertEqual(result?.tags, ["keep"])
+        XCTAssertEqual(store.clips.count, 1)
+        await store.replayHistory(redo: false)
+        XCTAssertEqual(store.clips.first?.savedAt, pin.savedAt)
+        await store.replayHistory(redo: true)
+        XCTAssertEqual(store.clips.first?.savedAt, date)
+        let second = await store.savePost(rawURL: Clip.clipboardFileURL, folder: "Art", attachedFile: attachment)
+        let duplicate = try XCTUnwrap(second)
+        let otherDate = date.addingTimeInterval(-3600)
+        let ambiguous = await store.savePost(rawURL: Clip.clipboardFileURL, folder: "Art",
+                                             attachedFile: attachment, importedAt: otherDate)
+        XCTAssertNotEqual(ambiguous?.id, pin.id)
+        XCTAssertNotEqual(ambiguous?.id, duplicate.id)
+        XCTAssertEqual(store.clips.first(where: { $0.id == pin.id })?.savedAt, date)
+        XCTAssertEqual(store.clips.first(where: { $0.id == duplicate.id })?.savedAt, duplicate.savedAt)
+    }
+
     func testReadOnlyEagleReferences() throws {
         let root = try makeTempDir().appendingPathComponent("Ideas.library")
         let dir = root.appendingPathComponent("images/test.info")

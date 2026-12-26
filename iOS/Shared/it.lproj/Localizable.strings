@@ -609,3 +609,8 @@
 "Canvas Item" = "Elemento della tela";
 "Duplicate on Canvas" = "Duplica sulla tela";
 "Remove Canvas Copy" = "Rimuovi copia dalla tela";
+"Updates" = "Aggiornamenti";
+"Roll Back" = "Torna alla versione precedente";
+"Install Previous Version?" = "Installare la versione precedente?";
+"No compatible previous release available." = "Nessuna versione precedente compatibile disponibile.";
+"Restore Original Add Date" = "Ripristina la data di aggiunta originale";

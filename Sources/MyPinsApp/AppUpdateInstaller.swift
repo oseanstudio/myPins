@@ -13,6 +13,12 @@ struct AppUpdateInstaller: Sendable {
     let stage: URL
     let installedVersion: AppVersion
     let releaseVersion: AppVersion
+    let rollback: Bool
+
+    private static func accepts(from current: AppVersion, to target: AppVersion, rollback: Bool) -> Bool {
+        if rollback { return target < current && target >= AppUpdateRelease.minimumRollbackVersion }
+        return target > current
+    }
 
     private var stagedApp: URL { stage.appendingPathComponent("myPins.app", isDirectory: true) }
     private var exitLock: URL { stage.appendingPathComponent("exit.lock") }
@@ -26,13 +32,17 @@ struct AppUpdateInstaller: Sendable {
         return url
     }
 
-    static func prepare(_ release: AppUpdateRelease, replacing target: URL, version: AppVersion) async throws -> Self {
+    static func prepare(_ release: AppUpdateRelease, replacing target: URL, version: AppVersion,
+                        rollback: Bool = false) async throws -> Self {
+        guard accepts(from: version, to: release.version, rollback: rollback) else {
+            throw AppUpdateError.invalidRelease
+        }
         let parent = target.deletingLastPathComponent()
         guard FileManager.default.isWritableFile(atPath: parent.path) else {
             throw InstallerError.installLocation
         }
         let stage = parent.appendingPathComponent(stagePrefix + UUID().uuidString, isDirectory: true)
-        let installer = Self(target: target, stage: stage, installedVersion: version, releaseVersion: release.version)
+        let installer = Self(target: target, stage: stage, installedVersion: version, releaseVersion: release.version, rollback: rollback)
         try FileManager.default.createDirectory(at: stage, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         do {
             let image = stage.appendingPathComponent(AppUpdateRelease.assetName)
@@ -78,6 +88,7 @@ struct AppUpdateInstaller: Sendable {
         let process = Process()
         process.executableURL = helper
         process.arguments = [Self.helperArgument, target.path, stage.path, installedVersion.description, releaseVersion.description]
+        if rollback { process.arguments?.append("--rollback") }
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
         try process.run()
@@ -85,8 +96,10 @@ struct AppUpdateInstaller: Sendable {
     }
 
     static func runHelper(_ arguments: [String]) -> Int32 {
-        guard arguments.count == 4, let current = AppVersion(arguments[2]),
-              let newer = AppVersion(arguments[3]), newer > current else { return 1 }
+        let rollback = arguments.count == 5 && arguments[4] == "--rollback"
+        guard arguments.count == (rollback ? 5 : 4), let current = AppVersion(arguments[2]),
+              let replacement = AppVersion(arguments[3]),
+              accepts(from: current, to: replacement, rollback: rollback) else { return 1 }
         let target = URL(fileURLWithPath: arguments[0], isDirectory: true).resolvingSymlinksInPath()
         let stage = URL(fileURLWithPath: arguments[1], isDirectory: true).resolvingSymlinksInPath()
         let stageName = stage.lastPathComponent
@@ -95,7 +108,7 @@ struct AppUpdateInstaller: Sendable {
               stageName.hasPrefix(stagePrefix), UUID(uuidString: String(stageName.dropFirst(stagePrefix.count))) != nil,
               URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath().path
                 == stage.appendingPathComponent("myPins-update").path else { return 1 }
-        let installer = Self(target: target, stage: stage, installedVersion: current, releaseVersion: newer)
+        let installer = Self(target: target, stage: stage, installedVersion: current, releaseVersion: replacement, rollback: rollback)
         do {
             try installer.apply()
             installer.discard()

@@ -39,6 +39,9 @@ public struct AppUpdateRelease: Sendable {
     public static let assetName = "myPins-macOS-Universal.dmg"
     public static let releasesPage = URL(string: "https://github.com/\(repository)/releases/latest")!
     private static let latestAPI = URL(string: "https://api.github.com/repos/\(repository)/releases/latest")!
+    private static let releasesAPI = URL(string: "https://api.github.com/repos/\(repository)/releases?per_page=100")!
+    // Older versions cannot preserve the shared source identifiers on canvas copies.
+    public static let minimumRollbackVersion = AppVersion("0.6.41")!
     private static let maximumSize = 50 * 1024 * 1024
 
     public let version: AppVersion
@@ -93,14 +96,33 @@ public struct AppUpdateRelease: Sendable {
     }
 
     public static func latestMobile() async throws -> Self {
-        let url = URL(string: "https://api.github.com/repos/\(repository)/releases?per_page=100")!
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+        try parseMobile(await releaseFeed())
+    }
+
+    static func parsePrevious(_ data: Data, before current: AppVersion) throws -> Self? {
+        let releases = try JSONDecoder().decode([Release].self, from: data)
+        let candidates = releases.compactMap { release -> (AppVersion, Release)? in
+            guard !release.draft, !release.prerelease, release.tag_name.hasPrefix("v"),
+                  let version = AppVersion(String(release.tag_name.dropFirst())),
+                  version < current, version >= minimumRollbackVersion else { return nil }
+            return (version, release)
+        }
+        guard let (version, release) = candidates.max(by: { $0.0 < $1.0 }) else { return nil }
+        return try validated(release, version: version, mobile: false)
+    }
+
+    public static func previous(before current: AppVersion) async throws -> Self? {
+        try parsePrevious(await releaseFeed(), before: current)
+    }
+
+    private static func releaseFeed() async throws -> Data {
+        var request = URLRequest(url: releasesAPI, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue("myPins", forHTTPHeaderField: "User-Agent")
         let (data, response) = try await session.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status == 200 else { throw AppUpdateError.http(status) }
-        return try parseMobile(data)
+        return data
     }
 
     private static func validated(_ release: Release, version: AppVersion, mobile: Bool) throws -> Self {

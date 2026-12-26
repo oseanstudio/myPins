@@ -609,3 +609,8 @@
 "Canvas Item" = "画布项目";
 "Duplicate on Canvas" = "在画布上复制";
 "Remove Canvas Copy" = "移除画布副本";
+"Updates" = "更新";
+"Roll Back" = "回退";
+"Install Previous Version?" = "安装上一版本？";
+"No compatible previous release available." = "没有兼容的上一版本。";
+"Restore Original Add Date" = "恢复原始添加日期";

@@ -533,6 +533,16 @@ public actor SearchIndex {
         }.min { $0.savedAt < $1.savedAt }
     }
 
+    func matchingImportedFile(hash: String, filename: String, collections: Set<String>) -> Clip? {
+        guard let indexed else { return nil }
+        var match: Clip?
+        for pin in indexed.values where pin.matchesImportedFile(hash: hash, filename: filename, collections: collections) {
+            if match != nil { return nil }
+            match = pin
+        }
+        return match
+    }
+
     func matchingFile(_ hash: String) -> UUID? {
         indexed?.values.filter { !$0.isArchived && LibraryInventory.identity($0) == "file:" + hash }
             .min { $0.savedAt < $1.savedAt }?.id

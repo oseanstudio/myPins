@@ -1,4 +1,4 @@
-# Atlas workflow coverage in myPins 0.6.41
+# Atlas workflow coverage in myPins 0.6.42
 
 This is a release checklist for the [Atlas feature overview](https://atlasformac.com/) and [release notes](https://atlasformac.com/release-notes). See the [myPins guide](setup.md) for controls and setup.
 
@@ -66,7 +66,9 @@ In Chromium and Firefox, the browser context menu can save a loaded top-level im
 
 Select a card on the canvas and open Canvas Item to duplicate it. Copies share the source pin and its media. Each canvas copy can be moved, resized, rotated or removed independently. On Mac, holding Option while dragging makes a copy at the drop position. Copies stay in their canvas layout and do not create extra library pins. Removal syncs without sending the pin to Trash.
 
-Atlas features still awaiting implementation or validation include a user-facing release rollback and correcting dates on previously imported items. Signed Safari release packaging and the native iOS share sheet require Apple distribution configuration. Physical Apple Pencil behavior needs an iPad.
+Re-import an Eagle item to recover its add date. A unique match in the destination with the same filename and file bytes updates the original pin without replacing its notes, tags or memberships. Undo restores the date. Ambiguous matches keep both existing pins intact and follow the ordinary duplicate setting.
+
+Mac Settings includes Roll Back for an intentional return to the closest available stable release. It requires confirmation and uses the normal release checksum, app signature and atomic installer. Builds below 0.6.41 are excluded because they cannot preserve canvas-copy source identifiers. Signed Safari release packaging and the native iOS share sheet require Apple distribution configuration. Physical Apple Pencil behavior needs an iPad.
 
 ## Library controls
 

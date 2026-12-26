@@ -609,3 +609,8 @@
 "Canvas Item" = "Élément du canevas";
 "Duplicate on Canvas" = "Dupliquer sur le canevas";
 "Remove Canvas Copy" = "Retirer la copie du canevas";
+"Updates" = "Mises à jour";
+"Roll Back" = "Revenir en arrière";
+"Install Previous Version?" = "Installer la version précédente ?";
+"No compatible previous release available." = "Aucune version précédente compatible disponible.";
+"Restore Original Add Date" = "Rétablir la date d’ajout d’origine";

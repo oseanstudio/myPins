@@ -609,3 +609,8 @@
 "Canvas Item" = "キャンバスの項目";
 "Duplicate on Canvas" = "キャンバスに複製";
 "Remove Canvas Copy" = "キャンバスのコピーを削除";
+"Updates" = "アップデート";
+"Roll Back" = "前のバージョンに戻す";
+"Install Previous Version?" = "前のバージョンをインストールしますか？";
+"No compatible previous release available." = "互換性のある前のバージョンはありません。";
+"Restore Original Add Date" = "元の追加日を復元";

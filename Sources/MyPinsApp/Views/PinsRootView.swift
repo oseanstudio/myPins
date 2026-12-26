@@ -50,7 +50,7 @@ struct PinsRootView: View {
             }
 
             if navigation.showSettings {
-                SettingsView(store: store)
+                SettingsView(store: store, draft: draft)
             } else if store.vaultStatus == nil && store.lastError == nil {
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)

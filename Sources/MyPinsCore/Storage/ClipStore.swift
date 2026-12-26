@@ -967,6 +967,33 @@ public final class ClipStore: ObservableObject {
             let attachment = attachedFile ?? attachedImageData.flatMap { bytes in
                 bytes.isEmpty ? nil : PinAttachment(data: bytes, mimeType: attachedImageMime)
             }
+            if let date = importedAt, date.timeIntervalSince1970.isFinite,
+               let attachment, let filename = attachment.filename, !filename.isEmpty,
+               notes.isEmpty, manualHandle == nil, rawURL == Clip.clipboardFileURL {
+                let collections = Set(([folder] + importedCollections.map(Optional.some)).compactMap(canonicalFolder))
+                let hash = await Task.detached(priority: .utility) { VaultCrypto.sha256Hex(attachment.data) }.value
+                if let existing = await searchIndex.matchingImportedFile(hash: hash, filename: filename, collections: collections) {
+                    guard self.vault === vault, isUnlocked else { return nil }
+                    let originalDate = Date(timeIntervalSince1970: floor(date.timeIntervalSince1970))
+                    let expectedDate = Date(timeIntervalSince1970: floor(existing.savedAt.timeIntervalSince1970))
+                    if expectedDate == originalDate {
+                        archiveFinished?(existing)
+                        return existing
+                    }
+                    if let change = try await vault.recordedEdit(id: existing.id, { current in
+                        guard current.savedAt == expectedDate,
+                              current.matchesImportedFile(hash: hash, filename: filename, collections: collections)
+                        else { throw PinEdit.Conflict.changed }
+                        current.savedAt = originalDate
+                    }) {
+                        guard self.vault === vault, isUnlocked else { return nil }
+                        history.record(LibraryEdit(title: change.label, pins: [change]))
+                        await indexSavedClip(change.after, in: vault)
+                        archiveFinished?(change.after)
+                        return change.after
+                    }
+                }
+            }
             let options = ExtractionOptions(
                 maxImagesPerPost: preferences.maxImagesPerPost,
                 enablePlatformAPIFallbacks: preferences.enablePlatformAPIFallbacks
@@ -1102,7 +1129,7 @@ public final class ClipStore: ObservableObject {
                 uploaderDisplayName: draft.uploaderDisplayName,
                 platform: draft.platform,
                 publishedAt: draft.publishedAt,
-                savedAt: importedAt ?? Date(),
+                savedAt: Date(timeIntervalSince1970: floor((importedAt ?? Date()).timeIntervalSince1970)),
                 media: archivedMedia,
                 tags: tags.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty },
                 notes: notes,

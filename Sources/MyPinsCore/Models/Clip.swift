@@ -87,7 +87,7 @@ public struct Clip: Codable, Identifiable, Hashable, Sendable {
     public var uploaderDisplayName: String?
     public var platform: String
     public var publishedAt: Date?
-    public let savedAt: Date
+    public internal(set) var savedAt: Date
     public var updatedAt: Date
     public var media: [ArchivedMedia]
     var websiteSnapshot: ArchivedMedia?

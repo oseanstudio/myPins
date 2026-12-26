@@ -609,3 +609,8 @@
 "Canvas Item" = "Leinwandelement";
 "Duplicate on Canvas" = "Auf Leinwand duplizieren";
 "Remove Canvas Copy" = "Leinwandkopie entfernen";
+"Updates" = "Updates";
+"Roll Back" = "Zurücksetzen";
+"Install Previous Version?" = "Vorherige Version installieren?";
+"No compatible previous release available." = "Keine kompatible Vorgängerversion verfügbar.";
+"Restore Original Add Date" = "Ursprüngliches Hinzufügedatum wiederherstellen";

@@ -25,6 +25,7 @@ struct PinEdit: Sendable {
         if before.paths != after.paths { return "Move Pins" }
         if before.tags != after.tags { return "Tags" }
         if before.title != after.title { return "Rename" }
+        if before.savedAt != after.savedAt { return "Restore Original Add Date" }
         return "Edit Pins"
     }
 
@@ -39,6 +40,7 @@ struct PinEdit: Sendable {
             result[keyPath: field] = to[keyPath: field]
         }
         try apply(\.url)
+        try apply(\.savedAt)
         try apply(\.title)
         try apply(\.postText)
         try apply(\.rawExtractedText)

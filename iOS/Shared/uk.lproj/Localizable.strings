@@ -609,3 +609,8 @@
 "Canvas Item" = "Елемент полотна";
 "Duplicate on Canvas" = "Дублювати на полотні";
 "Remove Canvas Copy" = "Видалити копію з полотна";
+"Updates" = "Оновлення";
+"Roll Back" = "Повернути попередню версію";
+"Install Previous Version?" = "Установити попередню версію?";
+"No compatible previous release available." = "Немає сумісної попередньої версії.";
+"Restore Original Add Date" = "Відновити початкову дату додавання";

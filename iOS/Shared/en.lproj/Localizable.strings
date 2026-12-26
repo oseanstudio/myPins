@@ -609,3 +609,8 @@
 "Canvas Item" = "Canvas Item";
 "Duplicate on Canvas" = "Duplicate on Canvas";
 "Remove Canvas Copy" = "Remove Canvas Copy";
+"Updates" = "Updates";
+"Roll Back" = "Roll Back";
+"Install Previous Version?" = "Install Previous Version?";
+"No compatible previous release available." = "No compatible previous release available.";
+"Restore Original Add Date" = "Restore Original Add Date";

@@ -14,6 +14,27 @@ final class AppUpdater: ObservableObject {
     @Published private(set) var failure: String?
     @Published private(set) var isCurrent = false
     @Published private(set) var installing = false
+    @Published private(set) var rollbackError: String?
+
+    var supportsRollback: Bool {
+        guard AppUpdateInstaller.installedApp != nil, let currentVersion else { return false }
+        return currentVersion > AppUpdateRelease.minimumRollbackVersion
+    }
+
+    func checkPreviousRelease() async -> AppUpdateRelease? {
+        guard !isBusy, supportsRollback, let currentVersion else { return nil }
+        isBusy = true
+        rollbackError = nil
+        defer { isBusy = false }
+        do {
+            let release = try await AppUpdateRelease.previous(before: currentVersion)
+            if release == nil { rollbackError = AppLanguage.text("No compatible previous release available.") }
+            return release
+        } catch {
+            rollbackError = error.localizedDescription
+            return nil
+        }
+    }
 
     var buttonTitle: String { AppLanguage.text(buttonKey) }
     private var buttonKey: String {
@@ -68,7 +89,17 @@ final class AppUpdater: ObservableObject {
     }
 
     func install(whileIdle store: ClipStore, draft: PinCaptureDraft) async {
-        guard !isBusy, !store.isBusy, !draft.isSaving, let available, let currentVersion else { return }
+        guard let available else { return }
+        await install(available, rollback: false, whileIdle: store, draft: draft)
+    }
+
+    func rollBack(to release: AppUpdateRelease, whileIdle store: ClipStore, draft: PinCaptureDraft) async {
+        guard supportsRollback else { return }
+        await install(release, rollback: true, whileIdle: store, draft: draft)
+    }
+
+    private func install(_ release: AppUpdateRelease, rollback: Bool, whileIdle store: ClipStore, draft: PinCaptureDraft) async {
+        guard !isBusy, !store.isBusy, !draft.isSaving, let currentVersion else { return }
         guard let target = AppUpdateInstaller.installedApp else {
             failure = InstallerError.installLocation.localizedDescription
             return
@@ -76,12 +107,13 @@ final class AppUpdater: ObservableObject {
         isBusy = true
         installing = true
         failure = nil
+        if rollback { rollbackError = nil }
         defer {
             isBusy = false
             installing = false
         }
         do {
-            let installer = try await AppUpdateInstaller.prepare(available, replacing: target, version: currentVersion)
+            let installer = try await AppUpdateInstaller.prepare(release, replacing: target, version: currentVersion, rollback: rollback)
             do {
                 guard !store.isBusy, !draft.isSaving else {
                     throw InstallerError.command("Wait for myPins to finish saving before installing the update.")
@@ -93,7 +125,8 @@ final class AppUpdater: ObservableObject {
             }
             NSApp.terminate(nil)
         } catch {
-            failure = "Could not install the update. \(error.localizedDescription)"
+            if rollback { rollbackError = error.localizedDescription }
+            else { failure = "Could not install the update. \(error.localizedDescription)" }
         }
     }
 }

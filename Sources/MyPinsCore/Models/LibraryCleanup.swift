@@ -1,6 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import SwiftUI
 
+extension Clip {
+    func matchesImportedFile(hash: String, filename: String, collections: Set<String>) -> Bool {
+        guard !isArchived, LibraryInventory.identity(self) == "file:" + hash,
+              media.first?.filename == filename else { return false }
+        if collections.isEmpty { return paths.isEmpty }
+        return paths.contains(where: collections.contains)
+    }
+}
+
 struct LibraryInventory: Sendable {
     let largest: [Clip]
     let repeats: [[Clip]]

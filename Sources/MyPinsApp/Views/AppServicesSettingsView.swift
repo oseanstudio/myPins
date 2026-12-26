@@ -6,6 +6,10 @@ import ServiceManagement
 import SwiftUI
 
 struct AppServicesSettingsView: View {
+    @ObservedObject var store: ClipStore
+    @ObservedObject var draft: PinCaptureDraft
+    @State private var previous: AppUpdateRelease?
+    @State private var confirmRollback = false
     @EnvironmentObject private var updater: AppUpdater
     @EnvironmentObject private var loginItem: LoginItem
 
@@ -23,6 +27,26 @@ struct AppServicesSettingsView: View {
         .onAppear { loginItem.refresh() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             loginItem.refresh()
+        }
+        if updater.supportsRollback {
+            Section("Updates") {
+                Button("Roll Back", systemImage: "arrow.uturn.backward") {
+                    Task {
+                        previous = await updater.checkPreviousRelease()
+                        confirmRollback = previous != nil
+                    }
+                }
+                .disabled(updater.isBusy || store.isBusy || draft.isSaving)
+                if let message = updater.rollbackError {
+                    Text(message).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .alert("Install Previous Version?", isPresented: $confirmRollback, presenting: previous) { release in
+                Button("Roll Back") { Task { await updater.rollBack(to: release, whileIdle: store, draft: draft) } }
+                Button("Cancel", role: .cancel) {}
+            } message: { release in
+                Text("myPins will restart with version \(release.version.description). Your library stays in place.")
+            }
         }
     }
 

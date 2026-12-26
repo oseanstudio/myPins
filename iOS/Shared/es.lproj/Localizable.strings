@@ -609,3 +609,8 @@
 "Canvas Item" = "Elemento del lienzo";
 "Duplicate on Canvas" = "Duplicar en el lienzo";
 "Remove Canvas Copy" = "Quitar copia del lienzo";
+"Updates" = "Actualizaciones";
+"Roll Back" = "Volver a la versión anterior";
+"Install Previous Version?" = "¿Instalar la versión anterior?";
+"No compatible previous release available." = "No hay una versión anterior compatible.";
+"Restore Original Add Date" = "Restaurar la fecha de incorporación original";
