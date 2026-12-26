@@ -510,7 +510,11 @@ public struct PinGallery<Card: View>: View {
             .onHover { inside in
                 if inside { hovered = clip.id } else if hovered == clip.id { hovered = nil }
             }
+            #if os(macOS)
+            .onDrag { store.galleryDragProvider(for: clip) }
+            #else
             .draggable(CollectionDrag.pin(clip.id))
+            #endif
             .allowsHitTesting(!store.selecting)
             .overlay {
                 if store.selecting {

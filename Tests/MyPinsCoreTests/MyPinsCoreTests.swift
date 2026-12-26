@@ -1422,6 +1422,33 @@ final class MyPinsCoreTests: XCTestCase {
     }
     #endif
 
+    #if os(macOS)
+    @MainActor
+    func testGalleryDragExportsAnAttachmentAndKeepsItsCollectionPayload() async throws {
+        let store = try ClipStore(appSupportDirectory: makeTempDir(), keyStore: MemoryKeyStore())
+        await store.refreshStateFromVault()
+        let data = Data("Reference from the gallery".utf8)
+        let attachment = PinAttachment(data: data, mimeType: "text/plain", filename: "Reference.txt")
+        let saved = await store.savePost(rawURL: Clip.clipboardFileURL, attachedFile: attachment)
+        let pin = try XCTUnwrap(saved)
+        let provider = store.galleryDragProvider(for: pin)
+        XCTAssertEqual(provider.suggestedName, "Reference.txt")
+        let payload: CollectionDrag = try await withCheckedThrowingContinuation { continuation in
+            _ = provider.loadTransferable(type: CollectionDrag.self) { continuation.resume(with: $0) }
+        }
+        guard case .pin(let id) = payload else { return XCTFail("Expected the collection drag payload") }
+        XCTAssertEqual(id, pin.id)
+        let exported: Data = try await withCheckedThrowingContinuation { continuation in
+            _ = provider.loadFileRepresentation(forTypeIdentifier: "public.plain-text") { url, error in
+                if let error { continuation.resume(throwing: error) }
+                else if let url { continuation.resume(with: Result { try Data(contentsOf: url) }) }
+                else { continuation.resume(throwing: CocoaError(.fileNoSuchFile)) }
+            }
+        }
+        XCTAssertEqual(exported, data)
+    }
+    #endif
+
     @MainActor
     func testSavedLibraryReconnectsWithoutCreatingAFallback() async throws {
         let directory = try makeTempDir()
@@ -1449,6 +1476,11 @@ final class MyPinsCoreTests: XCTestCase {
         reopened.retrySavedLibrary()
         XCTAssertTrue(reopened.waitingForSavedLibrary)
         XCTAssertTrue(try manager.contentsOfDirectory(atPath: original.path).isEmpty)
+        let manifest = "vault-meta.json"
+        try manager.copyItem(at: unmounted.appendingPathComponent(manifest), to: original.appendingPathComponent(manifest))
+        reopened.retrySavedLibrary()
+        XCTAssertTrue(reopened.waitingForSavedLibrary)
+        XCTAssertEqual(try manager.contentsOfDirectory(atPath: original.path), [manifest])
         try manager.removeItem(at: original)
         try manager.moveItem(at: unmounted, to: original)
 

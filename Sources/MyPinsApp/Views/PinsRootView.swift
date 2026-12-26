@@ -39,6 +39,36 @@ struct PinsRootView: View {
 
     private var isCompact: Bool { presentation == .popover }
 
+    private func acceptCaptureDrop(_ providers: [NSItemProvider]) -> Bool {
+        guard store.isUnlocked, !navigation.showSettings else { return false }
+        let files = providers.filter {
+            !$0.hasItemConformingToTypeIdentifier(CollectionDrag.contentType.identifier)
+        }
+        guard !files.isEmpty else { return false }
+        let library = store.vaultStatus?.vaultURL
+        let (updates, channel) = AsyncStream<(Int, PastedPinContent?)>.makeStream()
+        for (index, provider) in files.enumerated() {
+            _ = provider.loadTransferable(type: PastedPinContent.self) { result in
+                channel.yield((index, try? result.get()))
+            }
+        }
+        Task {
+            var items = Array<PastedPinContent?>(repeating: nil, count: files.count)
+            var remaining = items.count
+            for await (index, item) in updates {
+                items[index] = item
+                remaining -= 1
+                if remaining == 0 { break }
+            }
+            channel.finish()
+            let decoded = items.compactMap { $0 }
+            guard !decoded.isEmpty, store.vaultStatus?.vaultURL == library, !navigation.showSettings,
+                  draft.drop(decoded) else { return }
+            navigation.selectedClip = nil
+        }
+        return true
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             if !isCompact || navigation.selectedClip == nil || navigation.showSettings || !store.isUnlocked {
@@ -109,13 +139,10 @@ struct PinsRootView: View {
                 navigation.selectedClip = nil
             }
         }
-        .dropDestination(for: PastedPinContent.self) { items, _ in
-            guard store.isUnlocked, !navigation.showSettings, draft.drop(items) else { return false }
-            navigation.selectedClip = nil
-            return true
-        } isTargeted: { targeted in
-            isDropTargeted = targeted && store.isUnlocked && !navigation.showSettings
-        }
+        .onDrop(of: [.folder, .image, .fileURL, .url, .text, .data], isTargeted: Binding(
+            get: { isDropTargeted },
+            set: { isDropTargeted = $0 && store.isUnlocked && !navigation.showSettings }
+        ), perform: acceptCaptureDrop)
         .overlay {
             if isDropTargeted {
                 RoundedRectangle(cornerRadius: 8)

@@ -428,6 +428,12 @@ public final class ClipStore: ObservableObject {
         guard !keyPath.starts(with: vaultPath), !vaultPath.starts(with: keyPath) else {
             throw EncryptedVaultError.vaultContainsKeyDirectory
         }
+        if existingOnly {
+            let records = url.appendingPathComponent("clips", isDirectory: true)
+            guard (try? records.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else {
+                throw EncryptedVaultError.missingVault
+            }
+        }
         let newVault = try EncryptedVault(
             vaultURL: url,
             locationKind: kind,
@@ -1829,6 +1835,44 @@ public final class ClipStore: ObservableObject {
         return data
     }
 
+    #if os(macOS)
+    func galleryDragProvider(for clip: Clip) -> NSItemProvider {
+        let provider = NSItemProvider()
+        provider.register(CollectionDrag.pin(clip.id))
+        guard isUnlocked, let vault, let media = clip.media.first else { return provider }
+        let filename = media.filename.flatMap { ArchivedMedia.validBase($0) ? $0 : nil }
+            ?? "myPins-\(clip.id.uuidString.prefix(8)).\(Self.fileExtension(for: media.mimeType))"
+        let type = UTType(mimeType: media.mimeType)
+            ?? UTType(filenameExtension: (filename as NSString).pathExtension) ?? .data
+        provider.suggestedName = filename
+        provider.registerFileRepresentation(for: type, visibility: .all) { [weak self, weak vault] completion in
+            let reply = GalleryDragReply(complete: completion)
+            let progress = Progress(totalUnitCount: 1)
+            let task = Task { @MainActor in
+                do {
+                    guard let self, let vault, self.vault === vault, self.isUnlocked else {
+                        throw EncryptedVaultError.vaultLocked
+                    }
+                    let bytes = try await self.loadDecryptedMediaBytes(for: media)
+                    try Task.checkCancellation()
+                    guard self.vault === vault, self.isUnlocked,
+                          let file = self.tempMediaURL(for: bytes, mimeType: media.mimeType,
+                                                       cacheKey: media.sha256, filename: filename) else {
+                        throw CocoaError(.fileReadNoPermission)
+                    }
+                    reply.complete(file, false, nil)
+                } catch {
+                    reply.complete(nil, false, error)
+                }
+                progress.completedUnitCount = 1
+            }
+            progress.cancellationHandler = { task.cancel() }
+            return progress
+        }
+        return provider
+    }
+    #endif
+
     public func decryptedMediaTempURL(for media: ArchivedMedia) async -> URL? {
         guard let data = try? await loadDecryptedMediaBytes(for: media) else { return nil }
         return tempMediaURL(for: data, mimeType: media.mimeType, cacheKey: media.sha256, filename: media.filename)
@@ -2227,5 +2271,12 @@ extension ClipStore {
         try check()
         return try json(["changed": saved.count, "ids": saved.map { $0.id.uuidString }, "edit": edit.id.uuidString] as [String:Any])
     }
+}
+#endif
+
+#if os(macOS)
+// NSItemProvider permits completion after the load handler returns. The callback has one consumer.
+private struct GalleryDragReply: @unchecked Sendable {
+    let complete: (URL?, Bool, (any Error)?) -> Void
 }
 #endif

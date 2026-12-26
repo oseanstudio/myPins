@@ -7,8 +7,9 @@ public enum CollectionDrag: Codable, Transferable {
     case pins(Set<UUID>)
     case collection(String)
     case folders(Set<String>)
+    public static let contentType = UTType(exportedAs: "org.mypins.collection-item")
     public static var transferRepresentation: some TransferRepresentation {
-        CodableRepresentation(contentType: UTType(exportedAs: "org.mypins.collection-item"))
+        CodableRepresentation(contentType: contentType).visibility(.ownProcess)
     }
 }
 
