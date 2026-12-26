@@ -1,4 +1,4 @@
-# Atlas workflow coverage in myPins 0.6.40
+# Atlas workflow coverage in myPins 0.6.41
 
 This is a release checklist for the [Atlas feature overview](https://atlasformac.com/) and [release notes](https://atlasformac.com/release-notes). See the [myPins guide](setup.md) for controls and setup.
 
@@ -64,7 +64,9 @@ Grid shows immediate child collections and stacks as cards with preview covers a
 
 In Chromium and Firefox, the browser context menu can save a loaded top-level image supplied by a blob or embedded image URL. myPins confirms the capture and keeps the source page. Resize limits apply to large images. Mac autoplay waits until scrolling finishes on macOS 15 and later.
 
-Atlas features still awaiting implementation or validation include in-place canvas duplicates that share one file, a user-facing release rollback, and correcting dates on previously imported items. Signed Safari release packaging and the native iOS share sheet require Apple distribution configuration. Physical Apple Pencil behavior needs an iPad.
+Select a card on the canvas and open Canvas Item to duplicate it. Copies share the source pin and its media. Each canvas copy can be moved, resized, rotated or removed independently. On Mac, holding Option while dragging makes a copy at the drop position. Copies stay in their canvas layout and do not create extra library pins. Removal syncs without sending the pin to Trash.
+
+Atlas features still awaiting implementation or validation include a user-facing release rollback and correcting dates on previously imported items. Signed Safari release packaging and the native iOS share sheet require Apple distribution configuration. Physical Apple Pencil behavior needs an iPad.
 
 ## Library controls
 

@@ -1061,6 +1061,45 @@ final class MyPinsCoreTests: XCTestCase {
         }
     }
 
+    func testCanvasCopiesShareOnePinAndRemovalSurvivesStaleEdits() async throws {
+        let dir = try makeTempDir()
+        let keys = MemoryKeyStore()
+        let mac = try EncryptedVault(vaultURL: dir, keyStore: keys)
+        let pin = Clip(url: "https://example.org/reference", folder: "Art")
+        let rootCopy = UUID(), collectionCopy = UUID()
+        try await mac.saveClip(pin)
+        var root = PinBoard()
+        root.arrangeNew([pin.id])
+        XCTAssertTrue(root.duplicatePlacement(pin.id, as: rootCopy))
+        try await mac.saveBoard(root, changed: [pin.id, rootCopy])
+        var collection = root.projected(into: "Art")
+        XCTAssertNil(collection.placements[rootCopy])
+        XCTAssertTrue(collection.duplicatePlacement(pin.id, as: collectionCopy))
+        root.commit(collection, changed: [collectionCopy], path: "Art")
+        try await mac.saveBoard(root, changes: ["Art": [collectionCopy]])
+
+        let phone = try EncryptedVault(vaultURL: dir, keyStore: keys, openExisting: true)
+        let loaded = try await phone.loadBoard()
+        var stale = try XCTUnwrap(loaded)
+        XCTAssertEqual(stale.projected(into: nil).placements[rootCopy]?.sourcePin, pin.id)
+        XCTAssertNil(stale.projected(into: nil).placements[collectionCopy])
+        XCTAssertEqual(stale.projected(into: "Art").placements[collectionCopy]?.sourcePin, pin.id)
+
+        XCTAssertTrue(collection.removeDuplicate(collectionCopy))
+        XCTAssertFalse(collection.removeDuplicate(pin.id))
+        root.commit(collection, changed: [collectionCopy], path: "Art")
+        try await mac.saveBoard(root, changes: ["Art": [collectionCopy]])
+
+        var moved = stale.projected(into: "Art")
+        moved.transform([collectionCopy], around: .zero, translation: CGSize(width: 120, height: 60))
+        stale.commit(moved, changed: [collectionCopy], path: "Art")
+        let merged = try await phone.saveBoard(stale, changes: ["Art": [collectionCopy]])
+        XCTAssertEqual(merged.projected(into: "Art").placements[collectionCopy]?.removed, true)
+        XCTAssertEqual(merged.projected(into: nil).placements[pin.id], root.placements[pin.id])
+        let pins = try await phone.loadAllClips()
+        XCTAssertEqual(pins.map(\.id), [pin.id])
+    }
+
     func testCollectionBoardsDuplicateNestedLayoutsAndMergeStaleEdits() async throws {
         let dir = try makeTempDir()
         let keys = MemoryKeyStore()

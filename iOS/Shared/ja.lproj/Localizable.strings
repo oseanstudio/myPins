@@ -606,3 +606,6 @@
 "Show Tags" = "タグを表示";
 "Show in Collection" = "コレクションで表示";
 "Hide Video Tools When Idle" = "操作していないときに動画ツールを非表示";
+"Canvas Item" = "キャンバスの項目";
+"Duplicate on Canvas" = "キャンバスに複製";
+"Remove Canvas Copy" = "キャンバスのコピーを削除";

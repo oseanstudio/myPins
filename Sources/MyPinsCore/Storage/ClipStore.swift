@@ -667,6 +667,45 @@ public final class ClipStore: ObservableObject {
         }
     }
 
+    public struct CanvasItem: Identifiable {
+        public let id: UUID
+        public let pin: Clip
+    }
+
+    public var canvasItems: [CanvasItem] {
+        var result = clips.map { CanvasItem(id: $0.id, pin: $0) }
+        let copies = board.placements.filter { $0.value.sourcePin != nil && $0.value.removed != true }
+        if !copies.isEmpty {
+            let pins = Dictionary(clips.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            for (id, item) in copies.sorted(by: { $0.key.uuidString < $1.key.uuidString }) {
+                if let source = item.sourcePin, let pin = pins[source] {
+                    result.append(CanvasItem(id: id, pin: pin))
+                }
+            }
+        }
+        return result
+    }
+
+    public func isCanvasDuplicate(_ id: UUID) -> Bool {
+        board.placements[id]?.sourcePin != nil
+    }
+
+    public func duplicateOnCanvas(_ id: UUID, layout: PinBoard) -> UUID? {
+        guard isUnlocked,
+              clips.contains(where: { $0.id == (board.placements[id]?.sourcePin ?? id) }),
+              board.placements[id]?.removed != true else { return nil }
+        let copy = UUID()
+        var proposal = layout
+        guard proposal.duplicatePlacement(id, as: copy) else { return nil }
+        commitBoard(proposal, changed: [copy])
+        return copy
+    }
+
+    public func removeCanvasDuplicate(_ id: UUID) {
+        var proposal = board
+        if proposal.removeDuplicate(id) { commitBoard(proposal, changed: [id]) }
+    }
+
     public func commitBoard(_ layout: PinBoard, changed: Set<UUID>) {
         guard let vault, isUnlocked, !changed.isEmpty else { return }
         boardRevision += 1

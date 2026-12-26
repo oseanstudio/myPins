@@ -25,15 +25,15 @@ struct MobileCanvas: View {
         let after: PinBoard.Placement
     }
 
-    private var ids: [UUID] { store.clips.map(\.id) }
+    private var ids: [UUID] { store.canvasItems.map(\.id) }
 
     var body: some View {
         GeometryReader { space in
             ZStack(alignment: .topLeading) {
                 Color(uiColor: .secondarySystemBackground)
-                ForEach(store.clips) { clip in
-                    if let item = board.placements[clip.id], visible(item, in: space.size) {
-                        card(clip, item)
+                ForEach(store.canvasItems) { card in
+                    if let item = board.placements[card.id], visible(item, in: space.size) {
+                        tile(card, item)
                     }
                 }
                 if drawing {
@@ -70,10 +70,12 @@ struct MobileCanvas: View {
             }
             .onChange(of: ids) { old, new in
                 if let selected, !new.contains(selected) { self.selected = nil }
-                if Set(old) != Set(new) {
+                let changed = Set(old).symmetricDifference(new)
+                if !changed.isEmpty {
                     undo.removeAll()
                     redo.removeAll()
-                    fit(space.size)
+                    if changed.allSatisfy(store.isCanvasDuplicate) { refresh() }
+                    else { fit(space.size) }
                 }
             }
             .onDisappear { finish(false) }
@@ -81,7 +83,8 @@ struct MobileCanvas: View {
         }
     }
 
-    private func card(_ clip: Clip, _ item: PinBoard.Placement) -> some View {
+    private func tile(_ card: ClipStore.CanvasItem, _ item: PinBoard.Placement) -> some View {
+        let clip = card.pin
         let scale = item.scale * board.zoom
         return VStack(spacing: 0) {
             PinThumbnail(store: store, clip: clip)
@@ -92,7 +95,7 @@ struct MobileCanvas: View {
         .background(.background)
         .clipShape(.rect(cornerRadius: 12))
         .overlay {
-            if selected == clip.id {
+            if selected == card.id {
                 RoundedRectangle(cornerRadius: 12).stroke(Color.accentColor, lineWidth: 2 / scale)
             }
         }
@@ -101,7 +104,7 @@ struct MobileCanvas: View {
         .position(board.screen(item.center))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(clip.displayTitle)
-        .accessibilityAction { selected = clip.id }
+        .accessibilityAction { selected = card.id }
     }
 
     private func controls(_ size: CGSize) -> some View {
@@ -132,8 +135,22 @@ struct MobileCanvas: View {
                     }
                 }.frame(minWidth: 44, minHeight: 44)
             }
-            if let selected {
-                NavigationLink(value: selected) {
+            if let selected, let pinID = store.canvasItems.first(where: { $0.id == selected })?.pin.id {
+                Menu("Canvas Item", systemImage: "ellipsis.circle") {
+                    Button("Duplicate on Canvas", systemImage: "plus.square.on.square") {
+                        if let copy = store.duplicateOnCanvas(selected, layout: board) {
+                            refresh()
+                            self.selected = copy
+                        }
+                    }
+                    if store.isCanvasDuplicate(selected) {
+                        Button("Remove Canvas Copy", systemImage: "minus.square", role: .destructive) {
+                            store.removeCanvasDuplicate(selected)
+                            self.selected = nil
+                        }
+                    }
+                }.frame(minWidth: 44, minHeight: 44)
+                NavigationLink(value: pinID) {
                     Label("Open Pin", systemImage: "arrow.up.forward.square").frame(width: 44, height: 44)
                 }
                 Button("Frame Pin", systemImage: "scope") { board.frame([selected], in: size) }
@@ -167,7 +184,7 @@ struct MobileCanvas: View {
 
     private func hit(_ point: CGPoint) -> UUID? {
         let world = board.world(point)
-        return store.clips.reversed().first { board.placements[$0.id]?.contains(world) == true }?.id
+        return store.canvasItems.reversed().first { board.placements[$0.id]?.contains(world) == true }?.id
     }
 
     private func begin(_ start: CGPoint, pencil: Bool) {

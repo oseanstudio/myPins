@@ -13,24 +13,35 @@ struct PinCanvasView: View {
     @State private var showControls = false
 
     var body: some View {
+        let cards = store.canvasItems
         VStack(spacing: 0) {
             GeometryReader { space in
                 ZStack(alignment: .topLeading) {
                     Color(nsColor: .underPageBackgroundColor)
                     dotGrid
-                    ForEach(store.clips) { clip in
-                        if let item = canvas.board.placements[clip.id],
+                    ForEach(cards) { card in
+                        if let item = canvas.board.placements[card.id],
                            canvas.isVisible(item, in: space.size) {
                             let point = canvas.board.screen(item.center)
-                            CanvasCard(store: store, clip: clip, selected: canvas.selection.contains(clip.id),
+                            CanvasCard(store: store, clip: card.pin, selected: canvas.selection.contains(card.id),
                                        zoom: item.scale * canvas.board.zoom)
                                 .rotationEffect(.radians(Double(item.angle)))
                                 .position(point)
                         }
                     }
+                    if let copy = canvas.transientCopy,
+                       let pin = cards.first(where: { $0.id == copy.source })?.pin,
+                       let placement = canvas.board.placements[copy.id] {
+                        CanvasCard(store: store, clip: pin, selected: true,
+                                   zoom: placement.scale * canvas.board.zoom)
+                            .rotationEffect(.radians(placement.angle))
+                            .position(canvas.board.screen(placement.center))
+                    }
                     CanvasInk(board: canvas.board, strokes: store.ink)
-                    CanvasInput(session: canvas, preview: { preview = $0 }) { id in
-                        if let clip = store.clips.first(where: { $0.id == id }) { open(clip) }
+                    CanvasInput(session: canvas, preview: { id in
+                        preview = cards.first(where: { $0.id == id })?.pin.id
+                    }) { id in
+                        if let item = cards.first(where: { $0.id == id }) { open(item.pin) }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     if store.clips.isEmpty && store.ink.isEmpty {
@@ -42,7 +53,7 @@ struct PinCanvasView: View {
                 .clipped()
                 .pinPreview($preview, store: store)
                 .onChange(of: space.size, initial: true) { _, size in canvas.size = size }
-                .onChange(of: store.clips.map(\.id), initial: true) { _, ids in
+                .onChange(of: cards.map(\.id), initial: true) { _, ids in
                     canvas.load(ids, store: store)
                 }
                 .onChange(of: store.ink.isEmpty) { wasEmpty, empty in
@@ -68,6 +79,21 @@ struct PinCanvasView: View {
                                 Button(layout.rawValue) { canvas.arrange(layout) }
                             }
                         }.help("Arrange Selection")
+                    }
+                    if canvas.selection.count == 1, let id = canvas.selection.first {
+                        Menu("Canvas Item", systemImage: "ellipsis.circle") {
+                            Button("Duplicate on Canvas", systemImage: "plus.square.on.square") {
+                                if let copy = store.duplicateOnCanvas(id, layout: canvas.board) {
+                                    canvas.load(store.canvasItems.map(\.id), store: store)
+                                    canvas.selection = [copy]
+                                }
+                            }
+                            if store.isCanvasDuplicate(id) {
+                                Button("Remove Canvas Copy", systemImage: "minus.square", role: .destructive) {
+                                    store.removeCanvasDuplicate(id)
+                                }
+                            }
+                        }
                     }
                     FolderButton(folders: store.folders, current: selectedFolder, compact: true) { name in
                         let selected = store.clips.filter { canvas.selection.contains($0.id) }

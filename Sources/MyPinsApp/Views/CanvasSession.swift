@@ -56,6 +56,7 @@ final class CanvasSession {
     private weak var store: ClipStore?
     private var storageKey = ""
     private var initial: PinBoard?
+    private(set) var transientCopy: (id: UUID, source: UUID)?
     private var start = CGPoint.zero
     private var pivot = CGPoint.zero
     private var axis: String?
@@ -155,6 +156,16 @@ final class CanvasSession {
         start = point
     }
 
+    func beginCopy(_ id: UUID, at point: CGPoint) -> Bool {
+        guard operation == nil else { return false }
+        let copy = UUID()
+        guard board.duplicatePlacement(id, as: copy, offset: 0) else { return false }
+        transientCopy = (copy, id)
+        selection = [copy]
+        begin(.move, at: point)
+        return true
+    }
+
     func constrain(_ value: String, at point: CGPoint) {
         guard operation == .move else { return }
         axis = axis == value ? nil : value
@@ -191,6 +202,20 @@ final class CanvasSession {
     }
 
     func finish(cancel: Bool) {
+        if let copy = transientCopy {
+            transientCopy = nil
+            initial = nil
+            operation = nil
+            if cancel {
+                board.placements.removeValue(forKey: copy.id)
+                selection = [copy.source]
+            } else if let store {
+                store.commitBoard(board, changed: [copy.id])
+                load(store.canvasItems.map(\.id), store: store)
+            }
+            persist(immediately: true)
+            return
+        }
         if let initial {
             if cancel { board = initial }
             else if initial != board {
@@ -265,6 +290,7 @@ struct CanvasInput: NSViewRepresentable {
         var open: (UUID) -> Void
         private var panStart: CGPoint?
         private var draggingPins = false
+        private var copyStart: (id: UUID, position: CGPoint)?
         private var tracking: NSTrackingArea?
 
         init(session: CanvasSession, open: @escaping (UUID) -> Void) {
@@ -293,6 +319,7 @@ struct CanvasInput: NSViewRepresentable {
         }
 
         override func resignFirstResponder() -> Bool {
+            copyStart = nil
             session.finish(cancel: true)
             draggingPins = false
             panStart = nil
@@ -314,6 +341,10 @@ struct CanvasInput: NSViewRepresentable {
                 return
             }
             if event.clickCount == 2 { open(id); return }
+            if event.modifierFlags.contains(.option) {
+                copyStart = (id, cursor)
+                return
+            }
             if event.modifierFlags.contains(.shift) {
                 if session.selection.remove(id) != nil { return }
                 session.selection.insert(id)
@@ -326,6 +357,11 @@ struct CanvasInput: NSViewRepresentable {
 
         override func mouseDragged(with event: NSEvent) {
             let position = point(event)
+            if let copy = copyStart {
+                guard hypot(position.x - copy.position.x, position.y - copy.position.y) >= 5 else { return }
+                copyStart = nil
+                draggingPins = session.beginCopy(copy.id, at: copy.position)
+            }
             if let start = panStart {
                 session.pan(CGSize(width: position.x - start.x, height: position.y - start.y))
                 panStart = position
@@ -335,6 +371,7 @@ struct CanvasInput: NSViewRepresentable {
         }
 
         override func mouseUp(with event: NSEvent) {
+            copyStart = nil
             if draggingPins { session.finish(cancel: false) }
             draggingPins = false
             panStart = nil

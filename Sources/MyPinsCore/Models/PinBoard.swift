@@ -9,6 +9,10 @@ public struct PinBoard: Codable, Equatable, Sendable {
         public var center: CGPoint
         public var scale: CGFloat = 1
         public var angle: CGFloat = 0
+        var sourcePin: UUID?
+        // Retain the removal so an edit from a device with a stale view
+        // cannot recreate a duplicate that has already been removed.
+        var removed: Bool?
 
         public var bounds: CGRect {
             let width = PinBoard.card.width * scale
@@ -35,8 +39,11 @@ public struct PinBoard: Codable, Equatable, Sendable {
     func projected(into path: String?) -> PinBoard {
         var result = self
         result.collectionLayouts = nil
-        if let path, let overrides = collectionLayouts?[path] {
-            result.placements.merge(overrides) { _, local in local }
+        if let path {
+            result.placements = placements.filter { $0.value.sourcePin == nil }
+            if let overrides = collectionLayouts?[path] {
+                result.placements.merge(overrides) { _, local in local }
+            }
         }
         return result
     }
@@ -45,12 +52,16 @@ public struct PinBoard: Codable, Equatable, Sendable {
         for (path, ids) in changes {
             if path.isEmpty {
                 for id in ids {
-                    if let value = incoming.placements[id] { placements[id] = value }
+                    if let value = incoming.placements[id], placements[id]?.removed != true {
+                        placements[id] = value
+                    }
                 }
             } else if let source = incoming.collectionLayouts?[path] {
                 if collectionLayouts == nil { collectionLayouts = [:] }
                 for id in ids {
-                    if let value = source[id] { collectionLayouts?[path, default: [:]][id] = value }
+                    if let value = source[id], collectionLayouts?[path]?[id]?.removed != true {
+                        collectionLayouts?[path, default: [:]][id] = value
+                    }
                 }
             }
         }
@@ -60,7 +71,9 @@ public struct PinBoard: Codable, Equatable, Sendable {
         if let path {
             if collectionLayouts == nil { collectionLayouts = [:] }
             for id in changed {
-                if let value = layout.placements[id] { collectionLayouts?[path, default: [:]][id] = value }
+                if let value = layout.placements[id], collectionLayouts?[path]?[id]?.removed != true {
+                    collectionLayouts?[path, default: [:]][id] = value
+                }
             }
         } else {
             merge(layout, changes: ["": changed])
@@ -72,6 +85,22 @@ public struct PinBoard: Codable, Equatable, Sendable {
     private var columns = 4
 
     public init() {}
+
+    @discardableResult
+    public mutating func duplicatePlacement(_ id: UUID, as copy: UUID, offset: CGFloat = 28) -> Bool {
+        guard placements[copy] == nil, var placement = placements[id], placement.removed != true else { return false }
+        placement.sourcePin = placement.sourcePin ?? id
+        placement.center.x += offset
+        placement.center.y += offset
+        placements[copy] = placement
+        return true
+    }
+
+    mutating func removeDuplicate(_ id: UUID) -> Bool {
+        guard placements[id]?.sourcePin != nil, placements[id]?.removed != true else { return false }
+        placements[id]?.removed = true
+        return true
+    }
 
     public mutating func arrangeNew(_ ids: [UUID]) {
         if placements.isEmpty {
