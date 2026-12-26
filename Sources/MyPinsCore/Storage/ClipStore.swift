@@ -904,6 +904,8 @@ public final class ClipStore: ObservableObject {
         attachedImageData: Data? = nil,
         attachedImageMime: String = "image/png",
         attachedFile: PinAttachment? = nil,
+        importedAt: Date? = nil,
+        importedCollections: [String] = [],
         archiveInBackground: Bool = false,
         sourcePage: URL? = nil,
         pinID: UUID = UUID(),
@@ -1061,6 +1063,7 @@ public final class ClipStore: ObservableObject {
                 uploaderDisplayName: draft.uploaderDisplayName,
                 platform: draft.platform,
                 publishedAt: draft.publishedAt,
+                savedAt: importedAt ?? Date(),
                 media: archivedMedia,
                 tags: tags.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty },
                 notes: notes,
@@ -1069,6 +1072,9 @@ public final class ClipStore: ObservableObject {
                 folder: canonicalFolder(folder)
             )
 
+            var importedPaths = Set(record.paths)
+            let otherCollections = importedCollections.compactMap(canonicalFolder).filter { importedPaths.insert($0).inserted }
+            if !otherCollections.isEmpty { record.additionalFolders = otherCollections }
             if let sourcePage, sourcePage.absoluteString != record.url, let host = sourcePage.host, !host.isEmpty,
                ["http","https"].contains(sourcePage.scheme?.lowercased()), sourcePage.user == nil, sourcePage.password == nil {
                 record.sourceLinks = [sourcePage.absoluteString]

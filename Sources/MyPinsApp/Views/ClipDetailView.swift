@@ -42,7 +42,13 @@ struct ClipDetailView: View {
                 }
                 .buttonStyle(.borderless)
 
-                Text(clip.displayTitle).font(.headline).lineLimit(1).truncationMode(.tail)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(clip.displayTitle).font(.headline).lineLimit(1).truncationMode(.tail)
+                    if let media = clip.media.first {
+                        Text(media.byteSize.formatted(.byteCount(style: .file)))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
                 Spacer(minLength: 0)
 
                 FolderButton(folders: store.folders, current: clip.folder, compact: true) { folder in

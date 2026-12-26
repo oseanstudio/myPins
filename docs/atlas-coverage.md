@@ -1,4 +1,4 @@
-# Atlas workflow coverage in myPins 0.6.38
+# Atlas workflow coverage in myPins 0.6.39
 
 This is a release checklist for the [Atlas feature overview](https://atlasformac.com/) and [release notes](https://atlasformac.com/release-notes). See the [myPins guide](setup.md) for controls and setup.
 
@@ -57,6 +57,12 @@ An Instagram page returning HTTP 429 can be retried on the device where it was s
 Show Similar Images uses on-device Vision feature prints alongside labels, palette and shape. Older pins use the original ranking immediately. The current view is refined using locally readable images under 32 MB, with temporary matches cleared when the library closes. Ranking does not fetch cloud-only originals. Explicit Index Images on Device can read originals for the current view.
 
 Search settings on Mac or in the mobile Settings tab for controls such as spacing, RAW, selection color, and capture quality. Results use the same library preferences as the gallery.
+
+## Atlas 1.8.6 workflows
+
+Grid shows immediate child collections and stacks as cards with preview covers and pin counts. Back goes up a stack level first, then a collection level. On Mac, Escape also goes back when the gallery is open and there is no selection. The Mac inspector shows the lead attachment size. Hide Video Tools When Idle is optional and applies to the extra controls below the Mac player. New imports from the Eagle browser keep the source add date and all memberships when a specific destination is not selected.
+
+Atlas features still awaiting implementation or validation include in-place canvas duplicates that share one file, a user-facing release rollback, browser capture for images exposed only as pixels, and correcting dates on previously imported items. Signed Safari release packaging and the native iOS share sheet require Apple distribution configuration. Physical Apple Pencil behavior needs an iPad.
 
 ## Library controls
 

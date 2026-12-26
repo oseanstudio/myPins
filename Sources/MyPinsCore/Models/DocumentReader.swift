@@ -127,6 +127,20 @@ public struct PinPlayer: View {
     @State private var speed: Float = 1
     @State private var muted = false
     @State private var savingFrame = false
+    #if os(macOS)
+    @AppStorage("hideIdleVideoTools") private var hideIdleTools = false
+    @State private var lastPointerMotion = Date()
+    @State private var controlsHidden = false
+    @FocusState private var playerFocused: Bool
+    #endif
+
+    private var hidesTools: Bool {
+        #if os(macOS)
+        hideIdleTools && controlsHidden && media.kind == .video && !playerFocused
+        #else
+        false
+        #endif
+    }
     @State private var status = ""
 
     public init(store: ClipStore, pinID: UUID, media: ArchivedMedia, url: URL, showsTools: Bool = true) {
@@ -138,49 +152,78 @@ public struct PinPlayer: View {
         _player = State(initialValue: AVPlayer(url: url))
     }
 
+    private var playbackTools: some View {
+        HStack {
+            if media.kind == .video {
+                FrameControls(player)
+                Button {
+                    muted = !player.isMuted
+                    player.isMuted = muted
+                } label: {
+                    Image(systemName: muted ? "speaker.slash" : "speaker.wave.2")
+                }
+                .accessibilityLabel(LocalizedStringKey(muted ? "Unmute" : "Mute"))
+                #if os(macOS)
+                .keyboardShortcut("m", modifiers: [])
+                #endif
+                Menu("Cover", systemImage: "photo") {
+                    Button("Use Current Frame") {
+                        player.pause()
+                        let time = player.currentTime().seconds
+                        if time.isFinite && time >= 0 { updateCover(time) }
+                    }
+                    Button("Reset Cover") { updateCover(nil) }
+                    Divider()
+                    Button("Save Frame to Inbox") { saveStill() }.disabled(savingFrame || store.isBusy)
+                }.fixedSize()
+            }
+            Spacer()
+            Menu {
+                ForEach(speeds, id: \.self) { value in
+                    Button(value.formatted() + "×") {
+                        setSpeed(value)
+                    }
+                }
+            } label: { Text(speed.formatted() + "×") }
+            .fixedSize().accessibilityLabel("Playback speed")
+        }.controlSize(.small)
+    }
+
     public var body: some View {
         VStack {
             VideoPlayer(player: player).frame(height: media.kind == .audio ? 88 : 260)
             if showsTools {
-                if media.kind == .video { MovieTimeline(player) }
-                HStack {
-                    if media.kind == .video {
-                        FrameControls(player)
-                        Button {
-                            muted = !player.isMuted
-                            player.isMuted = muted
-                        } label: {
-                            Image(systemName: muted ? "speaker.slash" : "speaker.wave.2")
-                        }
-                        .accessibilityLabel(LocalizedStringKey(muted ? "Unmute" : "Mute"))
-                        #if os(macOS)
-                        .keyboardShortcut("m", modifiers: [])
-                        #endif
-                        Menu("Cover", systemImage: "photo") {
-                            Button("Use Current Frame") {
-                                player.pause()
-                                let time = player.currentTime().seconds
-                                if time.isFinite && time >= 0 { updateCover(time) }
-                            }
-                            Button("Reset Cover") { updateCover(nil) }
-                            Divider()
-                            Button("Save Frame to Inbox") { saveStill() }.disabled(savingFrame || store.isBusy)
-                        }.fixedSize()
-                    }
-                    Spacer()
-                    Menu {
-                        ForEach(speeds, id: \.self) { value in
-                            Button(value.formatted() + "×") {
-                                setSpeed(value)
-                            }
-                        }
-                    } label: { Text(speed.formatted() + "×") }
-                    .fixedSize().accessibilityLabel("Playback speed")
-                }.controlSize(.small)
+                VStack {
+                    if media.kind == .video { MovieTimeline(player) }
+                    playbackTools
+                }
+                .opacity(hidesTools ? 0 : 1)
+                .allowsHitTesting(!hidesTools)
+                .accessibilityHidden(hidesTools)
             }
             if !status.isEmpty { Text(status).font(.caption) }
         }
+        #if os(macOS)
+        .onContinuousHover { phase in
+            if case .active = phase, hideIdleTools && media.kind == .video {
+                controlsHidden = false
+                lastPointerMotion = Date()
+            }
+        }
+        .task(id: hideIdleTools && media.kind == .video ? lastPointerMotion : nil) {
+            guard hideIdleTools, media.kind == .video else { controlsHidden = false; return }
+            do {
+                try await Task.sleep(for: .seconds(3))
+                controlsHidden = true
+            } catch is CancellationError {
+                return
+            } catch {}
+        }
+        #endif
         .focusable()
+        #if os(macOS)
+        .focused($playerFocused)
+        #endif
         .onKeyPress(phases: [.down, .repeat]) { key in
             guard media.kind == .video, key.modifiers.intersection([.command, .control, .option]).isEmpty,
                   let index = speeds.firstIndex(of: speed) else { return .ignored }

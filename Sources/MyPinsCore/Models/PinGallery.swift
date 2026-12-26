@@ -388,6 +388,9 @@ public struct PinGallery<Card: View>: View {
             let keys = groups.keys.sorted()
             ScrollViewReader { proxy in
             ScrollView {
+                if mode != .list && !store.selecting && store.hasGalleryGroups {
+                    GalleryGroups(store: store, size: size, spacing: gap)
+                }
                 VStack(spacing: 0) {
                 if columns {
                     HStack(alignment: .top, spacing: gap) {

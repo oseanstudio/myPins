@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Appearance is local to this device. Defaults never contain the library path.
 enum LibraryAppearance {
-    static let keys = ["previewOnHover", "previewAlways", "previewSound", "linkAppearance", "linkSiteBadge",
+    static let keys = ["previewOnHover", "previewAlways", "previewSound", "hideIdleVideoTools", "linkAppearance", "linkSiteBadge",
                        "galleryMode", "keepCollectionView", "gallerySize", "galleryCaptions", "galleryDetail", "galleryGap", "galleryRadius",
                        "pictureOpenMode", "sidebarIncludesSources", "sidebarIncludesCollections", "sidebarIncludesTags", "sidebarTags", "openOnClick", "selectionTint", "rawDevelop", "libraryTheme", "readFinderTags", "gallerySurface", "mobileGalleryMode", "mobileThumbnailSize", "mobileCanvas",
                        "showCollectionBar", "showLibraryOverview", "inkColor", "inkWidth", "drawWithFinger"]

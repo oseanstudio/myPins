@@ -62,6 +62,7 @@ struct PlaybackOptions: View {
     @AppStorage("previewOnHover") private var previews = true
     @AppStorage("previewAlways") private var always = false
     @AppStorage("previewSound") private var sound = false
+    @AppStorage("hideIdleVideoTools") private var hideIdleTools = false
     var body: some View {
         if search.matches("One-Click Open", "single double click") {
             OpenBehaviorPicker()
@@ -71,6 +72,9 @@ struct PlaybackOptions: View {
         }
         if search.matches("Always Play Videos and GIFs", "autoplay preview") {
             Toggle("Always Play Videos and GIFs", isOn: $always)
+        }
+        if search.matches("Hide Video Tools When Idle", "controls playback pointer") {
+            Toggle("Hide Video Tools When Idle", isOn: $hideIdleTools)
         }
         if search.matches("Sound on Hover", "audio volume mute") {
             Toggle("Sound on Hover", isOn: $sound).disabled(!previews && !always)

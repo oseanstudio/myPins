@@ -876,13 +876,26 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertThrowsError(try files.create("child", under: nil))
     }
 
+    @MainActor
+    func testImportedAttachmentKeepsDateAndCollectionMemberships() async throws {
+        let store = try ClipStore(appSupportDirectory: makeTempDir(), keyStore: MemoryKeyStore())
+        await store.refreshStateFromVault()
+        let date = Date(timeIntervalSince1970: 1_700_000_000)
+        let attachment = PinAttachment(data: Data("reference".utf8), mimeType: "text/plain", kind: .document, filename: "reference.txt")
+        let clip = await store.savePost(rawURL: Clip.clipboardFileURL, folder: "Art/Ink", attachedFile: attachment,
+                                        importedAt: date, importedCollections: ["Art/Ink", "Design", "Design"])
+        XCTAssertEqual(clip?.savedAt, date)
+        XCTAssertEqual(clip?.paths, ["Art/Ink", "Design"])
+        XCTAssertEqual(CollectionTree.children(of: "Art", in: ["Art", "Art/Ink", "Art/Ink/Red", "Art/Photo", "Article"]), ["Art/Ink", "Art/Photo"])
+    }
+
     func testReadOnlyEagleReferences() throws {
         let root = try makeTempDir().appendingPathComponent("Ideas.library")
         let dir = root.appendingPathComponent("images/test.info")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         try Data(#"{"folders":[{"id":"a","name":"Art","children":[{"id":"b","name":"Ink"}]}]}"#.utf8)
             .write(to: root.appendingPathComponent("metadata.json"))
-        try Data(#"{"name":"Original","folders":["b"],"tags":["night"]}"#.utf8)
+        try Data(#"{"name":"Original","folders":["b"],"tags":["night"],"btime":1712659931264}"#.utf8)
             .write(to: dir.appendingPathComponent("metadata.json"))
         for file in ["original.jpg", "original_thumbnail.png"] { try Data().write(to: dir.appendingPathComponent(file)) }
         try FileManager.default.createSymbolicLink(at: dir.appendingPathComponent("alias.jpg"), withDestinationURL: dir.appendingPathComponent("original.jpg"))
@@ -890,6 +903,7 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(result.map(\.title), ["Original"])
         XCTAssertEqual(result.first?.folders, ["Art/Ink"])
         XCTAssertEqual(result.first?.tags, ["night"])
+        XCTAssertEqual(result.first?.addedAt, Date(timeIntervalSince1970: 1712659931.264))
         XCTAssertEqual(result.first?.id.lastPathComponent, "original.jpg")
     }
 

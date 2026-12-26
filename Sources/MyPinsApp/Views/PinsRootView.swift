@@ -137,6 +137,11 @@ struct PinsRootView: View {
                 .keyboardShortcut(.escape, modifiers: [])
             } else {
                 if !isCompact && store.isUnlocked {
+                    if navigation.selectedClip == nil && store.canGoBackInLibrary && !store.selecting {
+                        Button("Back", systemImage: "chevron.left") { store.goBackInLibrary() }
+                            .labelStyle(.iconOnly)
+                            .keyboardShortcut(.escape, modifiers: [])
+                    }
                     Picker("View", selection: $navigation.showCanvas) {
                         Label("Library", systemImage: "square.grid.2x2").tag(false)
                         Label("Canvas", systemImage: "rectangle.on.rectangle.angled").tag(true)
@@ -513,7 +518,7 @@ struct PinsRootView: View {
 
     private var clipsFeedSection: some View {
         Group {
-            if store.clips.isEmpty {
+            if store.clips.isEmpty && (isCompact || mode == .list || !store.hasGalleryGroups) {
                 let hasFilter = !store.searchQuery.isEmpty || store.selectedFilter != .all || store.selectedFolder != nil
                 ContentUnavailableView {
                     Label(LocalizedStringKey(hasFilter ? "No matching pins" : "No pins yet"),

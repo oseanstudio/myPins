@@ -10,6 +10,7 @@ public struct ReferenceItem: Identifiable, Sendable {
     public let title: String
     public let folders: [String]
     public let tags: [String]
+    public var addedAt: Date? = nil
 
     private struct EagleFolder: Decodable {
         let id, name: String
@@ -20,6 +21,12 @@ public struct ReferenceItem: Identifiable, Sendable {
         let name: String
         let folders, tags: [String]?
         let isDeleted: Bool?
+        let btime: Double?
+
+        var addedAt: Date? {
+            guard let btime, btime.isFinite, btime > 0, btime < 32_503_680_000_000 else { return nil }
+            return Date(timeIntervalSince1970: btime / 1000)
+        }
     }
     public static func matches(_ items: [Self], query: String, byMeaning: Bool,
                                imageTerms: [URL: String] = [:], limit: Int = 50) throws -> [Self] {
@@ -127,7 +134,8 @@ public struct ReferenceItem: Identifiable, Sendable {
                 guard dir.pathExtension == "info", !url.deletingPathExtension().lastPathComponent.hasSuffix("_thumbnail"),
                       let item = metadata(EagleItem.self, at: dir.appendingPathComponent("metadata.json")),
                       item.isDeleted != true else { continue }
-                items.append(Self(id: url, title: item.name, folders: (item.folders ?? []).compactMap { paths[$0] }, tags: item.tags ?? []))
+                items.append(Self(id: url, title: item.name, folders: (item.folders ?? []).compactMap { paths[$0] },
+                                  tags: item.tags ?? [], addedAt: item.addedAt))
             } else {
                 let relative = dir.pathComponents.suffix(max(0, files.level - 1)).joined(separator: "/")
                 var tags = [String]()
@@ -254,7 +262,8 @@ public struct ReferenceBrowser<PickerView: View>: View {
             status = "Saving…"
             let attachment = try await Task.detached { try PinAttachment.load(from: item.id) }.value
             let result = await store.savePost(rawURL: Clip.clipboardFileURL, tags: item.tags,
-                folder: store.selectedFolder ?? item.folders.first, attachedFile: attachment)
+                folder: store.selectedFolder ?? item.folders.first, attachedFile: attachment,
+                importedAt: item.addedAt, importedCollections: store.selectedFolder == nil ? Array(item.folders.dropFirst()) : [])
             status = result == nil ? (store.lastError ?? "Please try again.") : "Saved " + item.title
         } catch { status = error.localizedDescription }
     }

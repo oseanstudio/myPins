@@ -56,6 +56,9 @@ struct MobilePinsView: View {
                 }.frame(minHeight: 44).contentShape(Rectangle())
             }.accessibilityHint("Collections")
             Spacer(minLength: 4)
+            if store.canGoBackInLibrary {
+                Button("Back", systemImage: "chevron.left") { store.goBackInLibrary() }
+            }
             #if LIVECONTAINER
             MobileUpdateButton(onlyWhenAvailable: true)
             #endif
@@ -108,7 +111,7 @@ struct MobilePinsView: View {
                         }
                     }
                     .overlay {
-                        if !canvas && store.clips.isEmpty {
+                        if !canvas && store.clips.isEmpty && (mode == .list || !store.hasGalleryGroups) {
                             if store.searchQuery.isEmpty, store.selectedFolder == nil, store.selectedFilter == .all {
                                 ContentUnavailableView {
                                     Label("No Pins Yet", systemImage: "pin")
