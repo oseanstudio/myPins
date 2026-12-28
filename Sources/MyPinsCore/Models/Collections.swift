@@ -425,18 +425,8 @@ private struct MobilePinActions: ViewModifier {
                     Button("Refresh Thumbnail", systemImage: "arrow.clockwise") { store.refreshThumbnail(clip) }
                 }
                 Menu("Tags", systemImage: "tag") {
-                    let names = Array(Set(store.clips.flatMap(\.tags) + (clip.visual?.labels ?? []))).sorted()
-                    ForEach(names, id: \.self) { name in
-                        Button(name, systemImage: clip.tags.contains(name) ? "checkmark" : "tag") {
-                            Task {
-                                await store.editClip(id: clip.id) { pin in
-                                    if let index = pin.tags.firstIndex(of: name) { pin.tags.remove(at: index) }
-                                    else { pin.tags.append(name) }
-                                }
-                            }
-                        }
-                    }
-                    if names.isEmpty { Text("Add tags in Edit Pin") }
+                    Button("Edit Tags…", systemImage: "pencil") { editing = true }
+                    QuickTagActions(store: store, clip: clip)
                 }
                 ShareLink(item: clip.reference) { Label("Share Reference", systemImage: "square.and.arrow.up") }
                 if clip.visual != nil {

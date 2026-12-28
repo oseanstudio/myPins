@@ -90,6 +90,7 @@ struct SidebarCounts: Equatable, Sendable {
     var sources = [PinSource:Int]()
     var tags = [String:Int]()
     var tagNames = [String:String]()
+    private(set) var quickTags = [String]()
 
     init() {}
     init(_ pins: some Sequence<Clip>) {
@@ -123,6 +124,10 @@ struct SidebarCounts: Equatable, Sendable {
                 }
             }
         }
+        quickTags = tags.keys.sorted { left, right in
+            let a = tags[left, default: 0], b = tags[right, default: 0]
+            return a == b ? left < right : a > b
+        }.prefix(6).compactMap { tagNames[$0] }
     }
 }
 

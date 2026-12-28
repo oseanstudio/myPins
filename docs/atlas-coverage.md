@@ -1,4 +1,4 @@
-# Atlas workflow coverage in myPins 0.6.52
+# Atlas workflow coverage in myPins 0.6.53
 
 This is a release checklist for the [Atlas feature overview](https://atlasformac.com/) and [release notes](https://atlasformac.com/release-notes). See the [myPins guide](setup.md) for controls and setup.
 
@@ -70,7 +70,7 @@ Re-import an Eagle item to recover its add date. A unique match in the destinati
 
 Mac Settings includes Roll Back for an intentional return to the closest available stable release. It requires confirmation and uses the normal release checksum, app signature and atomic installer. Builds below 0.6.41 are excluded because they cannot preserve canvas-copy source identifiers. Signed Safari release packaging and the native iOS share sheet require Apple distribution configuration. Physical Apple Pencil behavior needs an iPad.
 
-Mac Settings and mobile Tools include Version History. Releases show the installed version, publication date and GitHub notes. The app fetches more releases as you scroll and checks each entry for the expected published package. Version History cannot install an older build.
+Mac Settings and mobile Tools include Version History. Releases show the installed version, publication date and GitHub notes. The app fetches more releases as you scroll and checks each entry for the expected published package. Compatible older macOS releases offer rollback from their Version History entry.
 
 If the saved Mac library is on an unavailable drive or cloud folder, myPins waits for the existing library. Retry checks immediately. myPins reconnects automatically and leaves the configured folder untouched while it is unavailable.
 
@@ -98,7 +98,7 @@ Saved personal notes are visible on Mac pin details. Web links in those notes op
 
 Show in Collection clears search and opens the pin's collection and stack at the selected item. Clearing search can be undone or redone with the library's other changes. Dragging pins to Trash uses the same optional confirmation as the pin menu.
 
-The collapsed Tags section in the sidebar shows tag folders and pin counts. Open its header menu to sort by usage or hide the section. Search Settings for Show Tags to bring it back.
+The pin’s Tags menu shows applied tags first, then up to six tags ranked by use across the current library. The collapsed Tags section in the sidebar shows tag folders and pin counts. Open its header menu to sort by usage or hide the section. Search Settings for Show Tags to bring it back.
 
 Video covers skip near-black opening frames when an early visible frame is available. Choosing a cover manually keeps that frame, including the first frame.
 

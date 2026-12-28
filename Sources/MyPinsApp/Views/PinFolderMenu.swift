@@ -94,15 +94,6 @@ private struct PinFolderMenu: ViewModifier {
         NSPasteboard.general.setString(text, forType: .string)
     }
 
-    private func toggle(_ name: String) {
-        Task {
-            await store.editClip(id: clip.id) { pin in
-                if let index = pin.tags.firstIndex(of: name) { pin.tags.remove(at: index) }
-                else { pin.tags.append(name) }
-            }
-        }
-    }
-
     func body(content: Content) -> some View {
         content
             .alert("Could Not Open File", isPresented: Binding(
@@ -175,9 +166,7 @@ private struct PinFolderMenu: ViewModifier {
                             }
                         }
                         Divider()
-                        ForEach(Set(store.clips.flatMap(\.tags) + (clip.visual?.labels ?? [])).sorted(), id: \.self) { name in
-                            Button(name, systemImage: clip.tags.contains(name) ? "checkmark" : "tag") { toggle(name) }
-                        }
+                        QuickTagActions(store: store, clip: clip)
                     }
                     if !store.folders.isEmpty && clip.trashedAt == nil { MembershipMenu(store: store, clip: clip) }
                     Button("Share Pins…", systemImage: "square.and.arrow.up") { sharingPin = true }
@@ -186,20 +175,6 @@ private struct PinFolderMenu: ViewModifier {
                         Button("Reference for Agent") { copy(Clip.agentReferences([clip])) }
                         if let file = clip.media.first?.filename { Button("Filename") { copy(file) } }
                         if let text = clip.visual?.text, !text.isEmpty { Button("Recognized Text") { copy(text) } }
-                    }
-                    if let media = clip.media.first {
-                        Button("Open Attachment With…") {
-                            Task {
-                                guard let url = await store.decryptedMediaTempURL(for: media) else { return }
-                                let panel = NSOpenPanel()
-                                panel.allowedContentTypes = [.application]
-                                panel.directoryURL = URL(fileURLWithPath: "/Applications")
-                                panel.prompt = "Open With"
-                                guard panel.runModal() == .OK, let app = panel.url, store.isUnlocked else { return }
-                                do { _ = try await NSWorkspace.shared.open([url], withApplicationAt: app, configuration: .init()) }
-                                catch { NSAlert(error: error).runModal() }
-                            }
-                        }
                     }
                 }
                 Divider()

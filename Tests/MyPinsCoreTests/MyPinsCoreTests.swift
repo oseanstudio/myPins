@@ -20,6 +20,20 @@ final class MockHTTPClient: HTTPClient, @unchecked Sendable {
 }
 
 final class MyPinsCoreTests: XCTestCase {
+    func testQuickTagsUseLibraryCountsAndRetainAppliedNames() {
+        let active = Clip(url: "https://example.test", title: "Fixture", tags: [
+            "First", "first", "B", "C", "D", "E", "F", "G"
+        ])
+        let second = Clip(url: "https://example.test/2", title: "Other Folder", tags: ["G"], folder: "Other")
+        var trashed = Clip(url: "https://example.test/3", title: "Trash", tags: ["A"])
+        trashed.trashedAt = .now
+        let counts = SidebarCounts([active, second, trashed])
+        XCTAssertEqual(counts.quickTags, ["G", "B", "C", "D", "E", "F"])
+        XCTAssertEqual(QuickTagActions.choices(applied: ["g", "personal", "PERSONAL"],
+                                              frequent: counts.quickTags),
+                       ["g", "personal", "B", "C", "D", "E", "F"])
+    }
+
     func testYouTubeDirectQualityAndRestrictions() throws {
         let input = try XCTUnwrap(URL(string: "https://youtu.be/testvideo01?tracking=test"))
         let watch = try XCTUnwrap(YouTubeMovie.watchURL(input))

@@ -51,6 +51,40 @@ struct TagCounts: Sendable {
     }
 }
 
+public struct QuickTagActions: View {
+    private let store: ClipStore
+    private let clip: Clip
+
+    public init(store: ClipStore, clip: Clip) {
+        self.store = store
+        self.clip = clip
+    }
+
+    public var body: some View {
+        let applied = Set(clip.tags.map { $0.lowercased() })
+        let tags = Self.choices(applied: clip.tags, frequent: store.sidebarCounts.quickTags)
+        ForEach(tags, id: \.self) { name in
+            let key = name.lowercased()
+            Button(name, systemImage: applied.contains(key) ? "checkmark" : "tag") {
+                Task {
+                    await store.editClip(id: clip.id) { pin in
+                        if pin.tags.contains(where: { $0.lowercased() == key }) {
+                            pin.tags.removeAll { $0.lowercased() == key }
+                        } else {
+                            pin.tags.append(name)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    static func choices(applied: [String], frequent: [String]) -> [String] {
+        var seen = Set<String>()
+        return (applied + frequent).filter { seen.insert($0.lowercased()).inserted }
+    }
+}
+
 struct TagBrowser: View {
     @ObservedObject var store: ClipStore
     @Environment(\.dismiss) private var dismiss
