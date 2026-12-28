@@ -65,3 +65,9 @@ public struct PinAttachment: Sendable {
         return formatter.date(from: raw)
     }
 }
+
+extension ArchivedMedia {
+    var isSVG: Bool {
+        mimeType.split(separator: ";", maxSplits: 1).first?.lowercased() == "image/svg+xml"
+    }
+}

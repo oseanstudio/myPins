@@ -208,7 +208,7 @@ public struct PinThumbnail: View {
             }
             for attempt in 0..<4 {
                 guard !Task.isCancelled else { return }
-                if media.kind != .image {
+                if media.kind != .image || media.isSVG {
                     if var file = await store.decryptedMediaTempURL(for: media) {
                         let preview: CGImage?
                         var video = media.kind == .video

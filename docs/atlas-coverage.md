@@ -1,4 +1,4 @@
-# Atlas workflow coverage in myPins 0.6.53
+# Atlas workflow coverage in myPins 0.6.54
 
 This is a release checklist for the [Atlas feature overview](https://atlasformac.com/) and [release notes](https://atlasformac.com/release-notes). See the [myPins guide](setup.md) for controls and setup.
 
@@ -21,7 +21,7 @@ The full gallery query on XOX returned the remaining 24,500 pins in a median of 
 | Capture rules | Per-service media, link, both or ask. Reuse files and links, paste a list, or use ⌥⌘V on Mac for one link. | Link-only saves skip the media archive. Both requires downloadable media for a second card. Offline imports retain the link. |
 | Duplicates | File and link policies, interactive reuse, skip, skip all, separate copy and remembered choices. Clean Up Library can merge identical local uploads and undo the group. | The merge leaves other notes on their original pins in Trash. It rejects archived groups, matching links alone and stale edits. Background jobs do not prompt. |
 | Samples | Two optional three-work collections from The Met with source credits and grouped Undo | Downloads require network access. A retry skips existing URLs. |
-| Expanded images | Auto, Fit, Fill and 100%, pinch and pan, Z and F, multi-file Quick Look | Raster decoding is capped at 6,144 pixels on the longest side and about 12 megapixels. Very large images can lose fine detail at 100%. |
+| Expanded images | Auto, Fit, Fill and 100%, pinch and pan, Z and F, multi-file Quick Look, native SVG zoom on Mac | SVG gallery thumbnails use system Quick Look. SVG zoom on mobile depends on the system attachment preview. Raster decoding is capped at 6,144 pixels on the longest side and about 12 megapixels. Very large images can lose fine detail at 100%. |
 | Capture | Mac menu drops, browser picker, in-page Quick Save, X Share menu, Option-click, selection notes, cropped and full-page screenshots with source links and batch imports | Browser tests use fixtures and simulated extension APIs. The picker accepts up to 180 URLs. Signed-in sites may provide only a link. |
 | Share | Pin menus, multi-selection and Quick Actions share attachments, web links and text notes. Mac offers compatible AirDrop, Mail and Messages services. | Verify delivery with an actual recipient separately. Private tags and notes are excluded from this action. Share References includes metadata. |
 | Rename | Numbered previews in gallery order, individual file extensions, connected-folder undo and vault history | Tests cover exported file bytes and names, collision preflight and grouped undo. File provider behavior needs device checks. |

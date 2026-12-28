@@ -12,7 +12,7 @@ struct DesktopWallpaper: View {
     let failure: (String) -> Void
 
     var body: some View {
-        if let media, media.kind == .image, media.mimeType != "image/gif" {
+        if let media, media.kind == .image, media.mimeType.lowercased() != "image/gif" && !media.mimeType.lowercased().hasPrefix("image/svg+xml") {
             Button("Set as Desktop Picture", systemImage: "macwindow") {
                 let root = store.vaultStatus?.vaultURL
                 Task {

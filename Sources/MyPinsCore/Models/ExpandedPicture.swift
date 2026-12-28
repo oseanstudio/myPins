@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import SwiftUI
 import ImageIO
+#if os(macOS)
+import AppKit
+#endif
 
 enum PictureMode: String, CaseIterable {
     case auto = "Auto", fit = "Fit", fill = "Fill", original = "100%"
@@ -59,6 +62,9 @@ private struct ExpandedPicture: View {
     @GestureState private var pinch: CGFloat = 1
     @GestureState private var drag = CGSize.zero
     @State private var raster: PictureRaster?
+    #if os(macOS)
+    @State private var vector: NSImage?
+    #endif
     @State private var unavailable = false
     @State private var attempt = 0
 
@@ -102,11 +108,13 @@ private struct ExpandedPicture: View {
             GeometryReader { proxy in
                 ZStack {
                     Color.black
-                    if let raster, store.isUnlocked {
-                        picture(raster, in: proxy.size)
-                    } else if unavailable {
-                        Button("Retry Attachment") { attempt += 1 }
-                    } else { ProgressView() }
+                    if store.isUnlocked {
+                        if let display {
+                            picture(display.image, pixels: display.pixels, in: proxy.size)
+                        } else if unavailable {
+                            Button("Retry Attachment") { attempt += 1 }
+                        } else { ProgressView() }
+                    }
                 }
                 .frame(width: proxy.size.width, height: proxy.size.height).clipped()
             }
@@ -124,29 +132,59 @@ private struct ExpandedPicture: View {
         .onKeyPress("z") { reset(mode == .original ? .fit : .original); return .handled }
         .onKeyPress("f") { reset(mode == .fill ? .fit : .fill); return .handled }
         .task(id: current.uuidString + String(attempt) + String(develop)) {
-            raster = nil
+            clearImage()
             unavailable = false
-            guard store.isUnlocked, let item = items.first(where: { $0.id == current }) else { dismiss(); return }
+            guard store.isUnlocked, let vault = store.vaultStatus?.vaultURL,
+                  let item = items.first(where: { $0.id == current }) else { dismiss(); return }
             do {
                 let bytes = try await store.loadDecryptedMediaBytes(for: item)
                 try Task.checkCancellation()
+                guard store.isUnlocked, store.vaultStatus?.vaultURL == vault else { return }
+                #if os(macOS)
+                if item.isSVG {
+                    guard bytes.count <= 16 * 1024 * 1024, let image = NSImage(data: bytes),
+                          image.size.width.isFinite, image.size.height.isFinite,
+                          image.size.width > 0, image.size.height > 0 else {
+                        throw CocoaError(.fileReadCorruptFile)
+                    }
+                    vector = image
+                    return
+                }
+                #endif
                 let result = try await PictureRaster.decode(bytes, develop: develop)
-                if !Task.isCancelled && store.isUnlocked { raster = result }
+                if !Task.isCancelled, store.isUnlocked, store.vaultStatus?.vaultURL == vault { raster = result }
             } catch { if !Task.isCancelled { unavailable = true } }
         }
-        .onChange(of: store.isUnlocked) { _, active in if !active { raster = nil; dismiss() } }
+        .onChange(of: store.isUnlocked) { _, active in if !active { clearImage(); dismiss() } }
+        .onChange(of: store.vaultStatus?.vaultURL) { _, _ in clearImage(); dismiss() }
     }
 
-    private func picture(_ raster: PictureRaster, in viewport: CGSize) -> some View {
+    private var display: (image: Image, pixels: CGSize)? {
+        #if os(macOS)
+        if let vector {
+            return (Image(nsImage: vector), CGSize(width: vector.size.width * scale, height: vector.size.height * scale))
+        }
+        #endif
+        return raster.map { (Image(decorative: $0.image, scale: 1), $0.pixels) }
+    }
+
+    private func clearImage() {
+        raster = nil
+        #if os(macOS)
+        vector = nil
+        #endif
+    }
+
+    private func picture(_ image: Image, pixels: CGSize, in viewport: CGSize) -> some View {
         func size(_ factor: CGFloat) -> CGSize {
-            mode.size(pixels: raster.pixels, in: viewport, scale: scale, zoom: factor)
+            mode.size(pixels: pixels, in: viewport, scale: scale, zoom: factor)
         }
         func position(_ shift: CGSize, _ image: CGSize) -> CGSize {
             PictureMode.bounded(CGSize(width: pan.width + shift.width, height: pan.height + shift.height),
                                 image: image, viewport: viewport)
         }
         let frame = size(min(12, max(0.25, zoom * pinch)))
-        return Image(decorative: raster.image, scale: 1).resizable()
+        return image.resizable()
             .frame(width: frame.width, height: frame.height)
             .offset(position(drag, frame))
             .frame(width: viewport.width, height: viewport.height).contentShape(Rectangle())
