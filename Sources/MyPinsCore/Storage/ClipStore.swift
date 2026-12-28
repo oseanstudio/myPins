@@ -975,7 +975,7 @@ public final class ClipStore: ObservableObject {
         return pins.count
     }
 
-    func saveVideoStill(_ frame: PinAttachment, from pinID: UUID, in directory: URL) async -> Clip? {
+    func saveMediaStill(_ frame: PinAttachment, from pinID: UUID, in directory: URL) async -> Clip? {
         guard let vault, isUnlocked, vaultStatus?.vaultURL == directory else { return nil }
         let active = await searchIndex.activePins([pinID]).first
         guard self.vault === vault, isUnlocked,

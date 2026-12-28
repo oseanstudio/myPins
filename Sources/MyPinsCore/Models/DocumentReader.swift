@@ -278,7 +278,7 @@ public struct PinPlayer: View {
                 let data = try await MovieStill.png(url: url, at: time)
                 guard store.isUnlocked, store.vaultStatus?.vaultURL == vault else { return }
                 let frame = PinAttachment(data: data, mimeType: "image/png", filename: "Frame.png")
-                if await store.saveVideoStill(frame, from: pinID, in: vault) != nil {
+                if await store.saveMediaStill(frame, from: pinID, in: vault) != nil {
                     status = AppLanguage.text("Frame saved")
                 } else {
                     status = store.lastError ?? AppLanguage.text("Unable to save frame")

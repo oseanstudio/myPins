@@ -181,7 +181,10 @@ enum MovieStill {
         generator.appliesPreferredTrackTransform = true
         generator.requestedTimeToleranceBefore = .zero
         generator.requestedTimeToleranceAfter = .zero
-        let image = try await generator.image(at: time).image
+        return try png(try await generator.image(at: time).image)
+    }
+
+    static func png(_ image: CGImage) throws -> Data {
         let data = NSMutableData()
         guard let output = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil)
             else { throw CocoaError(.fileWriteUnknown) }

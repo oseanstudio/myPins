@@ -4,6 +4,7 @@ import CryptoKit
 import CoreImage
 import WebKit
 import Foundation
+import ImageIO
 import SQLite3
 import XCTest
 @testable import MyPinsCore
@@ -890,6 +891,29 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertThrowsError(try files.create("child", under: nil))
     }
 
+    func testGIFStillUsesTheDisplayedFrameAtOriginalResolution() async throws {
+        let data = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(data, "com.compuserve.gif" as CFString, 2, nil))
+        for red in [0.0, 1.0] {
+            let canvas = try XCTUnwrap(CGContext(data: nil, width: 2600, height: 20, bitsPerComponent: 8,
+                                                 bytesPerRow: 10400, space: CGColorSpaceCreateDeviceRGB(),
+                                                 bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+            canvas.setFillColor(red: red, green: 0.5, blue: 0.1, alpha: 1)
+            canvas.fill(CGRect(x: 0, y: 0, width: 2600, height: 20))
+            CGImageDestinationAddImage(destination, try XCTUnwrap(canvas.makeImage()), nil)
+        }
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        let frames = try XCTUnwrap(GIFFrames(data as Data))
+        _ = await frames.next()
+        let decoded = await frames.next()
+        let displayed = try XCTUnwrap(decoded)
+        XCTAssertEqual(displayed.index, 1)
+        XCTAssertLessThan(displayed.image.width, 2600)
+        let image = try await frames.originalFrame(at: displayed.index)
+        XCTAssertEqual(image.width, 2600)
+        XCTAssertEqual(image.height, 20)
+    }
+
     @MainActor
     func testSavedStillRetainsSourceMetadataWhenReusingAttachment() async throws {
         let store = try ClipStore(appSupportDirectory: makeTempDir(), keyStore: MemoryKeyStore(), httpClient: MockHTTPClient())
@@ -905,12 +929,12 @@ final class MyPinsCoreTests: XCTestCase {
         let existing = await store.savePost(rawURL: Clip.clipboardImageURL, folder: "Existing", attachedFile: frame)
         let before = try XCTUnwrap(existing)
         store.appearance.set(true, forKey: "reuseLocalFiles")
-        let saved = await store.saveVideoStill(frame, from: source.id, in: root)
+        let saved = await store.saveMediaStill(frame, from: source.id, in: root)
         XCTAssertEqual(saved?.id, before.id)
         XCTAssertEqual(saved?.paths, ["Existing", "Art", "Color"])
         XCTAssertEqual(saved?.tags, ["lighting"])
         XCTAssertEqual(saved?.sourceLinks, [sourceURL])
-        let skipped = await store.saveVideoStill(frame, from: source.id, in: root.appendingPathComponent("other"))
+        let skipped = await store.saveMediaStill(frame, from: source.id, in: root.appendingPathComponent("other"))
         XCTAssertNil(skipped)
     }
 

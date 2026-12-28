@@ -5,6 +5,46 @@ import ImageIO
 import AppKit
 #endif
 
+/// Keep a single decoded frame in the view instead of retaining a full animation.
+public actor GIFFrames {
+    private let source: CGImageSource
+    private let count: Int
+    private var index = 0
+
+    public init?(_ bytes: Data) {
+        guard let source = CGImageSourceCreateWithData(bytes as CFData, nil),
+              CGImageSourceGetCount(source) > 1 else { return nil }
+        self.source = source
+        count = CGImageSourceGetCount(source)
+    }
+
+    public func next() -> (image: CGImage, delay: Double, index: Int)? {
+        let options = [kCGImageSourceShouldCache: false,
+                       kCGImageSourceCreateThumbnailFromImageAlways: true,
+                       kCGImageSourceThumbnailMaxPixelSize: 2048] as CFDictionary
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, index, options) else { return nil }
+        let metadata = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString:Any]
+        let gif = metadata?[kCGImagePropertyGIFDictionary] as? [CFString:Any]
+        let delay = (gif?[kCGImagePropertyGIFUnclampedDelayTime] as? Double)
+            ?? (gif?[kCGImagePropertyGIFDelayTime] as? Double) ?? 0.1
+        let displayed = index
+        index = (index + 1) % count
+        return (image, delay.isFinite && delay >= 0.02 ? min(delay, 3600) : 0.1, displayed)
+    }
+
+    func originalFrame(at index: Int) throws -> CGImage {
+        guard (0..<count).contains(index),
+              let metadata = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any],
+              let width = metadata[kCGImagePropertyPixelWidth] as? Int, (1...8192).contains(width),
+              let height = metadata[kCGImagePropertyPixelHeight] as? Int, (1...8192).contains(height),
+              width * height <= 32_000_000,
+              let image = CGImageSourceCreateImageAtIndex(source, index, nil) else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        return image
+    }
+}
+
 enum PictureMode: String, CaseIterable {
     case auto = "Auto", fit = "Fit", fill = "Fill", original = "100%"
 
@@ -50,9 +90,12 @@ private struct PictureRaster: Sendable {
 private struct ExpandedPicture: View {
     @ObservedObject var store: ClipStore
     let items: [ArchivedMedia]
+    let pinID: UUID
     @State var current: UUID
     @Environment(\.dismiss) private var dismiss
     @Environment(\.displayScale) private var scale
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var phase
     @FocusState private var focused: Bool
     @AppStorage("rawDevelop") private var develop = false
     @AppStorage("pictureOpenMode") private var openMode = PictureMode.fit
@@ -62,6 +105,10 @@ private struct ExpandedPicture: View {
     @GestureState private var pinch: CGFloat = 1
     @GestureState private var drag = CGSize.zero
     @State private var raster: PictureRaster?
+    @State private var frames: GIFFrames?
+    @State private var frameIndex = 0
+    @State private var savingFrame = false
+    @State private var frameStatus: String?
     #if os(macOS)
     @State private var vector: NSImage?
     #endif
@@ -90,6 +137,13 @@ private struct ExpandedPicture: View {
                         .labelStyle(.iconOnly).keyboardShortcut(.rightArrow, modifiers: [])
                 }
                 Spacer()
+                if frames != nil {
+                    Button("Save Frame", systemImage: "camera") { saveFrame() }
+                        .labelStyle(.iconOnly)
+                        .keyboardShortcut("s", modifiers: [.command, .shift])
+                        .disabled(raster == nil || savingFrame || store.isBusy)
+                        .frame(minWidth: 44, minHeight: 44)
+                }
                 Button {
                     let modes = PictureMode.allCases
                     reset(modes[((modes.firstIndex(of: mode) ?? 0) + 1) % modes.count])
@@ -105,6 +159,7 @@ private struct ExpandedPicture: View {
                 }
             }
             .padding(.horizontal, 12).buttonStyle(.borderless)
+            if let frameStatus { Text(verbatim: frameStatus).font(.caption).padding(.bottom, 6) }
             GeometryReader { proxy in
                 ZStack {
                     Color.black
@@ -133,6 +188,7 @@ private struct ExpandedPicture: View {
         .onKeyPress("f") { reset(mode == .fill ? .fit : .fill); return .handled }
         .task(id: current.uuidString + String(attempt) + String(develop)) {
             clearImage()
+            frameStatus = nil
             unavailable = false
             guard store.isUnlocked, let vault = store.vaultStatus?.vaultURL,
                   let item = items.first(where: { $0.id == current }) else { dismiss(); return }
@@ -152,8 +208,20 @@ private struct ExpandedPicture: View {
                 }
                 #endif
                 let result = try await PictureRaster.decode(bytes, develop: develop)
-                if !Task.isCancelled, store.isUnlocked, store.vaultStatus?.vaultURL == vault { raster = result }
+                if !Task.isCancelled, store.isUnlocked, store.vaultStatus?.vaultURL == vault {
+                    raster = result
+                    if item.mimeType.lowercased() == "image/gif" { frames = GIFFrames(bytes) }
+                }
             } catch { if !Task.isCancelled { unavailable = true } }
+        }
+        .task(id: frames != nil && phase == .active && !reduceMotion ? current : nil) {
+            guard let frames, let pixels = raster?.pixels, phase == .active, !reduceMotion else { return }
+            while !Task.isCancelled, store.isUnlocked, let (image, delay, index) = await frames.next() {
+                guard !Task.isCancelled, store.isUnlocked else { return }
+                frameIndex = index
+                raster = PictureRaster(image: image, pixels: pixels)
+                do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+            }
         }
         .onChange(of: store.isUnlocked) { _, active in if !active { clearImage(); dismiss() } }
         .onChange(of: store.vaultStatus?.vaultURL) { _, _ in clearImage(); dismiss() }
@@ -169,10 +237,34 @@ private struct ExpandedPicture: View {
     }
 
     private func clearImage() {
+        frames = nil
+        frameIndex = 0
         raster = nil
         #if os(macOS)
         vector = nil
         #endif
+    }
+
+    private func saveFrame() {
+        guard let frames, let root = store.vaultStatus?.vaultURL, !savingFrame else { return }
+        savingFrame = true
+        let selectedFrame = frameIndex
+        let attachmentID = current
+        Task {
+            defer { savingFrame = false }
+            do {
+                let image = try await frames.originalFrame(at: selectedFrame)
+                let data = try await Task.detached(priority: .userInitiated) { try MovieStill.png(image) }.value
+                guard store.isUnlocked, store.vaultStatus?.vaultURL == root else { return }
+                let frame = PinAttachment(data: data, mimeType: "image/png", filename: "Frame.png")
+                let pin = await store.saveMediaStill(frame, from: pinID, in: root)
+                if current == attachmentID {
+                    frameStatus = pin == nil ? store.lastError ?? AppLanguage.text("Unable to save frame") : AppLanguage.text("Frame saved")
+                }
+            } catch {
+                if current == attachmentID { frameStatus = error.localizedDescription }
+            }
+        }
     }
 
     private func picture(_ image: Image, pixels: CGSize, in viewport: CGSize) -> some View {
@@ -215,11 +307,11 @@ public extension View {
         let items = pin.media.filter { $0.kind == .image }
         #if os(iOS)
         fullScreenCover(item: selection) { item in
-            ExpandedPicture(store: store, items: items, current: item.id)
+            ExpandedPicture(store: store, items: items, pinID: pin.id, current: item.id)
         }
         #else
         sheet(item: selection) { item in
-            ExpandedPicture(store: store, items: items, current: item.id)
+            ExpandedPicture(store: store, items: items, pinID: pin.id, current: item.id)
         }
         #endif
     }
