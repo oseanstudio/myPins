@@ -494,8 +494,6 @@
 "Slide up while dragging to step through frames." = "Scorri verso l’alto mentre trascini per avanzare fotogramma per fotogramma.";
 "Mute" = "Disattiva audio";
 "Unmute" = "Attiva audio";
-"Save Frame to Inbox" = "Salva fotogramma in entrata";
-"Frame saved to Inbox" = "Fotogramma salvato in entrata";
 "Unable to save frame" = "Impossibile salvare il fotogramma";
 "Play Preview" = "Riproduci anteprima";
 "Close Preview" = "Chiudi anteprima";
@@ -639,3 +637,5 @@
 "Could Not Set Desktop Picture" = "Impossibile impostare lo sfondo della scrivania";
 "One or more displays could not be restored." = "Non è stato possibile ripristinare uno o più schermi.";
 "Scrub Videos and GIFs on Hover" = "Scorri video e GIF con il puntatore";
+"Save Frame" = "Salva fotogramma";
+"Frame saved" = "Fotogramma salvato";

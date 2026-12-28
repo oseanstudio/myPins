@@ -494,8 +494,6 @@
 "Slide up while dragging to step through frames." = "Beim Ziehen nach oben streichen, um Einzelbilder zu sehen.";
 "Mute" = "Stummschalten";
 "Unmute" = "Ton einschalten";
-"Save Frame to Inbox" = "Bild im Eingang sichern";
-"Frame saved to Inbox" = "Bild im Eingang gesichert";
 "Unable to save frame" = "Bild konnte nicht gesichert werden";
 "Play Preview" = "Vorschau abspielen";
 "Close Preview" = "Vorschau schließen";
@@ -639,3 +637,5 @@
 "Could Not Set Desktop Picture" = "Schreibtischhintergrund konnte nicht festgelegt werden";
 "One or more displays could not be restored." = "Mindestens ein Bildschirm konnte nicht wiederhergestellt werden.";
 "Scrub Videos and GIFs on Hover" = "Videos und GIFs mit dem Zeiger durchsuchen";
+"Save Frame" = "Einzelbild sichern";
+"Frame saved" = "Einzelbild gesichert";

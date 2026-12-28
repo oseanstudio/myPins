@@ -174,7 +174,7 @@ public struct PinPlayer: View {
                     }
                     Button("Reset Cover") { updateCover(nil) }
                     Divider()
-                    Button("Save Frame to Inbox") { saveStill() }.disabled(savingFrame || store.isBusy)
+                    Button("Save Frame") { saveStill() }.disabled(savingFrame || store.isBusy)
                 }.fixedSize()
             }
             Spacer()
@@ -223,6 +223,12 @@ public struct PinPlayer: View {
         .focusable()
         #if os(macOS)
         .focused($playerFocused)
+        .onKeyPress("s", phases: .down) { key in
+            guard key.modifiers == [.command, .shift], media.kind == .video,
+                  !savingFrame, !store.isBusy else { return .ignored }
+            saveStill()
+            return .handled
+        }
         #endif
         .onKeyPress(phases: [.down, .repeat]) { key in
             guard media.kind == .video, key.modifiers.intersection([.command, .control, .option]).isEmpty,
@@ -272,8 +278,8 @@ public struct PinPlayer: View {
                 let data = try await MovieStill.png(url: url, at: time)
                 guard store.isUnlocked, store.vaultStatus?.vaultURL == vault else { return }
                 let frame = PinAttachment(data: data, mimeType: "image/png", filename: "Frame.png")
-                if await store.savePost(rawURL: Clip.clipboardImageURL, attachedFile: frame) != nil {
-                    status = AppLanguage.text("Frame saved to Inbox")
+                if await store.saveVideoStill(frame, from: pinID, in: vault) != nil {
+                    status = AppLanguage.text("Frame saved")
                 } else {
                     status = store.lastError ?? AppLanguage.text("Unable to save frame")
                 }

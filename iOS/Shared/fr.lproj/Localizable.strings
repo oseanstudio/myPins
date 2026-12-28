@@ -494,8 +494,6 @@
 "Slide up while dragging to step through frames." = "Glissez vers le haut pendant le déplacement pour parcourir les images.";
 "Mute" = "Couper le son";
 "Unmute" = "Activer le son";
-"Save Frame to Inbox" = "Enregistrer l’image dans la boîte de réception";
-"Frame saved to Inbox" = "Image enregistrée dans la boîte de réception";
 "Unable to save frame" = "Impossible d’enregistrer l’image";
 "Play Preview" = "Lire l’aperçu";
 "Close Preview" = "Fermer l’aperçu";
@@ -639,3 +637,5 @@
 "Could Not Set Desktop Picture" = "Impossible de définir le fond d’écran";
 "One or more displays could not be restored." = "Un ou plusieurs écrans n’ont pas pu être restaurés.";
 "Scrub Videos and GIFs on Hover" = "Parcourir les vidéos et GIF au survol";
+"Save Frame" = "Enregistrer l’image";
+"Frame saved" = "Image enregistrée";

@@ -975,6 +975,20 @@ public final class ClipStore: ObservableObject {
         return pins.count
     }
 
+    func saveVideoStill(_ frame: PinAttachment, from pinID: UUID, in directory: URL) async -> Clip? {
+        guard let vault, isUnlocked, vaultStatus?.vaultURL == directory else { return nil }
+        let active = await searchIndex.activePins([pinID]).first
+        guard self.vault === vault, isUnlocked,
+              let source = active ?? clips.first(where: { $0.id == pinID }) else { return nil }
+        let address = ([source.url] + (source.sourceLinks ?? [])).compactMap { URL(string: $0) }.first {
+            guard let scheme = $0.scheme?.lowercased(), ["http", "https"].contains(scheme),
+                  let host = $0.host?.lowercased(), !host.isEmpty, host != "clipboard.local" else { return false }
+            return $0.user == nil && $0.password == nil
+        }
+        return await savePost(rawURL: Clip.clipboardImageURL, tags: source.tags, folder: source.folder,
+                              attachedFile: frame, importedCollections: source.additionalFolders ?? [], sourcePage: address)
+    }
+
     public func savePost(
         rawURL: String,
         manualHandle: String? = nil,
@@ -1200,7 +1214,8 @@ public final class ClipStore: ObservableObject {
                 if response == .skip { return existing }
                 if response == .reuse {
                     let reused = try await reuse(existing, folder: clip.folder, tags: clip.tags,
-                                                 sources: clip.sourceLinks ?? [], in: vault)
+                                                 sources: clip.sourceLinks ?? [], collections: clip.additionalFolders ?? [],
+                                                 in: vault)
                     archiveFinished?(reused)
                     return reused
                 }
@@ -1260,11 +1275,13 @@ public final class ClipStore: ObservableObject {
     }
 
     private func reuse(_ original: Clip, folder: String?, tags: [String], sources: [String],
-                       in vault: EncryptedVault) async throws -> Clip {
+                       collections: [String] = [], in vault: EncryptedVault) async throws -> Clip {
         var copy = original
-        if let folder, !copy.paths.contains(folder) {
-            if copy.folder == nil { copy.folder = folder }
-            else { copy.additionalFolders = (copy.additionalFolders ?? []) + [folder] }
+        let destinations = [folder].compactMap { $0 } + collections
+        var memberships = Set(copy.paths)
+        for path in destinations where memberships.insert(path).inserted {
+            if copy.folder == nil { copy.folder = path }
+            else { copy.additionalFolders = (copy.additionalFolders ?? []) + [path] }
         }
         for tag in tags.map({ $0.trimmingCharacters(in: .whitespacesAndNewlines) })
             where !tag.isEmpty && !copy.tags.contains(tag) { copy.tags.append(tag) }

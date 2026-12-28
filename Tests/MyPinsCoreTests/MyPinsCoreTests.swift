@@ -891,6 +891,30 @@ final class MyPinsCoreTests: XCTestCase {
     }
 
     @MainActor
+    func testSavedStillRetainsSourceMetadataWhenReusingAttachment() async throws {
+        let store = try ClipStore(appSupportDirectory: makeTempDir(), keyStore: MemoryKeyStore(), httpClient: MockHTTPClient())
+        await store.refreshStateFromVault()
+        let sourceURL = "https://example.com/reference"
+        let captured = await store.savePost(rawURL: sourceURL, tags: ["lighting"], folder: "Art",
+                                            importedCollections: ["Color"], captureChoice: .link)
+        let source = try XCTUnwrap(captured)
+        let root = try XCTUnwrap(store.vaultStatus?.vaultURL)
+        let pixels = try XCTUnwrap(Data(base64Encoded:
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVQIHWP4/x8AAwMCAO+aK2sAAAAASUVORK5CYII="))
+        let frame = PinAttachment(data: pixels, mimeType: "image/png", filename: "Frame.png")
+        let existing = await store.savePost(rawURL: Clip.clipboardImageURL, folder: "Existing", attachedFile: frame)
+        let before = try XCTUnwrap(existing)
+        store.appearance.set(true, forKey: "reuseLocalFiles")
+        let saved = await store.saveVideoStill(frame, from: source.id, in: root)
+        XCTAssertEqual(saved?.id, before.id)
+        XCTAssertEqual(saved?.paths, ["Existing", "Art", "Color"])
+        XCTAssertEqual(saved?.tags, ["lighting"])
+        XCTAssertEqual(saved?.sourceLinks, [sourceURL])
+        let skipped = await store.saveVideoStill(frame, from: source.id, in: root.appendingPathComponent("other"))
+        XCTAssertNil(skipped)
+    }
+
+    @MainActor
     func testImportedAttachmentKeepsDateAndCollectionMemberships() async throws {
         let store = try ClipStore(appSupportDirectory: makeTempDir(), keyStore: MemoryKeyStore())
         await store.refreshStateFromVault()

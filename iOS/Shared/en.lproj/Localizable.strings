@@ -494,8 +494,6 @@
 "Slide up while dragging to step through frames." = "Slide up while dragging to step through frames.";
 "Mute" = "Mute";
 "Unmute" = "Unmute";
-"Save Frame to Inbox" = "Save Frame to Inbox";
-"Frame saved to Inbox" = "Frame saved to Inbox";
 "Unable to save frame" = "Unable to save frame";
 "Play Preview" = "Play Preview";
 "Close Preview" = "Close Preview";
@@ -639,3 +637,5 @@
 "Could Not Set Desktop Picture" = "Could Not Set Desktop Picture";
 "One or more displays could not be restored." = "One or more displays could not be restored.";
 "Scrub Videos and GIFs on Hover" = "Scrub Videos and GIFs on Hover";
+"Save Frame" = "Save Frame";
+"Frame saved" = "Frame saved";

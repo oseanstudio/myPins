@@ -494,8 +494,6 @@
 "Slide up while dragging to step through frames." = "拖动时向上滑动即可逐帧查看。";
 "Mute" = "静音";
 "Unmute" = "取消静音";
-"Save Frame to Inbox" = "保存帧到收件箱";
-"Frame saved to Inbox" = "帧已保存到收件箱";
 "Unable to save frame" = "无法保存帧";
 "Play Preview" = "播放预览";
 "Close Preview" = "关闭预览";
@@ -639,3 +637,5 @@
 "Could Not Set Desktop Picture" = "无法设置桌面图片";
 "One or more displays could not be restored." = "无法恢复一个或多个显示器。";
 "Scrub Videos and GIFs on Hover" = "悬停时拖览视频和 GIF";
+"Save Frame" = "保存帧";
+"Frame saved" = "帧已保存";

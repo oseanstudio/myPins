@@ -121,3 +121,5 @@ Use a disposable test library and two devices signed into the same iCloud accoun
 On Mac, Delete moves an open pin to Trash using the library’s confirmation setting. After the move, myPins opens the next pin, or the previous pin if it was the last one. Delete stays with text fields while you type.
 
 On Mac, moving the pointer across a gallery video or GIF seeks through the preview. Stop moving to see the current frame. The Playback settings include Scrub Videos and GIFs on Hover.
+
+Saving a still from an open video keeps the source pin’s collections, tags and public web link. On Mac, use Shift-Command-S while the player has focus.

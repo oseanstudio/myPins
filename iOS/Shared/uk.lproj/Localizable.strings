@@ -494,8 +494,6 @@
 "Slide up while dragging to step through frames." = "Під час перетягування проведіть угору для покадрового перегляду.";
 "Mute" = "Вимкнути звук";
 "Unmute" = "Увімкнути звук";
-"Save Frame to Inbox" = "Зберегти кадр у вхідних";
-"Frame saved to Inbox" = "Кадр збережено у вхідних";
 "Unable to save frame" = "Не вдалося зберегти кадр";
 "Play Preview" = "Відтворити попередній перегляд";
 "Close Preview" = "Закрити попередній перегляд";
@@ -639,3 +637,5 @@
 "Could Not Set Desktop Picture" = "Не вдалося встановити тло стільниці";
 "One or more displays could not be restored." = "Не вдалося відновити один або кілька дисплеїв.";
 "Scrub Videos and GIFs on Hover" = "Перемотувати відео та GIF наведенням";
+"Save Frame" = "Зберегти кадр";
+"Frame saved" = "Кадр збережено";
