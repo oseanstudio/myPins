@@ -194,6 +194,7 @@ struct AnimatedGIFView: NSViewRepresentable {
 struct HoverMovie: ViewModifier {
     let store: ClipStore
     let video: ArchivedMedia?
+    let pinID: UUID
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var phase
     @Environment(\.galleryIsScrolling) private var scrolling
@@ -207,6 +208,8 @@ struct HoverMovie: ViewModifier {
     @State private var animation: Data?
     @State private var hovered = false
     @State private var file: URL?
+    @State private var savingFrame = false
+    @State private var captureStatus: String?
 
     func body(content: Content) -> some View {
         if let video, (previews || always), !reduceMotion, phase == .active, store.isUnlocked, !store.selecting {
@@ -220,6 +223,26 @@ struct HoverMovie: ViewModifier {
                         MoviePreview(store: store, mediaID: video.id, url: file, audible: sound && hovered,
                                      hoverPosition: scrubOnHover ? hoverPosition : nil).id(file)
                     }
+                }
+                .overlay(alignment: .top) {
+                    if let captureStatus {
+                        Text(verbatim: captureStatus).font(.caption).padding(6)
+                            .background(.regularMaterial, in: Capsule())
+                            .padding(6).allowsHitTesting(false)
+                    }
+                    if hovered, active, let hoverX, width > 0, animation != nil || file != nil {
+                        Button("Save Frame") {
+                            capture(video, at: scrubOnHover ? hoverPosition ?? hoverX / width : hoverX / width)
+                        }
+                        .keyboardShortcut("s", modifiers: [.command, .shift])
+                        .frame(width: 0, height: 0).clipped().allowsHitTesting(false).accessibilityHidden(true)
+                        .disabled(savingFrame || store.isBusy)
+                    }
+                }
+                .task(id: captureStatus) {
+                    guard captureStatus != nil else { return }
+                    do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                    captureStatus = nil
                 }
                 .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width = $0 }
                 .onContinuousHover { hover in
@@ -264,6 +287,20 @@ struct HoverMovie: ViewModifier {
             content
         }
     }
+    private func capture(_ video: ArchivedMedia, at position: CGFloat) {
+        guard !savingFrame, !store.isBusy else { return }
+        savingFrame = true
+        Task {
+            defer { savingFrame = false }
+            do {
+                try await store.saveHoveredFrame(video, position: position, from: pinID)
+                captureStatus = AppLanguage.text("Frame saved")
+            } catch {
+                captureStatus = store.lastError ?? AppLanguage.text("Unable to save frame")
+            }
+        }
+    }
+
 }
 
 private struct VideoPlayerContainer: NSViewRepresentable {

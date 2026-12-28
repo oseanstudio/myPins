@@ -912,6 +912,9 @@ final class MyPinsCoreTests: XCTestCase {
         let image = try await frames.originalFrame(at: displayed.index)
         XCTAssertEqual(image.width, 2600)
         XCTAssertEqual(image.height, 20)
+        let hovered = try await frames.originalFrame(at: CGFloat(0.75))
+        let captured = try MovieStill.png(hovered)
+        XCTAssertEqual(captured, try MovieStill.png(image))
     }
 
     @MainActor

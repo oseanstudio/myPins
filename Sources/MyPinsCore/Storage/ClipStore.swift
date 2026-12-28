@@ -7,6 +7,7 @@ import Foundation
 import UniformTypeIdentifiers
 #if os(macOS)
 import AppKit
+import AVFoundation
 #else
 import UIKit
 #endif
@@ -974,6 +975,29 @@ public final class ClipStore: ObservableObject {
         for pin in pins where self.vault === vault { await indexSavedClip(pin, in: vault) }
         return pins.count
     }
+
+    #if os(macOS)
+    public func saveHoveredFrame(_ media: ArchivedMedia, position: CGFloat, from pinID: UUID) async throws {
+        guard position.isFinite, isUnlocked, !isBusy, let directory = vaultStatus?.vaultURL else {
+            throw NoteIssue.unavailable
+        }
+        let data: Data
+        if media.kind == .video, let url = await decryptedMediaTempURL(for: media) {
+            let duration = try await AVURLAsset(url: url).load(.duration).seconds
+            guard let time = MovieStill.previewTime(position, duration: duration) else { throw NoteIssue.unavailable }
+            data = try await MovieStill.png(url: url, at: time)
+        } else if media.mimeType.lowercased() == "image/gif" {
+            let bytes = try await loadDecryptedMediaBytes(for: media)
+            guard let frames = GIFFrames(bytes) else { throw NoteIssue.unavailable }
+            let frame = try await frames.originalFrame(at: position)
+            data = try await Task.detached(priority: .userInitiated) { try MovieStill.png(frame) }.value
+        } else {
+            throw NoteIssue.unavailable
+        }
+        let frame = PinAttachment(data: data, mimeType: "image/png", filename: "Frame.png")
+        guard await saveMediaStill(frame, from: pinID, in: directory) != nil else { throw NoteIssue.unavailable }
+    }
+    #endif
 
     func saveMediaStill(_ frame: PinAttachment, from pinID: UUID, in directory: URL) async -> Clip? {
         guard let vault, isUnlocked, vaultStatus?.vaultURL == directory else { return nil }

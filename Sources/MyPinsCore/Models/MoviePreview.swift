@@ -171,12 +171,11 @@ public struct MoviePreview: View {
         holdingPreview = true
         let duration = item.duration.seconds
         let length = duration.isFinite ? duration : (try? await item.asset.load(.duration).seconds) ?? 0
-        guard !Task.isCancelled, item === player.currentItem, length.isFinite, length > 0 else { return }
+        guard !Task.isCancelled, item === player.currentItem,
+              let time = MovieStill.previewTime(fraction, duration: length) else { return }
         item.cancelPendingSeeks()
-        let seconds = min(max(0, length - 0.001), max(0, min(1, fraction)) * length)
         let tolerance = CMTime(seconds: min(0.08, length * 0.01), preferredTimescale: 600)
-        await player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600),
-                    toleranceBefore: tolerance, toleranceAfter: tolerance)
+        await player.seek(to: time, toleranceBefore: tolerance, toleranceAfter: tolerance)
     }
     #endif
 

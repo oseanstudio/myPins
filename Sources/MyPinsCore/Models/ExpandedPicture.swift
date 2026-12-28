@@ -32,6 +32,12 @@ public actor GIFFrames {
         return (image, delay.isFinite && delay >= 0.02 ? min(delay, 3600) : 0.1, displayed)
     }
 
+    func originalFrame(at position: CGFloat) throws -> CGImage {
+        guard position.isFinite else { throw CocoaError(.fileReadCorruptFile) }
+        let index = min(count - 1, Int(max(0, min(1, position)) * CGFloat(count)))
+        return try originalFrame(at: index)
+    }
+
     func originalFrame(at index: Int) throws -> CGImage {
         guard (0..<count).contains(index),
               let metadata = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any],

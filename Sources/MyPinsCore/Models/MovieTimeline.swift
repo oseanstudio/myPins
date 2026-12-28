@@ -126,6 +126,12 @@ public struct MovieTimeline: View {
 }
 
 enum MovieStill {
+    static func previewTime(_ position: CGFloat, duration: Double) -> CMTime? {
+        guard position.isFinite, duration.isFinite, duration > 0 else { return nil }
+        let second = min(max(0, duration - 0.001), max(0, min(1, position)) * duration)
+        return CMTime(seconds: second, preferredTimescale: 600)
+    }
+
     static func cover(url: URL, seconds: Double?) async -> CGImage? {
         let asset = AVURLAsset(url: url)
         let generator = AVAssetImageGenerator(asset: asset)
