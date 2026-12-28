@@ -1,4 +1,4 @@
-# Atlas workflow coverage in myPins 0.6.57
+# Atlas workflow coverage in myPins 0.6.58
 
 This is a release checklist for the [Atlas feature overview](https://atlasformac.com/) and [release notes](https://atlasformac.com/release-notes). See the [myPins guide](setup.md) for controls and setup.
 
@@ -6,7 +6,7 @@ On iPhone the collection name opens the sidebar. The bottom bar puts search, can
 
 Press Return or tap Search to remember the last three submitted queries. Use Recent Searches next to the search field, or open Quick Actions. History is encrypted for the current library and stored on this device. Clear it from the same menu.
 
-Use the Mac Filter menu or the search shortcuts on iPhone and iPad to toggle images, videos, GIFs, square media, and favorites. The shortcuts keep typed text and unrelated rules in the search.
+Use the Mac Filter menu or the search shortcuts on iPhone and iPad to toggle images, videos, GIFs, square media, and favorites. The shortcuts keep typed text and unrelated rules in the search. Renaming a collection updates the affected search records without rebuilding the full index.
 
 ### Measuring library speed
 

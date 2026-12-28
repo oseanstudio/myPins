@@ -507,6 +507,7 @@ struct PinsRootView: View {
                 }
                 RecentSearchMenu(store: store, select: updateSearchQuery)
                     .labelStyle(.iconOnly).menuStyle(.borderlessButton).menuIndicator(.hidden)
+                    .fixedSize()
                 if !store.searchQuery.isEmpty {
                     Button {
                         store.clearSearch()
