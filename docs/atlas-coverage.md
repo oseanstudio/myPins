@@ -112,9 +112,10 @@ Use a disposable test library and two devices signed into the same iCloud accoun
 
 1. Save a link and image on Mac. Confirm both appear once on the phone. Open the image to fetch its bytes, then reopen it offline.
 2. Add the same pin to two sibling collections on the phone. Check the parent count on Mac. Rename one child on Mac and confirm the other membership survives.
-3. Move a canvas pin on Mac and draw beside it on iPad. Confirm position and ink after relaunching both apps.
+3. Move a canvas pin on Mac. On iPad, open the canvas and draw beside that pin with Apple Pencil, varying the pressure. With **Draw with Finger** off, use a finger to pan and two fingers to zoom. Check the stroke and the moved pin on Mac, erase the stroke on iPad, then confirm the erasure survives reopening both apps. Undo the erasure and check that the restored stroke syncs.
 4. Change a title on Mac and a different field on iPhone. After both updates appear, undo the title change and check that the phone edit survives.
 5. Preview an attachment in Gallery, Infinity and Canvas. Close the preview and lock the vault. Verify the preview no longer shows library content.
+6. On Mac, drag an unselected gallery attachment into an empty Finder folder. On macOS 26 or later, repeat with two gallery pins selected. Check that Finder receives separate files with the expected names and contents. Drop a test file from Finder onto a collection card and onto a sidebar collection. Check that it lands in the targeted collection and that the collection you were browsing stays open.
 
 ## Preview and trash controls
 
