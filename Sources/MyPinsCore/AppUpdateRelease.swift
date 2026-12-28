@@ -80,6 +80,7 @@ public struct AppUpdateRelease: Sendable {
     private static let releasesAPI = URL(string: "https://api.github.com/repos/\(repository)/releases?per_page=100")!
     // Older versions cannot preserve the shared source identifiers on canvas copies.
     public static let minimumRollbackVersion = AppVersion("0.6.41")!
+    public static let minimumGroupedCanvasRollbackVersion = AppVersion("0.6.49")!
     private static let maximumSize = 50 * 1024 * 1024
 
     public let version: AppVersion
@@ -138,20 +139,20 @@ public struct AppUpdateRelease: Sendable {
         try parseMobile(await releaseFeed())
     }
 
-    static func parsePrevious(_ data: Data, before current: AppVersion) throws -> Self? {
+    static func parsePrevious(_ data: Data, before current: AppVersion, minimum: AppVersion = minimumRollbackVersion) throws -> Self? {
         let releases = try JSONDecoder().decode([Release].self, from: data)
         let candidates = releases.compactMap { release -> (AppVersion, Release)? in
             guard !release.draft, !release.prerelease, release.tag_name.hasPrefix("v"),
                   let version = AppVersion(String(release.tag_name.dropFirst())),
-                  !version.isBeta, version < current, version >= minimumRollbackVersion else { return nil }
+                  !version.isBeta, version < current, version >= minimum else { return nil }
             return (version, release)
         }
         guard let (version, release) = candidates.max(by: { $0.0 < $1.0 }) else { return nil }
         return try validated(release, version: version, mobile: false)
     }
 
-    public static func previous(before current: AppVersion) async throws -> Self? {
-        try parsePrevious(await releaseFeed(), before: current)
+    public static func previous(before current: AppVersion, minimum: AppVersion = minimumRollbackVersion) async throws -> Self? {
+        try parsePrevious(await releaseFeed(), before: current, minimum: minimum)
     }
 
     public static func history(page: Int, mobile: Bool, includeBeta: Bool = false) async throws -> AppReleaseHistoryPage {

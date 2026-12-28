@@ -1487,6 +1487,44 @@ final class MyPinsCoreTests: XCTestCase {
     }
     #endif
 
+    func testCanvasGroupsKeepSpacingAndStayScoped() throws {
+        let first = UUID(), second = UUID(), third = UUID(), fourth = UUID(), copy = UUID()
+        let visible: Set<UUID> = [first, second, third, fourth]
+        let moving: Set<UUID> = [first, second]
+        let stationary: Set<UUID> = [third, fourth]
+        var root = PinBoard()
+        root.arrangeNew([first, second, third, fourth])
+        XCTAssertEqual(root.group(moving, among: visible), moving)
+        XCTAssertEqual(root.group(stationary, among: visible), stationary)
+        XCTAssertEqual(root.expandingGroups([first]), moving)
+        XCTAssertTrue(root.group(moving, among: visible).isEmpty)
+
+        let originalFirst = try XCTUnwrap(root.placements[first])
+        let fixedFirst = try XCTUnwrap(root.placements[third])
+        root.transform(moving, around: .zero, translation: CGSize(width: fixedFirst.center.x - originalFirst.center.x,
+                                                                  height: fixedFirst.center.y - originalFirst.center.y))
+        let originalGap = root.placements[second]!.center.x - root.placements[first]!.center.x
+        root.keepGroupsApart(moving: moving, among: visible)
+        let movedBounds = root.placements[first]!.bounds.union(root.placements[second]!.bounds)
+        let fixedBounds = root.placements[third]!.bounds.union(root.placements[fourth]!.bounds)
+        XCTAssertFalse(movedBounds.intersects(fixedBounds.insetBy(dx: -12, dy: -12)))
+        XCTAssertEqual(root.placements[second]!.center.x - root.placements[first]!.center.x, originalGap)
+        XCTAssertEqual(root.placements[third], fixedFirst)
+        XCTAssertTrue(root.duplicatePlacement(first, as: copy))
+        XCTAssertNil(root.placements[copy]?.group)
+
+        var nested = root.projected(into: "References")
+        XCTAssertEqual(nested.expandingGroups([first]), [first])
+        XCTAssertEqual(nested.group([first, third], among: visible), [first, third])
+        root.commit(nested, changed: [first, third], path: "References")
+        let decoded = try JSONDecoder().decode(PinBoard.self, from: JSONEncoder().encode(root))
+        XCTAssertEqual(decoded.expandingGroups([first]), moving)
+        var recovered = decoded.projected(into: "References")
+        XCTAssertEqual(recovered.expandingGroups([first]), [first, third])
+        XCTAssertEqual(recovered.ungroup([first]), [first, third])
+        XCTAssertEqual(recovered.expandingGroups([first]), [first])
+    }
+
     @MainActor
     func testSavedLibraryReconnectsWithoutCreatingAFallback() async throws {
         let directory = try makeTempDir()

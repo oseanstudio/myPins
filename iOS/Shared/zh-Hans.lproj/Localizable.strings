@@ -627,3 +627,7 @@
 "Window" = "窗口";
 "Center" = "居中";
 "Include Beta Updates" = "包含测试版更新";
+"Group Pins" = "将图钉分组";
+"Ungroup Pins" = "取消图钉分组";
+"Group with Another Pin" = "与另一个图钉分组";
+"Tap another pin to group it" = "轻点另一个图钉以将其分组";

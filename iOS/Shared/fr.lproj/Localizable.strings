@@ -627,3 +627,7 @@
 "Window" = "Fenêtre";
 "Center" = "Centrer";
 "Include Beta Updates" = "Inclure les mises à jour bêta";
+"Group Pins" = "Grouper les épingles";
+"Ungroup Pins" = "Dégrouper les épingles";
+"Group with Another Pin" = "Grouper avec une autre épingle";
+"Tap another pin to group it" = "Touchez une autre épingle pour la grouper";

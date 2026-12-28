@@ -1,4 +1,4 @@
-# Atlas workflow coverage in myPins 0.6.48
+# Atlas workflow coverage in myPins 0.6.49
 
 This is a release checklist for the [Atlas feature overview](https://atlasformac.com/) and [release notes](https://atlasformac.com/release-notes). See the [myPins guide](setup.md) for controls and setup.
 
@@ -28,7 +28,7 @@ The full gallery query on XOX returned the remaining 24,500 pins in a median of 
 | View and edit | PDFs, inline video previews with playback handoff, precision scrubbing, frame capture, covers, Quick Look, slideshows, crop and rotate | Multi-selection quarter turns preserve originals, check for conflicting changes and share a single Undo record. Crop and rotation can update an attachment with an encrypted original or save a copy. Quick Look starts on the first available attachment and includes the other available files in that pin. Live, encrypted and discontinuous HLS are excluded. |
 | Search | Quick Actions pin results, text, OCR, labels, colors, site, source, duration, dimensions and similarity | Search by Meaning reads local image labels and text in connected folders. Choose 10–200 additional results for pins and files. Exact matches always stay visible. Cloud-only images are skipped. Gallery spacing ranges from 0 to 96 pt. New palettes rank hex matches by pixel coverage. Older ones use swatch order. Recognition depends on media availability and device support. |
 | Storage | Encrypted local and iCloud Drive vaults, nested folder import, connected folder copy, move, rename and undo, Eagle browsing, pin and collection tree transfers | Finder tags are read on Mac. File changes affect the original connected folder. File provider and offline drive behavior need device checks. LiveContainer may require a first folder grant. A successful package build cannot verify two-device sync. |
-| Drawing | Mac and touch canvas transforms, independent collection layouts, nested layout duplication, groups and library-wide synced ink | Merge and geometry tests run in CI. Pencil and live device round trips need physical hardware. |
+| Drawing | Mac and touch canvas transforms, independent collection layouts, nested layout duplication, synced pin groups and library-wide ink | Merge and geometry tests run in CI. Pencil and live device round trips need physical hardware. |
 | Assistants | Export tools plus opt-in live MCP and CLI for pins, notes, image edits, collections, tag groups and import receipts | Live sessions require an unlocked Mac and expire after 15 minutes. Folder imports require a separate folder grant. |
 | Browser distribution | Chrome ZIP, Firefox development ZIP, Safari build from source | Safari CI verifies an unsigned extension bundle. Signed Safari distribution remains open. |
 
@@ -83,6 +83,8 @@ Mac gallery videos pause when myPins leaves the foreground. Previously playing p
 On Mac, Escape closes settings or a pin, clears the gallery selection, or goes up a stack or collection before leaving full screen. Left and right step between open pins when the active control leaves those keys available. Closing a pin clears the selection and remembers the gallery position for the arrow keys. Window → Fill and Window → Center use the current display.
 
 Include Beta Updates adds verified Mac prereleases to the regular update check and Version History. Stable releases remain eligible, and a stable release supersedes earlier betas of the same version. Roll Back continues to use stable builds. Explicit beta tags use the form v0.6.49-beta.1.
+
+On the Mac canvas, select pins and choose Group Pins from Arrange Selection. On a touch canvas, choose Group with Another Pin and tap a second card. A group moves together, keeps its spacing, and stays clear of the other groups when dropped. Groups belong to the current canvas. Ungroup Pins dissolves the group without moving cards. When a library contains groups, rollback offers only versions that can preserve them.
 
 Drop a single pin or selected pins onto an existing tag in the sidebar to apply it. The drop keeps existing collections and tags and supports Undo.
 

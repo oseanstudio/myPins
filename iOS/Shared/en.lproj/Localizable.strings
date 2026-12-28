@@ -627,3 +627,7 @@
 "Window" = "Window";
 "Center" = "Center";
 "Include Beta Updates" = "Include Beta Updates";
+"Group Pins" = "Group Pins";
+"Ungroup Pins" = "Ungroup Pins";
+"Group with Another Pin" = "Group with Another Pin";
+"Tap another pin to group it" = "Tap another pin to group it";

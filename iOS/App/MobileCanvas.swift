@@ -7,6 +7,7 @@ struct MobileCanvas: View {
     @State private var board = PinBoard()
     @State private var drawing = false
     @State private var selected: UUID?
+    @State private var groupAnchor: UUID?
     @State private var fingerPan = false
     @State private var gesture: Stroke?
     @State private var undo: [[Change]] = []
@@ -29,11 +30,12 @@ struct MobileCanvas: View {
 
     var body: some View {
         GeometryReader { space in
+            let highlighted = selected.map { board.expandingGroups([$0]) } ?? []
             ZStack(alignment: .topLeading) {
                 Color(uiColor: .secondarySystemBackground)
                 ForEach(store.canvasItems) { card in
                     if let item = board.placements[card.id], visible(item, in: space.size) {
-                        tile(card, item)
+                        tile(card, item, highlighted: highlighted.contains(card.id))
                     }
                 }
                 if drawing {
@@ -45,7 +47,7 @@ struct MobileCanvas: View {
                         handle("arrow.clockwise", at: point(item, tool: .rotate))
                         handle("arrow.up.left.and.arrow.down.right", at: point(item, tool: .resize))
                     }
-                    CanvasTouches(tap: { selected = hit($0) }, begin: begin, drag: drag, finish: finish,
+                    CanvasTouches(tap: { select(hit($0)) }, begin: begin, drag: drag, finish: finish,
                                   magnify: { board.zoom(by: $0, at: $1) })
                         .frame(width: space.size.width, height: space.size.height)
                 }
@@ -55,6 +57,10 @@ struct MobileCanvas: View {
             .overlay(alignment: .top) {
                 if let error = store.inkError ?? store.boardError {
                     Text(error).font(.caption).padding().background(.bar)
+                } else if groupAnchor != nil {
+                    Text("Tap another pin to group it")
+                        .font(.caption).padding(8).background(.bar, in: Capsule())
+                        .padding(.top, 4).allowsHitTesting(false)
                 }
             }
             .onChange(of: space.size, initial: true) { _, size in fit(size) }
@@ -70,6 +76,7 @@ struct MobileCanvas: View {
             }
             .onChange(of: ids) { old, new in
                 if let selected, !new.contains(selected) { self.selected = nil }
+                if let groupAnchor, !new.contains(groupAnchor) { self.groupAnchor = nil }
                 let changed = Set(old).symmetricDifference(new)
                 if !changed.isEmpty {
                     undo.removeAll()
@@ -83,7 +90,7 @@ struct MobileCanvas: View {
         }
     }
 
-    private func tile(_ card: ClipStore.CanvasItem, _ item: PinBoard.Placement) -> some View {
+    private func tile(_ card: ClipStore.CanvasItem, _ item: PinBoard.Placement, highlighted: Bool) -> some View {
         let clip = card.pin
         let scale = item.scale * board.zoom
         return VStack(spacing: 0) {
@@ -95,7 +102,7 @@ struct MobileCanvas: View {
         .background(.background)
         .clipShape(.rect(cornerRadius: 12))
         .overlay {
-            if selected == card.id {
+            if highlighted {
                 RoundedRectangle(cornerRadius: 12).stroke(Color.accentColor, lineWidth: 2 / scale)
             }
         }
@@ -104,13 +111,14 @@ struct MobileCanvas: View {
         .position(board.screen(item.center))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(clip.displayTitle)
-        .accessibilityAction { selected = card.id }
+        .accessibilityAction { select(card.id) }
     }
 
     private func controls(_ size: CGSize) -> some View {
         HStack(spacing: 0) {
             Button {
                 selected = nil
+                groupAnchor = nil
                 drawing = true
             } label: {
                 Label("Draw", systemImage: "pencil.tip.crop.circle").frame(width: 44, height: 44)
@@ -137,6 +145,19 @@ struct MobileCanvas: View {
             }
             if let selected, let pinID = store.canvasItems.first(where: { $0.id == selected })?.pin.id {
                 Menu("Canvas Item", systemImage: "ellipsis.circle") {
+                    if groupAnchor != nil {
+                        Button("Cancel") { groupAnchor = nil }
+                    } else if ids.count > 1 {
+                        Button("Group with Another Pin", systemImage: "square.stack.3d.up") { groupAnchor = selected }
+                    }
+                    if board.placements[selected]?.group != nil {
+                        Button("Ungroup Pins", systemImage: "square.stack.3d.down.right") {
+                            refresh()
+                            let before = board
+                            let changed = board.ungroup([selected])
+                            record(before: before, ids: changed)
+                        }
+                    }
                     Button("Duplicate on Canvas", systemImage: "plus.square.on.square") {
                         if let copy = store.duplicateOnCanvas(selected, layout: board) {
                             refresh()
@@ -153,7 +174,7 @@ struct MobileCanvas: View {
                 NavigationLink(value: pinID) {
                     Label("Open Pin", systemImage: "arrow.up.forward.square").frame(width: 44, height: 44)
                 }
-                Button("Frame Pin", systemImage: "scope") { board.frame([selected], in: size) }
+                Button("Frame Pin", systemImage: "scope") { board.frame(board.expandingGroups([selected]).intersection(ids), in: size) }
                     .keyboardShortcut(".", modifiers: [])
                     .frame(minWidth: 44, minHeight: 44)
             }
@@ -187,10 +208,28 @@ struct MobileCanvas: View {
         return store.canvasItems.reversed().first { board.placements[$0.id]?.contains(world) == true }?.id
     }
 
+    private func select(_ id: UUID?) {
+        if let anchor = groupAnchor {
+            guard let id, id != anchor else { return }
+            groupAnchor = nil
+            refresh()
+            let before = board
+            let changed = board.group([anchor, id], among: Set(ids))
+            record(before: before, ids: changed)
+        }
+        selected = id
+    }
+
+    private func affected(by stroke: Stroke) -> Set<UUID> {
+        guard let id = stroke.id else { return [] }
+        if stroke.tool == .move { return stroke.initial.expandingGroups([id]).intersection(ids) }
+        return [id]
+    }
+
     private func begin(_ start: CGPoint, pencil: Bool) {
         var id: UUID?
         var tool = PinBoard.DragTool.move
-        if pencil || !fingerPan {
+        if groupAnchor == nil && (pencil || !fingerPan) {
             id = hit(start)
             if let selected, let item = board.placements[selected] {
                 for candidate in [PinBoard.DragTool.rotate, .resize] {
@@ -210,7 +249,14 @@ struct MobileCanvas: View {
     private func drag(_ end: CGPoint) {
         guard let gesture else { return }
         if let id = gesture.id {
-            board = gesture.initial.dragging(id, tool: gesture.tool, from: gesture.start, to: end)
+            if gesture.tool == .move {
+                board = gesture.initial
+                let delta = CGSize(width: (end.x - gesture.start.x) / board.zoom,
+                                   height: (end.y - gesture.start.y) / board.zoom)
+                board.transform(affected(by: gesture), around: .zero, translation: delta)
+            } else {
+                board = gesture.initial.dragging(id, tool: gesture.tool, from: gesture.start, to: end)
+            }
         } else {
             board.origin = CGPoint(x: gesture.initial.origin.x + end.x - gesture.start.x,
                                    y: gesture.initial.origin.y + end.y - gesture.start.y)
@@ -220,16 +266,18 @@ struct MobileCanvas: View {
     private func finish(_ commit: Bool) {
         guard let stroke = gesture else { return }
         gesture = nil
-        let result = board
+        var result = board
         if !commit { board = stroke.initial }
         refresh()
-        guard commit, let id = stroke.id, ids.contains(id), let before = board.placements[id],
-              let after = result.placements[id], before != after else { return }
-        undo.append([Change(id: id, before: before, after: after)])
-        if undo.count > 50 { undo.removeFirst() }
-        redo.removeAll()
-        board.placements[id] = after
-        store.commitBoard(board, changed: [id])
+        let changed = affected(by: stroke)
+        guard commit, !changed.isEmpty,
+              changed.allSatisfy({ board.placements[$0] == stroke.initial.placements[$0] }) else { return }
+        let before = board
+        if stroke.tool == .move, changed.contains(where: { result.placements[$0] != before.placements[$0] }) {
+            result.keepGroupsApart(moving: changed, among: Set(ids))
+        }
+        for id in changed { board.placements[id] = result.placements[id] }
+        record(before: before, ids: changed)
     }
 
     private func arrange(_ layout: PinBoard.Arrangement, size: CGSize) {
@@ -237,16 +285,20 @@ struct MobileCanvas: View {
         refresh()
         let old = board
         board.arrange(ids, as: layout)
+        record(before: old, ids: Set(ids))
+        board.frame(Set(ids), in: size)
+    }
+
+    private func record(before: PinBoard, ids: Set<UUID>) {
         let changes = ids.compactMap { id -> Change? in
-            guard let before = old.placements[id], let after = board.placements[id], before != after else { return nil }
-            return Change(id: id, before: before, after: after)
+            guard let old = before.placements[id], let after = board.placements[id], old != after else { return nil }
+            return Change(id: id, before: old, after: after)
         }
         guard !changes.isEmpty else { return }
         undo.append(changes)
         if undo.count > 50 { undo.removeFirst() }
         redo.removeAll()
         store.commitBoard(board, changed: Set(changes.map(\.id)))
-        board.frame(Set(ids), in: size)
     }
 
     private func replay(_ forward: Bool) {

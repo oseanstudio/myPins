@@ -631,7 +631,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             if libraryNavigation.showSettings { libraryNavigation.showSettings = false }
             else if libraryNavigation.selectedClip != nil { libraryNavigation.closePin(in: store) }
             else if store.selecting { store.selecting = false }
-            else if !libraryNavigation.showCanvas && store.canGoBackInLibrary { store.goBackInLibrary() }
+            else if libraryNavigation.showCanvas { return false }
+            else if store.canGoBackInLibrary { store.goBackInLibrary() }
             else if window.styleMask.contains(.fullScreen) { window.toggleFullScreen(nil) }
             else { return false }
             return true

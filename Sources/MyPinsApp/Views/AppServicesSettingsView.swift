@@ -38,7 +38,7 @@ struct AppServicesSettingsView: View {
             if updater.supportsRollback {
                 Button("Roll Back", systemImage: "arrow.uturn.backward") {
                     Task {
-                        previous = await updater.checkPreviousRelease()
+                        previous = await updater.checkPreviousRelease(requiresCanvasGroups: store.hasSyncedCanvasGroups)
                         confirmRollback = previous != nil
                     }
                 }

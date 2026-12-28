@@ -75,6 +75,11 @@ struct PinCanvasView: View {
                     Text("\(canvas.selection.count) selected")
                     if canvas.selection.count > 1 {
                         Menu("Arrange Selection", systemImage: "rectangle.3.group") {
+                            Button("Group Pins", systemImage: "square.stack.3d.up") { canvas.editGroups(joining: true) }
+                            if canvas.selection.contains(where: { canvas.board.placements[$0]?.group != nil }) {
+                                Button("Ungroup Pins", systemImage: "square.stack.3d.down.right") { canvas.editGroups(joining: false) }
+                            }
+                            Divider()
                             ForEach(PinBoard.Arrangement.allCases, id: \.self) { layout in
                                 Button(layout.rawValue) { canvas.arrange(layout) }
                             }

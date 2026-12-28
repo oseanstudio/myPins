@@ -627,3 +627,7 @@
 "Window" = "Fenster";
 "Center" = "Zentrieren";
 "Include Beta Updates" = "Beta-Updates einbeziehen";
+"Group Pins" = "Pins gruppieren";
+"Ungroup Pins" = "Gruppierung aufheben";
+"Group with Another Pin" = "Mit einem weiteren Pin gruppieren";
+"Tap another pin to group it" = "Tippe auf einen weiteren Pin, um ihn zu gruppieren";

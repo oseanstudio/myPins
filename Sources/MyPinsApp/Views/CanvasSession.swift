@@ -147,6 +147,7 @@ final class CanvasSession {
 
     func begin(_ mode: Operation, at point: CGPoint) {
         guard !selection.isEmpty, operation == nil else { return }
+        selection = board.expandingGroups(selection).intersection(ids)
         let rect = selection.compactMap { board.placements[$0]?.bounds }.reduce(CGRect.null) { $0.union($1) }
         guard !rect.isNull else { return }
         pivot = CGPoint(x: rect.midX, y: rect.midY)
@@ -193,6 +194,16 @@ final class CanvasSession {
         board = result
     }
 
+    func editGroups(joining: Bool) {
+        guard operation == nil else { return }
+        let previous = board
+        let changed = joining ? board.group(selection, among: Set(ids)) : board.ungroup(selection)
+        guard !changed.isEmpty else { return }
+        initial = previous
+        selection = changed
+        finish(cancel: false)
+    }
+
     func arrange(_ layout: PinBoard.Arrangement) {
         guard operation == nil, selection.count > 1 else { return }
         initial = board
@@ -219,6 +230,7 @@ final class CanvasSession {
         if let initial {
             if cancel { board = initial }
             else if initial != board {
+                if operation == .move { board.keepGroupsApart(moving: selection, among: Set(ids)) }
                 store?.commitBoard(board, changed: selection)
                 history.append(initial)
                 if history.count > 32 { history.removeFirst() }
@@ -345,11 +357,12 @@ struct CanvasInput: NSViewRepresentable {
                 copyStart = (id, cursor)
                 return
             }
+            let group = session.board.expandingGroups([id])
             if event.modifierFlags.contains(.shift) {
-                if session.selection.remove(id) != nil { return }
-                session.selection.insert(id)
+                if session.selection.contains(id) { session.selection.subtract(group); return }
+                session.selection.formUnion(group)
             } else if !session.selection.contains(id) {
-                session.selection = [id]
+                session.selection = group
             }
             draggingPins = true
             session.begin(.move, at: cursor)
@@ -418,7 +431,14 @@ struct CanvasInput: NSViewRepresentable {
             guard !event.modifierFlags.contains(.command), let window else { super.keyDown(with: event); return }
             let cursor = convert(window.mouseLocationOutsideOfEventStream, from: nil)
             let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
-            if event.keyCode == 53 { session.finish(cancel: true); return }
+            if event.keyCode == 53 {
+                if !event.isARepeat {
+                    if session.operation != nil { session.finish(cancel: true) }
+                    else if !session.selection.isEmpty { session.selection.removeAll() }
+                    else if window.styleMask.contains(.fullScreen) { window.toggleFullScreen(nil) }
+                }
+                return
+            }
             if event.keyCode == 36 || event.keyCode == 76 { session.finish(cancel: false); return }
             if session.operation != nil {
                 if key == "x" || key == "y" { session.constrain(key, at: cursor) }

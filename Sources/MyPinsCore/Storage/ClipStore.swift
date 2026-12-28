@@ -743,6 +743,8 @@ public final class ClipStore: ObservableObject {
         if proposal.removeDuplicate(id) { commitBoard(proposal, changed: [id]) }
     }
 
+    public var hasSyncedCanvasGroups: Bool { libraryBoard.hasGroups }
+
     public func commitBoard(_ layout: PinBoard, changed: Set<UUID>) {
         guard let vault, isUnlocked, !changed.isEmpty else { return }
         boardRevision += 1

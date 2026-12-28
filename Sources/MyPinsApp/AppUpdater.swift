@@ -23,13 +23,15 @@ final class AppUpdater: ObservableObject {
         return currentVersion > AppUpdateRelease.minimumRollbackVersion
     }
 
-    func checkPreviousRelease() async -> AppUpdateRelease? {
+    func checkPreviousRelease(requiresCanvasGroups: Bool) async -> AppUpdateRelease? {
         guard !isBusy, supportsRollback, let currentVersion else { return nil }
         isBusy = true
         rollbackError = nil
         defer { isBusy = false }
         do {
-            let release = try await AppUpdateRelease.previous(before: currentVersion)
+            let minimum = requiresCanvasGroups
+                ? AppUpdateRelease.minimumGroupedCanvasRollbackVersion : AppUpdateRelease.minimumRollbackVersion
+            let release = try await AppUpdateRelease.previous(before: currentVersion, minimum: minimum)
             if release == nil { rollbackError = AppLanguage.text("No compatible previous release available.") }
             return release
         } catch {
@@ -108,6 +110,10 @@ final class AppUpdater: ObservableObject {
 
     func rollBack(to release: AppUpdateRelease, whileIdle store: ClipStore, draft: PinCaptureDraft) async {
         guard supportsRollback else { return }
+        if store.hasSyncedCanvasGroups && release.version < AppUpdateRelease.minimumGroupedCanvasRollbackVersion {
+            rollbackError = AppLanguage.text("No compatible previous release available.")
+            return
+        }
         await install(release, rollback: true, whileIdle: store, draft: draft)
     }
 

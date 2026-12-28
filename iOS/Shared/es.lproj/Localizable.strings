@@ -627,3 +627,7 @@
 "Window" = "Ventana";
 "Center" = "Centrar";
 "Include Beta Updates" = "Incluir actualizaciones beta";
+"Group Pins" = "Agrupar pines";
+"Ungroup Pins" = "Desagrupar pines";
+"Group with Another Pin" = "Agrupar con otro pin";
+"Tap another pin to group it" = "Toca otro pin para agruparlo";

@@ -627,3 +627,7 @@
 "Window" = "ウインドウ";
 "Center" = "中央に配置";
 "Include Beta Updates" = "ベータ版のアップデートを含める";
+"Group Pins" = "ピンをグループ化";
+"Ungroup Pins" = "ピンのグループ化を解除";
+"Group with Another Pin" = "別のピンとグループ化";
+"Tap another pin to group it" = "別のピンをタップしてグループ化";

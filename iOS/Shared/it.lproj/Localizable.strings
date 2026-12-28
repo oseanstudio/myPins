@@ -627,3 +627,7 @@
 "Window" = "Finestra";
 "Center" = "Centra";
 "Include Beta Updates" = "Includi aggiornamenti beta";
+"Group Pins" = "Raggruppa pin";
+"Ungroup Pins" = "Separa pin";
+"Group with Another Pin" = "Raggruppa con un altro pin";
+"Tap another pin to group it" = "Tocca un altro pin per raggrupparlo";
