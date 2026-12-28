@@ -1351,6 +1351,30 @@ final class MyPinsCoreTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testRenamingCollectionPreservesUnrelatedSearchResults() async throws {
+        let store = try ClipStore(appSupportDirectory: makeTempDir(), keyStore: MemoryKeyStore())
+        await store.refreshStateFromVault()
+        var note = LibraryNote()
+        note.title = "Amber"
+        note.body = "Reference silhouette"
+        store.selectedFolder = "Work/Studies"
+        let moved = UUID()
+        try await store.saveNote(note, newID: moved)
+        store.selectedFolder = "Personal"
+        note.title = "Blue"
+        let unrelated = UUID()
+        try await store.saveNote(note, newID: unrelated)
+        store.selectedFolder = nil
+
+        await store.changeCollections(.rename("Sketches"), selected: ["Work"])
+        store.searchQuery = "silhouette"
+        try await store.reloadSearchResults()
+        XCTAssertEqual(Set(store.clips.map(\.id)), [moved, unrelated])
+        XCTAssertEqual(store.clips.first { $0.id == moved }?.folder, "Sketches/Studies")
+        XCTAssertEqual(store.clips.first { $0.id == unrelated }?.folder, "Personal")
+    }
+
     func testQuickFiltersToggleWithoutDroppingOtherSearchRules() {
         let query = "Lighting type:video is:untagged shape:landscape"
         let image = LibraryFilterPreset.image.toggled(in: query)

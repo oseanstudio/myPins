@@ -1517,8 +1517,10 @@ public final class ClipStore: ObservableObject {
     }
 
     private func indexSavedClip(_ clip: Clip, in vault: EncryptedVault) async {
+        guard self.vault === vault, isUnlocked else { return }
         do {
             try await searchIndex.upsert(clip)
+            guard self.vault === vault, isUnlocked else { return }
             try await reloadLibrary(for: vault)
         } catch {
             if self.vault === vault { self.lastError = "Pin saved. The library needs a refresh. \(error.localizedDescription)" }
@@ -1833,7 +1835,8 @@ public final class ClipStore: ObservableObject {
             let mapped = Set(folderSelection.map { plan.changed[$0] ?? $0 }.filter { !$0.isEmpty })
             selectedFolder = plan.order.first(where: mapped.contains)
             folderSelection = mapped
-            await refreshStateFromVault(rebuild: true)
+            // The incremental refresh updates affected entries and preserves the rest of the index.
+            await refreshStateFromVault()
         } catch {
             guard self.vault === vault else { return }
             await refreshStateFromVault(rebuild: true)
