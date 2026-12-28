@@ -30,7 +30,7 @@ The full gallery query on XOX returned the remaining 24,500 pins in a median of 
 | Storage | Encrypted local and iCloud Drive vaults, nested folder import, connected folder copy, move, rename and undo, Eagle browsing, pin and collection tree transfers | Finder tags are read on Mac. File changes affect the original connected folder. File provider and offline drive behavior need device checks. LiveContainer may require a first folder grant. A successful package build cannot verify two-device sync. |
 | Drawing | Mac and touch canvas transforms, independent collection layouts, nested layout duplication, synced pin groups and library-wide ink | Merge and geometry tests run in CI. Pencil and live device round trips need physical hardware. |
 | Assistants | Export tools plus opt-in live MCP and CLI for pins, notes, image edits, collections, tag groups and import receipts | Live sessions require an unlocked Mac and expire after 15 minutes. Folder imports require a separate folder grant. |
-| Browser distribution | Chrome ZIP, Firefox development ZIP, Safari build from source | Safari CI verifies an unsigned extension bundle. Signed Safari distribution remains open. |
+| Browser distribution | Chrome ZIP, Firefox development ZIP, Safari build from source | Safari CI verifies an unsigned extension bundle. Signed Safari distribution is outside this release checklist. |
 
 Library Tools → Send Feedback (⌘⌥F) opens a public GitHub issue draft after confirmation. The draft can include an optional, previewed library size range and summary of up to 20 typed search durations from the current library session. It never includes search terms, logs, paths, files, or pin contents.
 
@@ -115,3 +115,7 @@ Use a disposable test library and two devices signed into the same iCloud accoun
 3. Move a canvas pin on Mac and draw beside it on iPad. Confirm position and ink after relaunching both apps.
 4. Change a title on Mac and a different field on iPhone. After both updates appear, undo the title change and check that the phone edit survives.
 5. Preview an attachment in Gallery, Infinity and Canvas. Close the preview and lock the vault. Verify the preview no longer shows library content.
+
+## Changes on main after 0.6.54
+
+On Mac, Delete moves an open pin to Trash using the library’s confirmation setting. After the move, myPins opens the next pin, or the previous pin if it was the last one. Delete stays with text fields while you type.

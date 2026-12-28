@@ -225,7 +225,7 @@ struct LibraryTools: View {
 
 public extension View {
     func trashRequest(_ pending: Binding<[UUID]>, store: ClipStore,
-                      finished: @escaping @MainActor () -> Void = {}) -> some View {
+                      finished: @escaping @MainActor ([UUID]) -> Void = { _ in }) -> some View {
         modifier(TrashRequest(pending: pending, store: store, finished: finished))
     }
 }
@@ -233,16 +233,18 @@ public extension View {
 private struct TrashRequest: ViewModifier {
     @Binding var pending: [UUID]
     let store: ClipStore
-    let finished: @MainActor () -> Void
+    let finished: @MainActor ([UUID]) -> Void
     @State private var confirmation = false
     @State private var targets = [UUID]()
+    @State private var targetVault: URL?
 
-    @MainActor private func move(_ ids: [UUID]) {
-        guard !ids.isEmpty else { return }
+    @MainActor private func move(_ ids: [UUID], from vault: URL?) {
+        guard !ids.isEmpty, let vault else { return }
         Task {
+            guard store.isUnlocked, store.vaultStatus?.vaultURL == vault else { return }
             if await store.batch(ids, edit: { _, pin in
                 if pin.trashedAt == nil { pin.trashedAt = Date() }
-            }) { finished() }
+            }), store.isUnlocked, store.vaultStatus?.vaultURL == vault { finished(ids) }
         }
     }
     func body(content: Content) -> some View {
@@ -251,11 +253,12 @@ private struct TrashRequest: ViewModifier {
             pending = []
             if store.appearance.bool(forKey: "askBeforeTrash") {
                 targets = ids
+                targetVault = store.vaultStatus?.vaultURL
                 confirmation = true
-            } else { move(ids) }
+            } else { move(ids, from: store.vaultStatus?.vaultURL) }
         }
         .confirmationDialog("Move to Trash", isPresented: $confirmation, titleVisibility: .visible) {
-            Button("Move to Trash", role: .destructive) { move(targets) }
+            Button("Move to Trash", role: .destructive) { move(targets, from: targetVault) }
             Button("Cancel", role: .cancel) {}
         }
     }

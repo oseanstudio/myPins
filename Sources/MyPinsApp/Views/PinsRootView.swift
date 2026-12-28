@@ -13,6 +13,8 @@ final class PinsNavigation {
     var selectedClip: Clip?
     var browseAnchor: UUID?
     var renameSelection = [Clip]()
+    var pendingTrash = [UUID]()
+    private var trashContinuation: (pin: UUID, neighbors: [UUID])?
 
     func closePin(in store: ClipStore) {
         if let selectedClip { browseAnchor = selectedClip.id }
@@ -29,6 +31,29 @@ final class PinsNavigation {
         return true
     }
 
+    func requestTrash(_ pin: Clip, in store: ClipStore) {
+        var neighbors = [UUID]()
+        if let index = store.clips.firstIndex(where: { $0.id == pin.id }) {
+            for candidate in [index + 1, index - 1] where store.clips.indices.contains(candidate) {
+                neighbors.append(store.clips[candidate].id)
+            }
+        }
+        trashContinuation = (pin.id, neighbors)
+        pendingTrash = [pin.id]
+    }
+
+    func finishTrash(_ moved: [UUID], in store: ClipStore) {
+        guard let continuation = trashContinuation, moved.contains(continuation.pin) else { return }
+        trashContinuation = nil
+        guard selectedClip?.id == continuation.pin else { return }
+        for id in continuation.neighbors {
+            if let pin = store.clips.first(where: { $0.id == id && $0.trashedAt == nil }) {
+                selectedClip = pin
+                return
+            }
+        }
+        closePin(in: store)
+    }
 }
 
 struct PinsRootView: View {
@@ -126,6 +151,7 @@ struct PinsRootView: View {
                     store: store,
                     clip: clip,
                     onBack: { navigation.closePin(in: store) },
+                    onTrash: { navigation.requestTrash(clip, in: store) },
                     onFilterByHandle: { handle in
                         navigation.selectedClip = nil
                         updateSearchQuery(handle)
@@ -173,7 +199,11 @@ struct PinsRootView: View {
             }
         }
         .renamePinsSheet(Binding(get: { navigation.renameSelection }, set: { navigation.renameSelection = $0 }), store: store)
+        .trashRequest(Binding(get: { navigation.pendingTrash }, set: { navigation.pendingTrash = $0 }), store: store) { moved in
+            navigation.finishTrash(moved, in: store)
+        }
         .onChange(of: store.vaultStatus?.vaultURL) { _, _ in
+            navigation.pendingTrash = []
             navigation.renameSelection = []
             navigation.selectedClip = nil
             navigation.browseAnchor = nil

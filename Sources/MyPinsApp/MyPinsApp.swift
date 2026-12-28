@@ -636,6 +636,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             else if window.styleMask.contains(.fullScreen) { window.toggleFullScreen(nil) }
             else { return false }
             return true
+        case 51:
+            guard store.isUnlocked, !libraryNavigation.showSettings, !libraryNavigation.showCanvas,
+                  let selected = libraryNavigation.selectedClip else { return false }
+            let pin = store.clips.first(where: { $0.id == selected.id }) ?? selected
+            guard pin.trashedAt == nil else { return false }
+            if !event.isARepeat, !store.isBusy { libraryNavigation.requestTrash(pin, in: store) }
+            return true
         case 123, 124:
             guard store.isUnlocked, !libraryNavigation.showSettings else { return false }
             return libraryNavigation.stepPin(in: store, offset: event.keyCode == 123 ? -1 : 1)
