@@ -118,6 +118,8 @@ Enable Ask Before Moving to Trash for an extra confirmation on single and batch 
 
 An authorized Mac session can open a collection, select pins in the current gallery, read visible canvas placements and arrange ungrouped cards. Runtime checks reject missing collections, hidden pins and revoked credentials. A session can view a bounded JPEG of an already downloaded image. The preview strips the original metadata and leaves the original file in the vault.
 
+Date Created uses the photo's original camera timestamp for pasted images. The background indexer can update the date of downloaded older photos while preserving their existing OCR and tags. Cloud-only originals wait until the file is available.
+
 ## Device acceptance
 
 Use a disposable test library and two devices signed into the same iCloud account. Do not publish vault contents or identifiers in test logs.

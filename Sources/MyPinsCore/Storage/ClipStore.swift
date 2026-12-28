@@ -481,6 +481,7 @@ public final class ClipStore: ObservableObject {
             preferences.sortMode = mode
         }
         libraryBoard = PinBoard()
+        noCameraDate.removeAll()
         pendingBoardChanges.removeAll()
         inkRevision += 1
         inkQueue.removeAll()
@@ -592,6 +593,7 @@ public final class ClipStore: ObservableObject {
             self.snapshots.reset()
             self.previewPlayback.clear()
             self.isUnlocked = false
+            noCameraDate.removeAll()
             searchRevision += 1
             searchTiming = SearchTiming()
             try? await searchIndex.replaceAll(with: [])
@@ -623,6 +625,42 @@ public final class ClipStore: ObservableObject {
     private var indexingImages = false
     private var skippedImages = Set<String>()
     private var checkedDurations = Set<UUID>()
+    private var noCameraDate = Set<String>()
+
+    private func needsPhotoDate(_ pin: Clip) -> Bool {
+        guard pin.trashedAt == nil, let visual = pin.visual, visual.capturedAt == nil,
+              let media = pin.media.first(where: { $0.kind == .image }) else { return false }
+        return (1...32_000_000).contains(media.byteSize) && !noCameraDate.contains(media.sha256)
+    }
+
+    func backfillPhotoDates(_ pins: [Clip]) async throws {
+        guard isUnlocked, let source = vault else { return }
+        var changed = false
+        for pin in pins where needsPhotoDate(pin) {
+            guard vault === source, isUnlocked, !isBusy, !editingBatch, !Task.isCancelled else { break }
+            guard let media = pin.media.first(where: { $0.kind == .image }),
+                  let bytes = try? await source.residentMedia(media) else { continue }
+            let captured = await Task.detached(priority: .utility) { PinAttachment.photoDate(bytes) }.value
+            guard vault === source, isUnlocked, !isBusy, !editingBatch, !Task.isCancelled else { break }
+            guard let captured else {
+                noCameraDate.insert(media.sha256)
+                continue
+            }
+            do {
+                vaultRevision += 1
+                guard let saved = try await source.editClip(id: pin.id, { latest in
+                    guard latest.trashedAt == nil, latest.visual?.capturedAt == nil, latest.visual != nil,
+                          latest.media.first(where: { $0.kind == .image })?.sha256 == media.sha256 else {
+                        throw PinEdit.Conflict.changed
+                    }
+                    latest.visual?.capturedAt = captured
+                }), vault === source, isUnlocked else { continue }
+                try await searchIndex.upsert(saved)
+                changed = true
+            } catch PinEdit.Conflict.changed { continue }
+        }
+        if changed, vault === source, isUnlocked { try await reloadLibrary(for: source) }
+    }
 
     private func indexDurations(_ pins: [Clip], in source: EncryptedVault) async {
         for pin in pins where pin.trashedAt == nil {
@@ -646,13 +684,15 @@ public final class ClipStore: ObservableObject {
     private func indexResidentImages(_ pins: [Clip], in source: EncryptedVault) {
         guard !indexingImages, useSecurityScopedVault || automaticallyRecoverLegacyKeys else { return }
         let pending = pins.filter { $0.trashedAt == nil && $0.visual == nil && $0.media.contains(where: { $0.kind == .image }) }
-        guard !pending.isEmpty || pins.contains(where: { pin in
+        let needsDates = pins.contains(where: needsPhotoDate)
+        guard !pending.isEmpty || needsDates || pins.contains(where: { pin in
             pin.media.contains { ($0.kind == .video || $0.kind == .audio) && $0.durationSeconds == nil && !checkedDurations.contains($0.id) }
         }) else { return }
         indexingImages = true
         Task(priority: .utility) {
             defer { indexingImages = false }
             await indexDurations(pins, in: source)
+            if needsDates, vault === source { try? await backfillPhotoDates(pins) }
             for pin in pending {
                 guard self.vault === source, isUnlocked, !isBusy, !Task.isCancelled else { return }
                 guard let item = pin.media.first(where: { $0.kind == .image }),

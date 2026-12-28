@@ -967,7 +967,22 @@ final class MyPinsCoreTests: XCTestCase {
         let store = try ClipStore(appSupportDirectory: makeTempDir(), keyStore: MemoryKeyStore())
         await store.refreshStateFromVault()
         let pin = await store.savePost(rawURL: Clip.clipboardFileURL, attachedImageData: bytes as Data, attachedImageMime: "image/jpeg")
-        XCTAssertEqual(try XCTUnwrap(pin).creationDate, formatter.date(from: "2026-01-02T09:50:00Z"))
+        let imported = try XCTUnwrap(pin)
+        let date = formatter.date(from: "2026-01-02T09:50:00Z")
+        XCTAssertEqual(imported.creationDate, date)
+        await store.editClip(id: imported.id) { pin in
+            pin.visual = VisualInfo(text: "Existing OCR", labels: ["camera"], colors: [], width: 32, height: 32)
+            pin.media[0].createdAt = nil
+        }
+        let old = await store.linkedPin(imported.id)
+        let outdated = try XCTUnwrap(old)
+        XCTAssertNil(outdated.visual?.capturedAt)
+        let previousUndo = store.undoTitle
+        try await store.backfillPhotoDates([outdated])
+        let revised = await store.linkedPin(imported.id)
+        XCTAssertEqual(revised?.creationDate, date)
+        XCTAssertEqual(revised?.visual?.text, "Existing OCR")
+        XCTAssertEqual(store.undoTitle, previousUndo)
     }
 
     @MainActor
