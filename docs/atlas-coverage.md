@@ -1,4 +1,4 @@
-# Atlas workflow coverage in myPins 0.6.55
+# Atlas workflow coverage in myPins 0.6.56
 
 This is a release checklist for the [Atlas feature overview](https://atlasformac.com/) and [release notes](https://atlasformac.com/release-notes). See the [myPins guide](setup.md) for controls and setup.
 
@@ -28,7 +28,7 @@ The full gallery query on XOX returned the remaining 24,500 pins in a median of 
 | View and edit | PDFs, inline video previews with playback handoff, precision scrubbing, frame capture, covers, Quick Look, slideshows, crop and rotate | Multi-selection quarter turns preserve originals, check for conflicting changes and share a single Undo record. Crop and rotation can update an attachment with an encrypted original or save a copy. Quick Look starts on the first available attachment and includes the other available files in that pin. Live, encrypted and discontinuous HLS are excluded. |
 | Search | Quick Actions pin results, text, OCR, labels, colors, site, source, duration, dimensions and similarity | Search by Meaning reads local image labels and text in connected folders. Choose 10–200 additional results for pins and files. Exact matches always stay visible. Cloud-only images are skipped. Gallery spacing ranges from 0 to 96 pt. New palettes rank hex matches by pixel coverage. Older ones use swatch order. Recognition depends on media availability and device support. |
 | Storage | Encrypted local and iCloud Drive vaults, nested folder import, connected folder copy, move, rename and undo, Eagle browsing, pin and collection tree transfers | Finder tags are read on Mac. File changes affect the original connected folder. File provider and offline drive behavior need device checks. LiveContainer may require a first folder grant. A successful package build cannot verify two-device sync. |
-| Drawing | Mac and touch canvas transforms, independent collection layouts, nested layout duplication, synced pin groups and library-wide ink | Merge and geometry tests run in CI. Pencil and live device round trips need physical hardware. |
+| Drawing | Mac and touch canvas transforms, independent collection layouts, nested layout duplication, synced pin groups and library-wide ink | Tests cover geometry, pressure sample preservation, and erasures when drawings transfer between independently encrypted libraries. Physical Pencil input needs an iPad. |
 | Assistants | Export tools plus opt-in live MCP and CLI for pins, notes, image edits, collections, tag groups and import receipts | Live sessions require an unlocked Mac and expire after 15 minutes. Folder imports require a separate folder grant. |
 | Browser distribution | Chrome ZIP, Firefox development ZIP, Safari build from source | Safari CI verifies an unsigned extension bundle. Signed Safari distribution is outside this release checklist. |
 
@@ -90,7 +90,7 @@ Include Beta Updates adds verified Mac prereleases to the regular update check a
 
 On the Mac canvas, select pins and choose Group Pins from Arrange Selection. On a touch canvas, choose Group with Another Pin and tap a second card. A group moves together, keeps its spacing, and stays clear of the other groups when dropped. Groups belong to the current canvas. Ungroup Pins dissolves the group without moving cards. When a library contains groups, rollback offers only versions that can preserve them.
 
-Drop a Finder file, folder, or browser link directly onto an existing Mac sidebar collection to import it at that destination. The collection you are browsing and your capture draft stay in place.
+Drop a Finder file, folder, or browser link onto a collection in the Mac sidebar, on the collection bar, or in the gallery to save it there. Drag a pin onto a collection card to move it. The collection you are browsing and your capture draft stay in place.
 
 Drop a single pin or selected pins onto an existing tag in the sidebar to apply it. The drop keeps existing collections and tags and supports Undo.
 

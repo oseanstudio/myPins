@@ -73,9 +73,12 @@ public struct CollectionBar: View {
     private let openPin: (Clip) -> Void
     private let options: (() -> Void)?
     private let sync: (() -> Void)?
-    public init(store: ClipStore, sync: (() -> Void)? = nil, options: (() -> Void)? = nil, openPin: @escaping (Clip) -> Void) {
+    private let importDrop: (([NSItemProvider], String) -> Bool)?
+    public init(store: ClipStore, sync: (() -> Void)? = nil, options: (() -> Void)? = nil,
+                importDrop: (([NSItemProvider], String) -> Bool)? = nil, openPin: @escaping (Clip) -> Void) {
         self.options = options
         self.sync = sync
+        self.importDrop = importDrop
         self.store = store
         self.openPin = openPin
     }
@@ -93,32 +96,38 @@ public struct CollectionBar: View {
         creating = true
     }
 
+    @ViewBuilder
     private func chip(_ title: String, folder: String?, inbox: Bool = false) -> some View {
         let chosen = store.selectedFolder == folder && (inbox ? store.selectedFilter == .inbox : store.selectedFilter == .all)
-        return Button { select(folder, inbox: inbox) } label: {
+        let button = Button { select(folder, inbox: inbox) } label: {
             Label(title, systemImage: inbox ? "tray" : folder == nil ? "square.grid.2x2" : "folder")
                 .font(.callout).lineLimit(1).padding(.horizontal, 10).padding(.vertical, 6)
                 .background(chosen ? Color.accentColor.opacity(0.18) : Color.secondary.opacity(0.08), in: Capsule())
         }.buttonStyle(.plain)
-        .dropDestination(for: CollectionDrag.self) { values, _ in
-            guard let value = values.first else { return false }
-            if values.count > 1 {
-                guard folder != nil || inbox, let ids = CollectionDrag.combinedPinIDs(values) else { return false }
-                return store.dropSelection(ids, into: folder)
-            }
-            if let folder, case let .collection(source) = value,
-               let order = CollectionTree.moving(source, onto: folder, in: store.folders) {
-                Task { await store.saveCollections(order) }
-                return true
-            }
-            if folder != nil || inbox, case .pins(let ids) = value {
-                return store.dropSelection(ids, into: folder)
-            }
-            guard folder != nil || inbox, case let .pin(id) = value,
-                  let clip = store.clips.first(where: { $0.id == id }) else { return false }
+        if folder != nil || inbox {
+            button.modifier(CollectionDropSurface(store: store, importFiles: folder.flatMap { folder in
+                importDrop.map { importer in { importer($0, folder) } }
+            }, accept: { acceptChipDrop($0, into: folder) }))
+        } else {
+            button
+        }
+    }
+
+    private func acceptChipDrop(_ values: [CollectionDrag], into folder: String?) -> Bool {
+        guard let value = values.first else { return false }
+        if let folder, !store.folders.contains(folder) { return false }
+        if let folder, values.count == 1, case let .collection(source) = value,
+           let order = CollectionTree.moving(source, onto: folder, in: store.folders) {
+            Task { await store.saveCollections(order) }
+            return true
+        }
+        if values.count == 1, case let .pin(id) = value,
+           let clip = store.clips.first(where: { $0.id == id }) {
             Task { await store.moveClip(clip, toFolder: folder) }
             return true
         }
+        guard let ids = CollectionDrag.combinedPinIDs(values) else { return false }
+        return store.dropSelection(ids, into: folder)
     }
 
     public var body: some View {
@@ -228,6 +237,60 @@ extension Clip {
         if trashedAt != nil {
             trashedAt = nil
             isArchived = false
+        }
+    }
+}
+
+struct CollectionDropSurface: ViewModifier {
+    let store: ClipStore
+    let importFiles: (([NSItemProvider]) -> Bool)?
+    let accept: ([CollectionDrag]) -> Bool
+    @State private var targeted = false
+
+    func body(content: Content) -> some View {
+        dropTarget(content)
+            .overlay {
+                if targeted {
+                    RoundedRectangle(cornerRadius: 8).strokeBorder(Color.accentColor, lineWidth: 2)
+                        .allowsHitTesting(false)
+                }
+            }
+    }
+
+    @ViewBuilder private func dropTarget(_ content: Content) -> some View {
+        if let importFiles {
+            content.onDrop(of: [CollectionDrag.contentType, .folder, .image, .fileURL, .url, .text, .data],
+                           isTargeted: $targeted) { providers in
+                let internalProviders = providers.filter {
+                    $0.hasItemConformingToTypeIdentifier(CollectionDrag.contentType.identifier)
+                }
+                guard !internalProviders.isEmpty else { return importFiles(providers) }
+                guard store.isUnlocked, let root = store.vaultStatus?.vaultURL else { return false }
+                let count = internalProviders.count
+                let (results, channel) = AsyncStream<CollectionDrag?>.makeStream()
+                for provider in internalProviders {
+                    _ = provider.loadTransferable(type: CollectionDrag.self) { result in
+                        channel.yield(try? result.get())
+                    }
+                }
+                Task { @MainActor in
+                    var remaining = count
+                    var values = [CollectionDrag]()
+                    for await value in results {
+                        if let value { values.append(value) }
+                        remaining -= 1
+                        if remaining == 0 { break }
+                    }
+                    channel.finish()
+                    if values.count == count, store.isUnlocked, store.vaultStatus?.vaultURL == root {
+                        _ = accept(values)
+                    }
+                }
+                return true
+            }
+        } else {
+            content.dropDestination(for: CollectionDrag.self) { values, _ in accept(values) }
+                isTargeted: { targeted = $0 }
         }
     }
 }

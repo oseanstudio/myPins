@@ -322,6 +322,7 @@ public struct PinGallery<Card: View>: View {
     let mode: GalleryViewMode
     let size: Double
     private let navigationAnchor: UUID?
+    private let importDrop: (([NSItemProvider], String) -> Bool)?
     let card: (Clip, PinThumbnail) -> Card
     @AppStorage("galleryGap") private var gap = 10.0
     @AppStorage("gallerySurface") private var surface = 0
@@ -343,11 +344,13 @@ public struct PinGallery<Card: View>: View {
     @State private var scrolling = false
 
     public init(store: ClipStore, mode: GalleryViewMode, size: Double, navigationAnchor: UUID? = nil,
+                importDrop: (([NSItemProvider], String) -> Bool)? = nil,
                 @ViewBuilder card: @escaping (Clip, PinThumbnail) -> Card) {
         self.store = store
         self.mode = mode
         self.size = size
         self.navigationAnchor = navigationAnchor
+        self.importDrop = importDrop
         self.card = card
     }
 
@@ -382,6 +385,14 @@ public struct PinGallery<Card: View>: View {
                 let provider = NSItemProvider()
                 provider.register(CollectionDrag.pins(store.selection))
                 return provider
+            } preview: {
+                Label(selected && store.selection.count > 1 ? "\(store.selection.count) Pins" : clip.displayTitle,
+                      systemImage: selected && store.selection.count > 1 ? "square.stack" : "pin")
+                    .lineLimit(1)
+                    .frame(maxWidth: 150)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .background(.regularMaterial, in: Capsule())
             }
         }
         #else
@@ -482,8 +493,8 @@ public struct PinGallery<Card: View>: View {
             let keys = groups.keys.sorted()
             ScrollViewReader { proxy in
             ScrollView {
-                if mode != .list && !store.selecting && store.hasGalleryGroups {
-                    GalleryGroups(store: store, size: size, spacing: gap)
+                if mode != .list && store.hasGalleryGroups {
+                    GalleryGroups(store: store, size: size, spacing: gap, importDrop: importDrop)
                 }
                 VStack(spacing: 0) {
                 if columns {

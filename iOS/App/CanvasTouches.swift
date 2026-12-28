@@ -23,6 +23,7 @@ struct CanvasTouches: UIViewRepresentable {
             view.addGestureRecognizer(pan)
         }
         let pinch = UIPinchGestureRecognizer(target: owner, action: #selector(Coordinator.pinched(_:)))
+        pinch.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
         pinch.delegate = owner
         view.addGestureRecognizer(pinch)
         return view
@@ -66,6 +67,10 @@ struct CanvasTouches: UIViewRepresentable {
                 active = nil
             default: break
             }
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            active?.allowedTouchTypes.first?.intValue != UITouch.TouchType.pencil.rawValue
         }
 
         @objc func pinched(_ sender: UIPinchGestureRecognizer) {

@@ -41,6 +41,7 @@ struct GalleryGroups: View {
     @ObservedObject var store: ClipStore
     let size: CGFloat
     let spacing: CGFloat
+    let importDrop: (([NSItemProvider], String) -> Bool)?
 
     private struct Card: Identifiable {
         let id: String
@@ -84,58 +85,80 @@ struct GalleryGroups: View {
         }
     }
 
+    @ViewBuilder
+    private func collectionDrop(_ card: Card, @ViewBuilder content: () -> some View) -> some View {
+        if card.collection {
+            content().modifier(CollectionDropSurface(store: store, importFiles: importDrop.map { importer in
+                { importer($0, card.id) }
+            }, accept: { values in
+                guard store.folders.contains(card.id) else { return false }
+                if values.count == 1, case .pin(let id) = values[0],
+                   let pin = store.clips.first(where: { $0.id == id }) {
+                    Task { await store.moveClip(pin, toFolder: card.id) }
+                    return true
+                }
+                guard let ids = CollectionDrag.combinedPinIDs(values) else { return false }
+                return store.dropSelection(ids, into: card.id)
+            }))
+        } else {
+            content()
+        }
+    }
+
     var body: some View {
         let width = max(104, size)
         LazyVGrid(columns: [GridItem(.adaptive(minimum: width, maximum: max(140, width * 1.45)), spacing: spacing)],
                   alignment: .leading, spacing: spacing) {
             ForEach(cards, id: \.key) { item in
-                Button {
-                    if item.collection { store.openGalleryCollection(item.id) }
-                    else { store.showStack(store.stackPath + [item.id]) }
-                } label: {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Group {
-                            if item.covers.isEmpty {
-                                Image(systemName: item.collection ? "folder" : "square.stack").font(.title2)
-                            } else {
-                                GeometryReader { geometry in
-                                    let width = max(1, (geometry.size.width - 2) / 2)
-                                    let height = max(1, (geometry.size.height - 2) / 2)
-                                    VStack(spacing: 2) {
-                                        ForEach(0..<2) { row in
-                                            HStack(spacing: 2) {
-                                                ForEach(0..<2) { column in
-                                                    let index = row * 2 + column
-                                                    Group {
-                                                        if item.covers.indices.contains(index) {
-                                                            PinThumbnail(store: store, clip: item.covers[index])
-                                                        } else { Color.secondary.opacity(0.10) }
+                collectionDrop(item) {
+                    Button {
+                        if item.collection { store.openGalleryCollection(item.id) }
+                        else { store.showStack(store.stackPath + [item.id]) }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Group {
+                                if item.covers.isEmpty {
+                                    Image(systemName: item.collection ? "folder" : "square.stack").font(.title2)
+                                } else {
+                                    GeometryReader { geometry in
+                                        let width = max(1, (geometry.size.width - 2) / 2)
+                                        let height = max(1, (geometry.size.height - 2) / 2)
+                                        VStack(spacing: 2) {
+                                            ForEach(0..<2) { row in
+                                                HStack(spacing: 2) {
+                                                    ForEach(0..<2) { column in
+                                                        let index = row * 2 + column
+                                                        Group {
+                                                            if item.covers.indices.contains(index) {
+                                                                PinThumbnail(store: store, clip: item.covers[index])
+                                                            } else { Color.secondary.opacity(0.10) }
+                                                        }
+                                                        .frame(width: width, height: height)
+                                                        .clipped()
                                                     }
-                                                    .frame(width: width, height: height)
-                                                    .clipped()
                                                 }
                                             }
                                         }
                                     }
                                 }
                             }
+                            .frame(maxWidth: .infinity).frame(height: width * 0.62)
+                            .background(.quaternary, in: RoundedRectangle(cornerRadius: 8)).clipped()
+                            HStack(spacing: 5) {
+                                Image(systemName: item.collection ? "folder" : "square.stack")
+                                Text(item.title).lineLimit(1)
+                                Spacer(minLength: 0)
+                                Text(item.count, format: .number).foregroundStyle(.secondary).monospacedDigit()
+                            }
+                            .font(.caption)
                         }
-                        .frame(maxWidth: .infinity).frame(height: width * 0.62)
-                        .background(.quaternary, in: RoundedRectangle(cornerRadius: 8)).clipped()
-                        HStack(spacing: 5) {
-                            Image(systemName: item.collection ? "folder" : "square.stack")
-                            Text(item.title).lineLimit(1)
-                            Spacer(minLength: 0)
-                            Text(item.count, format: .number).foregroundStyle(.secondary).monospacedDigit()
-                        }
-                        .font(.caption)
+                        .padding(5)
+                        .contentShape(Rectangle())
                     }
-                    .padding(5)
-                    .contentShape(Rectangle())
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text(item.title))
+                    .accessibilityValue(Text(item.count, format: .number))
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text(item.title))
-                .accessibilityValue(Text(item.count, format: .number))
             }
         }
         .padding(10)

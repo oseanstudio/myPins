@@ -89,11 +89,14 @@ extension EncryptedVault {
             }
             if !changes.isEmpty { try saveBoard(layout, changes: changes) }
         }
-        let strokes = try await source.loadInk()
-        if !strokes.isEmpty {
-            let existing = Set(try loadInk().map(\.id))
-            let missing = strokes.filter { !existing.contains($0.id) }
-            if !missing.isEmpty { try saveInk(InkEdit(added: missing, erased: [])) }
+        let ink = try await source.scanInkEdits()
+        if ink.downloadsPending {
+            guard allowPartial else { throw CocoaError(.fileReadNoSuchFile) }
+            complete = false
+        }
+        _ = try scanInkEdits()
+        for edit in ink.edits where !containsInkEdit(edit.id) {
+            try saveInk(edit)
         }
         return complete
     }

@@ -204,40 +204,6 @@ public struct LibrarySidebar: View {
         }
     }
 
-    @ViewBuilder
-    private func collectionDropSurface(_ row: some View, path: String) -> some View {
-        if let importDrop {
-            row.onDrop(of: [CollectionDrag.contentType, .folder, .image, .fileURL, .url, .text, .data],
-                       isTargeted: nil) { providers in
-                let internalProviders = providers.filter {
-                    $0.hasItemConformingToTypeIdentifier(CollectionDrag.contentType.identifier)
-                }
-                guard !internalProviders.isEmpty else { return importDrop(providers, path) }
-                let count = internalProviders.count
-                let (results, channel) = AsyncStream<CollectionDrag?>.makeStream()
-                for provider in internalProviders {
-                    _ = provider.loadTransferable(type: CollectionDrag.self) { result in
-                        channel.yield(try? result.get())
-                    }
-                }
-                Task { @MainActor in
-                    var remaining = count
-                    var values = [CollectionDrag]()
-                    for await value in results {
-                        if let value { values.append(value) }
-                        remaining -= 1
-                        if remaining == 0 { break }
-                    }
-                    channel.finish()
-                    if values.count == count { _ = accept(values, at: path) }
-                }
-                return true
-            }
-        } else {
-            row.dropDestination(for: CollectionDrag.self) { values, _ in accept(values, at: path) }
-        }
-    }
-
     private func row(_ path: String, branch: Bool) -> some View {
         let selected = store.folderSelection.contains(path)
         let sources: Set<String> = selected ? store.folderSelection : [path]
@@ -266,7 +232,9 @@ public struct LibrarySidebar: View {
         .contentShape(Rectangle())
         .contextMenu { actions(sources) }
         .draggable(CollectionDrag.folders(sources))
-        return collectionDropSurface(surface, path: path)
+        return surface.modifier(CollectionDropSurface(store: store, importFiles: importDrop.map { importer in
+            { importer($0, path) }
+        }, accept: { accept($0, at: path) }))
         .overlay(alignment: .top) {
             Color.clear.frame(height: 5).contentShape(Rectangle())
                 .dropDestination(for: CollectionDrag.self) { values, _ in accept(values, at: path, before: true) }

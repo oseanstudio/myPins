@@ -528,18 +528,29 @@ public actor EncryptedVault {
         inkCache[edit.id] = edit
     }
 
+    func containsInkEdit(_ id: UUID) -> Bool {
+        inkCache[id] != nil
+    }
+
     func loadInk() throws -> [InkStroke] {
+        InkEdit.visible(try scanInkEdits().edits)
+    }
+
+    func scanInkEdits() throws -> (edits: [InkEdit], downloadsPending: Bool) {
         guard let masterKey else { throw EncryptedVaultError.vaultLocked }
-        guard fileManager.fileExists(atPath: inkDirectory.path) else { return [] }
+        guard fileManager.fileExists(atPath: inkDirectory.path) else { return ([], false) }
+        var downloadsPending = false
         for url in try files.files(in: inkDirectory) {
             let name = url.lastPathComponent
             if name.hasPrefix("."), name.hasSuffix(".ink.enc.icloud") {
+                downloadsPending = true
                 try? triggerUbiquitousDownloadIfNeeded(at: inkDirectory.appendingPathComponent(String(name.dropFirst().dropLast(7))))
                 continue
             }
             guard name.hasSuffix(".ink.enc"), let id = UUID(uuidString: String(name.dropLast(8))),
                   inkCache[id] == nil else { continue }
             if (try? url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey]).ubiquitousItemDownloadingStatus) == .notDownloaded {
+                downloadsPending = true
                 try fileManager.startDownloadingUbiquitousItem(at: url)
                 continue
             }
@@ -548,7 +559,7 @@ public actor EncryptedVault {
             guard edit.id == id else { throw CocoaError(.fileReadCorruptFile) }
             inkCache[id] = edit
         }
-        return InkEdit.visible(Array(inkCache.values))
+        return (Array(inkCache.values), downloadsPending)
     }
 
     private var searchesURL: URL { vaultURL.appendingPathComponent("searches.enc") }

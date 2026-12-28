@@ -1351,6 +1351,29 @@ final class MyPinsCoreTests: XCTestCase {
         }
     }
 
+    func testDeviceImportPreservesInkPressureAndPropagatesErasures() async throws {
+        let source = try EncryptedVault(vaultURL: makeTempDir(), keyStore: MemoryKeyStore())
+        let destination = try EncryptedVault(vaultURL: makeTempDir(), keyStore: MemoryKeyStore())
+        var pencil = InkStroke(pigment: .violet)
+        pencil.append(CGPoint(x: -25, y: 40), width: 1.4)
+        pencil.append(CGPoint(x: 20, y: 95), width: 5.6)
+        try await source.saveInk(InkEdit(added: [pencil], erased: []))
+        try await destination.importDeviceLibrary(from: source)
+        let copied = try await destination.loadInk()
+        XCTAssertEqual(copied, [pencil])
+
+        var independent = InkStroke(pigment: .orange)
+        independent.append(.zero, width: 3)
+        try await destination.saveInk(InkEdit(added: [independent], erased: []))
+        try await source.saveInk(InkEdit(added: [], erased: [pencil.id]))
+        try await destination.importDeviceLibrary(from: source)
+        try await destination.importDeviceLibrary(from: source)
+        let merged = try await destination.loadInk()
+        XCTAssertEqual(merged, [independent])
+        let journal = try await destination.scanInkEdits()
+        XCTAssertEqual(journal.edits.count, 3)
+    }
+
     func testInkMergesOutOfOrderAndFramesAnEmptyCanvas() {
         var line = InkStroke(pigment: .red)
         line.append(CGPoint(x: -400, y: 80), width: 2)

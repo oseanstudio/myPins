@@ -15,7 +15,6 @@ struct InkSurface: UIViewRepresentable {
     final class Surface: UIView, UIGestureRecognizerDelegate {
         var input: InkSurface
         private weak var active: UITouch?
-        private var navigating = false
         private let movement = UIPanGestureRecognizer()
         private let magnification = UIPinchGestureRecognizer()
 
@@ -25,7 +24,11 @@ struct InkSurface: UIViewRepresentable {
             isMultipleTouchEnabled = true
             backgroundColor = .clear
             movement.addTarget(self, action: #selector(moveBoard(_:)))
-            movement.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+            let fingers = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+            movement.allowedTouchTypes = fingers
+            magnification.allowedTouchTypes = fingers
+            movement.cancelsTouchesInView = false
+            magnification.cancelsTouchesInView = false
             movement.minimumNumberOfTouches = input.finger ? 2 : 1
             movement.maximumNumberOfTouches = input.finger ? 2 : 1
             magnification.addTarget(self, action: #selector(zoomBoard(_:)))
@@ -43,36 +46,46 @@ struct InkSurface: UIViewRepresentable {
                 || (gestureRecognizer === magnification && otherGestureRecognizer === movement)
         }
 
+        private func isNavigating(_ gesture: UIGestureRecognizer) -> Bool {
+            gesture.state == .began || gesture.state == .changed
+        }
+
+        override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            active?.type != .pencil
+        }
+
+        private func cancelFingerStroke() {
+            guard active?.type == .direct else { return }
+            active = nil
+            input.finish(false)
+        }
+
         @objc private func moveBoard(_ sender: UIPanGestureRecognizer) {
-            guard active?.type != .pencil else { return }
-            navigating = sender.state == .began || sender.state == .changed
-            if navigating {
-                input.pan(sender.translation(in: self))
-                sender.setTranslation(.zero, in: self)
-            }
+            guard isNavigating(sender), active?.type != .pencil else { return }
+            cancelFingerStroke()
+            input.pan(sender.translation(in: self))
+            sender.setTranslation(.zero, in: self)
         }
 
         @objc private func zoomBoard(_ sender: UIPinchGestureRecognizer) {
-            guard active?.type != .pencil else { return }
-            navigating = sender.state == .began || sender.state == .changed
-            if navigating {
-                input.zoom(sender.scale, sender.location(in: self))
-                sender.scale = 1
-            }
+            guard isNavigating(sender), active?.type != .pencil else { return }
+            cancelFingerStroke()
+            input.zoom(sender.scale, sender.location(in: self))
+            sender.scale = 1
         }
 
         override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-            guard !navigating else { return }
             if let pencil = touches.first(where: { $0.type == .pencil }) {
-                if active != nil { input.finish(false) }
+                cancelFingerStroke()
+                guard active == nil else { return }
                 active = pencil
             } else if input.finger, active?.type != .pencil {
-                guard event?.allTouches?.filter({ $0.type == .direct }).count == 1 else {
-                    active = nil
-                    input.finish(false)
+                guard !isNavigating(movement), !isNavigating(magnification),
+                      event?.allTouches?.filter({ $0.type == .direct }).count == 1 else {
+                    cancelFingerStroke()
                     return
                 }
-                active = touches.first
+                active = touches.first(where: { $0.type == .direct })
             }
             if let active, touches.contains(active) { emit(active) }
         }

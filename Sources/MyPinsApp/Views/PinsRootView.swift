@@ -304,7 +304,11 @@ struct PinsRootView: View {
                 Divider()
             }
             searchAndFilterSection
-            if !isCompact && !navigation.showCanvas { CollectionBar(store: store) { navigation.selectedClip = $0 } }
+            if !isCompact && !navigation.showCanvas {
+                CollectionBar(store: store, importDrop: { acceptCaptureDrop($0, into: $1) }) {
+                    navigation.selectedClip = $0
+                }
+            }
             Divider()
             if navigation.showCanvas {
                 PinCanvasView(store: store) { navigation.selectedClip = $0 }
@@ -645,7 +649,8 @@ struct PinsRootView: View {
                     if overview && store.searchQuery.isEmpty && store.selectedFilter == .all && store.selectedFolder == nil {
                         LibraryOverview(store: store) { navigation.selectedClip = $0 }.padding(.horizontal, 12)
                     }
-                    PinGallery(store: store, mode: mode, size: thumbnailSize, navigationAnchor: navigation.browseAnchor) { clip, thumbnail in
+                    PinGallery(store: store, mode: mode, size: thumbnailSize, navigationAnchor: navigation.browseAnchor,
+                               importDrop: { acceptCaptureDrop($0, into: $1) }) { clip, thumbnail in
                         if mode == .list {
                             ClipRowView(store: store, clip: clip, isCompact: true,
                                         onSelect: { navigation.selectedClip = clip },
