@@ -635,3 +635,6 @@
 "Open With…" = "打开方式…";
 "Could Not Open File" = "无法打开文件";
 "This file is currently unavailable." = "此文件当前不可用。";
+"Set as Desktop Picture" = "设为桌面图片";
+"Could Not Set Desktop Picture" = "无法设置桌面图片";
+"One or more displays could not be restored." = "无法恢复一个或多个显示器。";

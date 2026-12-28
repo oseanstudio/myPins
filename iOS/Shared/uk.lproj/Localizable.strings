@@ -635,3 +635,6 @@
 "Open With…" = "Відкрити за допомогою…";
 "Could Not Open File" = "Не вдалося відкрити файл";
 "This file is currently unavailable." = "Цей файл зараз недоступний.";
+"Set as Desktop Picture" = "Встановити тлом стільниці";
+"Could Not Set Desktop Picture" = "Не вдалося встановити тло стільниці";
+"One or more displays could not be restored." = "Не вдалося відновити один або кілька дисплеїв.";

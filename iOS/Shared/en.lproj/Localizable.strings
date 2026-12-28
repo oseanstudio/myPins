@@ -635,3 +635,6 @@
 "Open With…" = "Open With…";
 "Could Not Open File" = "Could Not Open File";
 "This file is currently unavailable." = "This file is currently unavailable.";
+"Set as Desktop Picture" = "Set as Desktop Picture";
+"Could Not Set Desktop Picture" = "Could Not Set Desktop Picture";
+"One or more displays could not be restored." = "One or more displays could not be restored.";

@@ -1,4 +1,4 @@
-# Atlas workflow coverage in myPins 0.6.51
+# Atlas workflow coverage in myPins 0.6.52
 
 This is a release checklist for the [Atlas feature overview](https://atlasformac.com/) and [release notes](https://atlasformac.com/release-notes). See the [myPins guide](setup.md) for controls and setup.
 
@@ -82,7 +82,7 @@ Mac gallery videos pause when myPins leaves the foreground. Previously playing p
 
 Expand a version in Version History to read its release notes in myPins. On Mac, each older compatible stable version has a rollback control. It uses the same installer verification and confirmation as Roll Back and respects the current library's compatibility floor.
 
-On Mac, a pin's More menu can open its first supported attachment in the default or a chosen app. myPins opens a temporary copy.
+On Mac, a pin's More menu can open its first supported attachment in the default or a chosen app. myPins opens a temporary copy. For an image, Set as Desktop Picture gives macOS a dedicated copy for the connected displays. Applying it requires the gallery menu action, and the original pin stays in the vault.
 
 On Mac, Escape closes settings or a pin, clears the gallery selection, or goes up a stack or collection before leaving full screen. Left and right step between open pins when the active control leaves those keys available. Closing a pin clears the selection and remembers the gallery position for the arrow keys. Window → Fill and Window → Center use the current display.
 

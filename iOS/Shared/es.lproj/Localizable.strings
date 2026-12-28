@@ -635,3 +635,6 @@
 "Open With…" = "Abrir con…";
 "Could Not Open File" = "No se pudo abrir el archivo";
 "This file is currently unavailable." = "Este archivo no está disponible en este momento.";
+"Set as Desktop Picture" = "Usar como fondo de escritorio";
+"Could Not Set Desktop Picture" = "No se pudo establecer el fondo de escritorio";
+"One or more displays could not be restored." = "No se pudieron restaurar una o más pantallas.";

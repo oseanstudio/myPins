@@ -87,6 +87,7 @@ private struct PinFolderMenu: ViewModifier {
     @State private var transfer: [Clip]?
     @State private var captureWebsite = false
     @State private var openAttachmentError: String?
+    @State private var desktopPictureError: String?
 
     private func copy(_ text: String) {
         NSPasteboard.general.clearContents()
@@ -112,6 +113,14 @@ private struct PinFolderMenu: ViewModifier {
             } message: {
                 Text(verbatim: openAttachmentError ?? "")
             }
+            .alert("Could Not Set Desktop Picture", isPresented: Binding(
+                get: { desktopPictureError != nil },
+                set: { if !$0 { desktopPictureError = nil } }
+            )) {
+                Button("Done", role: .cancel) { desktopPictureError = nil }
+            } message: {
+                Text(verbatim: desktopPictureError ?? "")
+            }
             .contextMenu {
                 DownloadButton(store: store, media: clip.media)
                 if let url = BasicClipsShortcut.webURL(for: clip) {
@@ -129,6 +138,7 @@ private struct PinFolderMenu: ViewModifier {
                         ShareLink(item: url) { Text("Share Link") }
                     }
                     OpenAttachment(store: store, media: clip.media.first) { openAttachmentError = $0 }
+                    DesktopWallpaper(store: store, media: clip.media.first { $0.kind == .image }) { desktopPictureError = $0 }
                     RotationActions(store: store, pins: store.transferSelection(for: clip))
                     LinkCardMenu(clip: clip, store: store, capture: $captureWebsite)
                     if !clip.media.isEmpty {

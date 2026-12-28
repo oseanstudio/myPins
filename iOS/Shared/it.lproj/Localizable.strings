@@ -635,3 +635,6 @@
 "Open With…" = "Apri con…";
 "Could Not Open File" = "Impossibile aprire il file";
 "This file is currently unavailable." = "Questo file non è al momento disponibile.";
+"Set as Desktop Picture" = "Imposta come sfondo della scrivania";
+"Could Not Set Desktop Picture" = "Impossibile impostare lo sfondo della scrivania";
+"One or more displays could not be restored." = "Non è stato possibile ripristinare uno o più schermi.";

@@ -635,3 +635,6 @@
 "Open With…" = "このアプリケーションで開く…";
 "Could Not Open File" = "ファイルを開けませんでした";
 "This file is currently unavailable." = "このファイルは現在利用できません。";
+"Set as Desktop Picture" = "デスクトップピクチャに設定";
+"Could Not Set Desktop Picture" = "デスクトップピクチャを設定できませんでした";
+"One or more displays could not be restored." = "一部のディスプレイを復元できませんでした。";
