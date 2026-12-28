@@ -1387,6 +1387,24 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(LibraryFilterPreset.image.toggled(in: "TYPE:%69mage Ink"), "Ink")
     }
 
+    @MainActor
+    func testChangingLibrariesDoesNotCarryOverSearchTextOrHistory() async throws {
+        let store = try ClipStore(appSupportDirectory: makeTempDir(), keyStore: MemoryKeyStore())
+        await store.refreshStateFromVault()
+        let original = try XCTUnwrap(store.vaultStatus?.vaultURL)
+        store.searchQuery = "Studio lighting"
+        await store.recordSearch(store.searchQuery)
+
+        try store.openVault(at: makeTempDir())
+        await store.refreshStateFromVault()
+        XCTAssertEqual(store.searchQuery, "")
+        XCTAssertTrue(store.recentSearches.isEmpty)
+
+        try store.openVault(at: original)
+        await store.refreshStateFromVault()
+        XCTAssertEqual(store.recentSearches, ["Studio lighting"])
+    }
+
     func testRecentSearchesKeepThreeEncryptedQueriesAcrossReopen() async throws {
         let root = try makeTempDir()
         let record = try makeTempDir().appendingPathComponent("history.enc")

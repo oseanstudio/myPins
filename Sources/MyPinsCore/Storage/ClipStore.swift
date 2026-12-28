@@ -509,6 +509,7 @@ public final class ClipStore: ObservableObject {
         folders = []
         searches = [:]
         recentSearches = []
+        searchQuery = ""
         selectedFolder = nil
         history = LibraryHistory()
         tagFolders = TagFolders()
@@ -611,6 +612,7 @@ public final class ClipStore: ObservableObject {
             self.folders = []
             self.searches = [:]
             self.recentSearches = []
+            self.searchQuery = ""
             self.selectedFolder = nil
             let status = await vault.status(clipCount: 0, lastSyncedAt: nil)
             guard self.vault === vault else { return }
