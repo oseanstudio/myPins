@@ -1,4 +1,4 @@
-# Atlas workflow coverage in myPins 0.6.54
+# Atlas workflow coverage in myPins 0.6.55
 
 This is a release checklist for the [Atlas feature overview](https://atlasformac.com/) and [release notes](https://atlasformac.com/release-notes). See the [myPins guide](setup.md) for controls and setup.
 
@@ -116,7 +116,7 @@ Use a disposable test library and two devices signed into the same iCloud accoun
 4. Change a title on Mac and a different field on iPhone. After both updates appear, undo the title change and check that the phone edit survives.
 5. Preview an attachment in Gallery, Infinity and Canvas. Close the preview and lock the vault. Verify the preview no longer shows library content.
 
-## Changes on main after 0.6.54
+## Preview and trash controls
 
 On Mac, Delete moves an open pin to Trash using the library’s confirmation setting. After the move, myPins opens the next pin, or the previous pin if it was the last one. Delete stays with text fields while you type.
 
