@@ -47,12 +47,19 @@ struct EndlessGallery<Card: View>: View {
     let gap: Double
     let card: (Clip, PinThumbnail) -> Card
     @Binding var hovered: UUID?
+    @AppStorage("rememberGalleryPosition") private var rememberPosition = true
     @State private var pan = CGSize.zero
     @GestureState private var drag = CGSize.zero
     @State private var scale = 1.0
     @GestureState private var pinch: MagnifyGesture.Value?
 
+    private func remember(in scope: GalleryScope) {
+        guard rememberPosition, store.galleryScope == scope else { return }
+        store.galleryMemory.rememberInfinity(.init(pan: pan, scale: scale), in: scope)
+    }
+
     var body: some View {
+        let scope = store.galleryScope
         GeometryReader { geo in
             let location: (UnitPoint) -> CGPoint = { anchor in
                 CGPoint(x: anchor.x * geo.size.width, y: anchor.y * geo.size.height)
@@ -76,12 +83,22 @@ struct EndlessGallery<Card: View>: View {
                 }
             }
             .contentShape(Rectangle()).clipped()
+            .onChange(of: scope, initial: true) { _, scope in
+                if !rememberPosition { store.galleryMemory.clear() }
+                let viewport = store.galleryMemory.infinityViewport(in: scope)
+                pan = viewport.pan
+                scale = viewport.scale
+            }
+            .onChange(of: rememberPosition) { _, enabled in
+                if !enabled { store.galleryMemory.clear() }
+            }
             .onChange(of: store.collectionReveal, initial: true) { _, id in
                 guard let id, let index = clips.firstIndex(where: { $0.id == id }) else { return }
                 let columns = clips.count == 2 ? 1 : Int(ceil(sqrt(Double(clips.count))))
-                let pitch = base + gap
+                let pitch = min(680, max(80, size * scale)) + gap
                 pan = CGSize(width: geo.size.width / 2 - (CGFloat(index % columns) + 0.5) * pitch,
                              height: geo.size.height / 2 - (CGFloat(index / columns) + 0.5) * pitch)
+                remember(in: scope)
                 store.didRevealInCollection(id)
             }
             .simultaneousGesture(DragGesture(minimumDistance: 7)
@@ -89,6 +106,7 @@ struct EndlessGallery<Card: View>: View {
                 .onEnded { value in
                     pan.width += value.translation.width
                     pan.height += value.translation.height
+                    remember(in: scope)
                 })
             .simultaneousGesture(MagnifyGesture()
                 .updating($pinch) { value, state, _ in state = value }
@@ -96,17 +114,23 @@ struct EndlessGallery<Card: View>: View {
                     let next = min(680, max(80, base * value.magnification))
                     pan = EndlessTile.zoomOffset(pan, anchor: location(value.startAnchor), from: base + gap, to: next + gap)
                     scale = next / max(1, size)
+                    remember(in: scope)
                 })
             #if os(macOS)
             .overlay {
                 GalleryWheel { delta in
                     pan.width += delta.width
                     pan.height += delta.height
+                    remember(in: scope)
                 }
             }
             #endif
             .overlay(alignment: .bottomTrailing) {
-                Button("Reset view", systemImage: "scope") { pan = .zero; scale = 1 }
+                Button("Reset view", systemImage: "scope") {
+                    pan = .zero
+                    scale = 1
+                    remember(in: scope)
+                }
                     .labelStyle(.iconOnly).buttonStyle(.bordered).padding()
             }
         }

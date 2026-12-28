@@ -114,11 +114,13 @@ Shuffle temporarily rearranges results. Reset Shuffle returns to the saved sort.
 
 Enable Ask Before Moving to Trash for an extra confirmation on single and batch moves. On iPhone hold a pin to move it to Trash or restore it. Details & Tools can copy its myPins link or attachment filename.
 
-## Live assistant tools on main
+## Follow-up workflows on main
 
 An authorized Mac session can open a collection, select pins in the current gallery, read visible canvas placements and arrange ungrouped cards. Runtime checks reject missing collections, hidden pins and revoked credentials. A session can view a bounded JPEG of an already downloaded image. The preview strips the original metadata and leaves the original file in the vault.
 
 Date Created uses the photo's original camera timestamp for pasted images. The background indexer can update the date of downloaded older photos while preserving their existing OCR and tags. Cloud-only originals wait until the file is available.
+
+Infinity remembers pan and zoom for each collection or search when Remember Scroll Position is enabled. Reset view clears the current viewport. The positions stay in memory and clear when the library locks.
 
 ## Device acceptance
 

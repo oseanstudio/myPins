@@ -12,6 +12,13 @@ struct GalleryScope: Hashable, Sendable {
 @MainActor final class GalleryMemory {
     private var offsets = [GalleryScope: UUID]()
     private var order = [GalleryScope]()
+    private var infinity = [GalleryScope: InfinityViewport]()
+    private var infinityOrder = [GalleryScope]()
+
+    struct InfinityViewport: Equatable {
+        var pan = CGSize.zero
+        var scale: CGFloat = 1
+    }
 
     func remember(_ id: UUID, in scope: GalleryScope) {
         guard offsets[scope] != id else { return }
@@ -28,7 +35,26 @@ struct GalleryScope: Hashable, Sendable {
         return id
     }
 
-    func clear() { offsets.removeAll(); order.removeAll() }
+    func rememberInfinity(_ viewport: InfinityViewport, in scope: GalleryScope) {
+        guard infinity[scope] != viewport else { return }
+        if infinityOrder.last != scope {
+            infinityOrder.removeAll { $0 == scope }
+            infinityOrder.append(scope)
+            if infinityOrder.count > 128 { infinity.removeValue(forKey: infinityOrder.removeFirst()) }
+        }
+        infinity[scope] = viewport
+    }
+
+    func infinityViewport(in scope: GalleryScope) -> InfinityViewport {
+        infinity[scope] ?? InfinityViewport()
+    }
+
+    func clear() {
+        offsets.removeAll()
+        order.removeAll()
+        infinity.removeAll()
+        infinityOrder.removeAll()
+    }
 }
 
 struct VisibleAnchor: Equatable, Sendable {

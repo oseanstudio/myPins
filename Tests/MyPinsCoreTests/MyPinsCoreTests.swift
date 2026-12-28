@@ -1051,6 +1051,15 @@ final class MyPinsCoreTests: XCTestCase {
     @MainActor
     func testGalleryMemoryAndMarqueeEdges() {
         let memory = GalleryMemory()
+        let viewport = GalleryMemory.InfinityViewport(pan: CGSize(width: 231, height: -28), scale: 1.35)
+        let references = GalleryScope(folders: ["References"])
+        let inbox = GalleryScope(filter: .inbox)
+        memory.rememberInfinity(viewport, in: references)
+        XCTAssertEqual(memory.infinityViewport(in: references), viewport)
+        XCTAssertEqual(memory.infinityViewport(in: inbox), .init())
+        memory.clear()
+        XCTAssertEqual(memory.infinityViewport(in: references), .init())
+
         let first = Clip(url: "https://example.org/a")
         let second = Clip(url: "https://example.org/b")
         let pins = [first,second]
