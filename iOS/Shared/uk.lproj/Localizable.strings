@@ -631,3 +631,7 @@
 "Ungroup Pins" = "Розгрупувати закріплення";
 "Group with Another Pin" = "Групувати з іншим закріпленням";
 "Tap another pin to group it" = "Торкніться іншого закріплення, щоб додати його до групи";
+"Open in Default App" = "Відкрити в типовій програмі";
+"Open With…" = "Відкрити за допомогою…";
+"Could Not Open File" = "Не вдалося відкрити файл";
+"This file is currently unavailable." = "Цей файл зараз недоступний.";

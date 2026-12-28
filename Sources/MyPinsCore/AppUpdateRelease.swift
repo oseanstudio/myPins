@@ -62,10 +62,18 @@ public enum AppUpdateError: LocalizedError {
 
 public struct AppReleaseHistoryPage: Sendable {
     public struct Entry: Identifiable, Sendable {
-        public let version: AppVersion
+        public var version: AppVersion { package.version }
         public let date: Date?
         public let notesURL: URL
+        public let notes: String?
         public var id: String { version.description }
+        fileprivate let package: AppUpdateRelease
+
+        public func rollback(before current: AppVersion, minimum: AppVersion) -> AppUpdateRelease? {
+            guard !package.mobile, !version.isBeta,
+                  version >= max(minimum, AppUpdateRelease.minimumRollbackVersion), version < current else { return nil }
+            return package
+        }
     }
 
     public let entries: [Entry]
@@ -86,7 +94,7 @@ public struct AppUpdateRelease: Sendable {
     public let version: AppVersion
     private let size: Int
     public let digest: String
-    private let mobile: Bool
+    fileprivate let mobile: Bool
     public static let mobileAsset = "myPins-iOS-LiveContainer.ipa"
 
     public var downloadURL: URL {
@@ -102,6 +110,7 @@ public struct AppUpdateRelease: Sendable {
         let prerelease: Bool
         let assets: [Asset]
         let published_at: String?
+        let body: String?
     }
 
     private struct Asset: Decodable {
@@ -173,10 +182,12 @@ public struct AppUpdateRelease: Sendable {
             guard !release.draft, release.tag_name.hasPrefix(prefix),
                   let version = AppVersion(String(release.tag_name.dropFirst(prefix.count))),
                   mobile ? !version.isBeta : (release.prerelease == version.isBeta && (!version.isBeta || includeBeta)),
-                  (try? validated(release, version: version, mobile: mobile)) != nil else { return nil }
+                  let package = try? validated(release, version: version, mobile: mobile) else { return nil }
             let notes = URL(string: "https://github.com/\(repository)/releases/tag/\(prefix)\(version)")!
+            let summary = release.body?.trimmingCharacters(in: .whitespacesAndNewlines)
             return AppReleaseHistoryPage.Entry(
-                version: version, date: release.published_at.flatMap { dates.date(from: $0) }, notesURL: notes
+                date: release.published_at.flatMap { dates.date(from: $0) }, notesURL: notes,
+                notes: summary.flatMap { $0.isEmpty ? nil : String($0.prefix(12_000)) }, package: package
             )
         }
         let hasMore = link?.contains("rel=\"next\"") == true

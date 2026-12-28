@@ -13,6 +13,12 @@ struct AppServicesSettingsView: View {
     @EnvironmentObject private var updater: AppUpdater
     @EnvironmentObject private var loginItem: LoginItem
 
+    private var rollbackMinimum: AppVersion? {
+        guard updater.supportsRollback, !updater.isBusy, !store.isBusy, !draft.isSaving else { return nil }
+        return store.hasSyncedCanvasGroups ? AppUpdateRelease.minimumGroupedCanvasRollbackVersion
+            : AppUpdateRelease.minimumRollbackVersion
+    }
+
     var body: some View {
         Section("General") {
             loginControls
@@ -34,7 +40,9 @@ struct AppServicesSettingsView: View {
                 set: { value in Task { await updater.setIncludesBeta(value) } }
             ))
             .disabled(updater.isBusy || updater.currentVersion == nil)
-            ReleaseHistoryButton(includeBeta: updater.includesBeta)
+            ReleaseHistoryButton(includeBeta: updater.includesBeta, rollbackMinimum: rollbackMinimum) { release in
+                Task { await updater.rollBack(to: release, whileIdle: store, draft: draft) }
+            }
             if updater.supportsRollback {
                 Button("Roll Back", systemImage: "arrow.uturn.backward") {
                     Task {

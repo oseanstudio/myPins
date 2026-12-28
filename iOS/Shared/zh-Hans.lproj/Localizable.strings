@@ -631,3 +631,7 @@
 "Ungroup Pins" = "取消图钉分组";
 "Group with Another Pin" = "与另一个图钉分组";
 "Tap another pin to group it" = "轻点另一个图钉以将其分组";
+"Open in Default App" = "在默认应用中打开";
+"Open With…" = "打开方式…";
+"Could Not Open File" = "无法打开文件";
+"This file is currently unavailable." = "此文件当前不可用。";

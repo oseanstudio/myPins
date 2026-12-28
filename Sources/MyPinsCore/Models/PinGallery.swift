@@ -2,12 +2,36 @@
 import SwiftUI
 #if os(macOS)
 import AppKit
+import CoreTransferable
 #endif
 import ImageIO
 import UniformTypeIdentifiers
 import AVFoundation
 import QuickLookThumbnailing
 import QuickLook
+
+#if os(macOS)
+struct GalleryDragFile: Sendable {
+    let filename: String
+    let type: UTType
+    let write: @MainActor @Sendable () async throws -> URL
+}
+
+struct GalleryDragItem: Transferable, Identifiable {
+    let id: UUID
+    let file: GalleryDragFile?
+
+    static var transferRepresentation: some TransferRepresentation {
+        ProxyRepresentation(exporting: { CollectionDrag.pin($0.id) })
+            .visibility(.ownProcess)
+        FileRepresentation(exportedContentType: .data) { item in
+            guard let file = item.file else { throw CocoaError(.fileNoSuchFile) }
+            return SentTransferredFile(try await file.write())
+        }
+        .exportingCondition { $0.file != nil }
+    }
+}
+#endif
 
 private struct PinPreview: ViewModifier {
     @ObservedObject var store: ClipStore
@@ -303,6 +327,9 @@ public struct PinGallery<Card: View>: View {
     @AppStorage("gallerySurface") private var surface = 0
     @AppStorage("galleryCaptions") private var captions = true
     @FocusState private var galleryFocused: Bool
+    #if os(macOS)
+    @Namespace private var dragScope
+    #endif
     @State private var inspector = false
     @State private var editor = false
     @State private var editField: PinEditor.Field?
@@ -324,11 +351,52 @@ public struct PinGallery<Card: View>: View {
         self.card = card
     }
 
+    @ViewBuilder
+    private func withBatchDrag(_ gallery: some View) -> some View {
+        #if os(macOS)
+        if #available(macOS 26, *) {
+            gallery
+                .dragContainer(for: GalleryDragItem.self, in: dragScope) { (ids: [UUID]) in
+                    let requested = Set(ids)
+                    return store.clips.filter { requested.contains($0.id) }.map { store.galleryDragItem(for: $0) }
+                }
+                .dragContainerSelection(Array(store.selection), containerNamespace: dragScope)
+        } else {
+            gallery
+        }
+        #else
+        gallery
+        #endif
+    }
+
+    @ViewBuilder
+    private func selectionDrag(_ tile: some View, clip: Clip, selected: Bool) -> some View {
+        #if os(macOS)
+        if #available(macOS 26, *), selected, store.selection.count > 1 {
+            tile.draggable(containerItemID: clip.id, containerNamespace: dragScope)
+        } else {
+            tile.onDrag {
+                guard selected, store.selection.count > 1 else {
+                    return store.galleryDragProvider(for: clip)
+                }
+                let provider = NSItemProvider()
+                provider.register(CollectionDrag.pins(store.selection))
+                return provider
+            }
+        }
+        #else
+        tile.draggable(selected ? CollectionDrag.pins(store.selection) : CollectionDrag.pin(clip.id)) {
+            Label(selected ? "\(store.selection.count) Pins" : clip.displayTitle, systemImage: "square.stack")
+                .padding(8).background(.regularMaterial, in: Capsule())
+        }
+        #endif
+    }
+
     public var body: some View {
         Group {
             if mode.available(for: store.clips.count) == .infinity && !store.selecting {
                 EndlessGallery(store: store, size: size, gap: gap, card: card, hovered: $hovered)
-            } else { standard }
+            } else { withBatchDrag(standard) }
         }
         .pinPreview($preview, store: store)
         .background {
@@ -526,7 +594,7 @@ public struct PinGallery<Card: View>: View {
             .overlay {
                 if store.selecting {
                     let selected = store.selection.contains(clip.id)
-                    Button {
+                    let tile = Button {
                         cursor = clip.id
                         galleryFocused = true
                         #if os(macOS)
@@ -554,21 +622,7 @@ public struct PinGallery<Card: View>: View {
                             }
                     }.buttonStyle(.plain).accessibilityLabel(clip.displayTitle)
                     .accessibilityAddTraits(selected ? .isSelected : [])
-                    #if os(macOS)
-                    .onDrag {
-                        guard selected, store.selection.count > 1 else {
-                            return store.galleryDragProvider(for: clip)
-                        }
-                        let provider = NSItemProvider()
-                        provider.register(CollectionDrag.pins(store.selection))
-                        return provider
-                    }
-                    #else
-                    .draggable(selected ? CollectionDrag.pins(store.selection) : CollectionDrag.pin(clip.id)) {
-                        Label(selected ? "\(store.selection.count) Pins" : clip.displayTitle, systemImage: "square.stack")
-                            .padding(8).background(.regularMaterial, in: Capsule())
-                    }
-                    #endif
+                    selectionDrag(tile, clip: clip, selected: selected)
                 }
             }
             .background {

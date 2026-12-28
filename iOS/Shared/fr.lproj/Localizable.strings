@@ -631,3 +631,7 @@
 "Ungroup Pins" = "Dégrouper les épingles";
 "Group with Another Pin" = "Grouper avec une autre épingle";
 "Tap another pin to group it" = "Touchez une autre épingle pour la grouper";
+"Open in Default App" = "Ouvrir dans l’app par défaut";
+"Open With…" = "Ouvrir avec…";
+"Could Not Open File" = "Impossible d’ouvrir le fichier";
+"This file is currently unavailable." = "Ce fichier est actuellement indisponible.";

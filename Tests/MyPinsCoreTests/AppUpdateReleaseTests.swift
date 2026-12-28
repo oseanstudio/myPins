@@ -68,6 +68,23 @@ final class AppUpdateReleaseTests: XCTestCase {
         XCTAssertNil(try AppUpdateRelease.parse(metadata(tag: "v0.6.42"), newerThan: current))
     }
 
+    func testHistoryRollbackIsStableAndRespectsTheCurrentLibraryFloor() throws {
+        let assets = try [
+            metadata(tag: "v0.6.47"), metadata(tag: "v0.6.49"), metadata(tag: "v0.6.50"),
+            metadata(tag: "v0.6.50-beta.1", prerelease: true),
+            metadata(tag: "ios-v0.6.49", prerelease: true, name: AppUpdateRelease.mobileAsset),
+        ]
+        let data = try JSONSerialization.data(withJSONObject: assets.map { try JSONSerialization.jsonObject(with: $0) })
+        let current = try XCTUnwrap(AppVersion("0.6.50"))
+        let floor = AppUpdateRelease.minimumGroupedCanvasRollbackVersion
+        let mac = try AppUpdateRelease.parseHistory(data, link: nil, mobile: false, includeBeta: true)
+        let offered = mac.entries.compactMap { $0.rollback(before: current, minimum: floor) }
+        XCTAssertEqual(offered.map { $0.version.description }, ["0.6.49"])
+        XCTAssertEqual(offered.first?.downloadURL.path, "/oseanstudio/myPins/releases/download/v0.6.49/myPins-macOS-Universal.dmg")
+        let mobile = try AppUpdateRelease.parseHistory(data, link: nil, mobile: true)
+        XCTAssertTrue(mobile.entries.compactMap { $0.rollback(before: current, minimum: floor) }.isEmpty)
+    }
+
     func testReleaseRequiresTheUploadedUniversalInstallerAndDigest() throws {
         let current = try XCTUnwrap(AppVersion("0.1.0"))
         XCTAssertThrowsError(try AppUpdateRelease.parse(metadata(name: "some-other.dmg"), newerThan: current))

@@ -7,6 +7,18 @@ public enum CollectionDrag: Codable, Transferable {
     case pins(Set<UUID>)
     case collection(String)
     case folders(Set<String>)
+    static func combinedPinIDs(_ values: [Self]) -> Set<UUID>? {
+        var ids = Set<UUID>()
+        for value in values {
+            switch value {
+            case .pin(let id): ids.insert(id)
+            case .pins(let pins): ids.formUnion(pins)
+            default: return nil
+            }
+        }
+        return ids.isEmpty ? nil : ids
+    }
+
     public static let contentType = UTType(exportedAs: "org.mypins.collection-item")
     public static var transferRepresentation: some TransferRepresentation {
         CodableRepresentation(contentType: contentType).visibility(.ownProcess)
@@ -90,6 +102,10 @@ public struct CollectionBar: View {
         }.buttonStyle(.plain)
         .dropDestination(for: CollectionDrag.self) { values, _ in
             guard let value = values.first else { return false }
+            if values.count > 1 {
+                guard folder != nil || inbox, let ids = CollectionDrag.combinedPinIDs(values) else { return false }
+                return store.dropSelection(ids, into: folder)
+            }
             if let folder, case let .collection(source) = value,
                let order = CollectionTree.moving(source, onto: folder, in: store.folders) {
                 Task { await store.saveCollections(order) }

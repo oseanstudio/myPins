@@ -111,17 +111,12 @@ public struct LibrarySidebar: View {
     }
 
     private func droppedPins(_ values: [CollectionDrag]) -> Set<UUID>? {
-        var ids = Set<UUID>()
-        for value in values {
-            switch value {
-            case .pin(let id): ids.insert(id)
-            case .pins(let group):
-                guard store.selecting, group.isSubset(of: store.selection) else { return nil }
-                ids.formUnion(group)
-            default: return nil
-            }
+        guard let ids = CollectionDrag.combinedPinIDs(values), ids.isSubset(of: Set(store.clips.map(\.id))) else {
+            return nil
         }
-        guard !ids.isEmpty, ids.isSubset(of: Set(store.clips.map(\.id))) else { return nil }
+        if values.count > 1 || values.contains(where: { if case .pins = $0 { return true }; return false }) {
+            guard store.selecting, ids.isSubset(of: store.selection) else { return nil }
+        }
         return ids
     }
 
@@ -160,6 +155,10 @@ public struct LibrarySidebar: View {
 
     private func accept(_ values: [CollectionDrag], at path: String, before: Bool = false) -> Bool {
         guard let first = values.first else { return false }
+        if values.count > 1 {
+            guard !before, !path.isEmpty, let ids = droppedPins(values) else { return false }
+            return store.dropSelection(ids, into: path)
+        }
         let paths: Set<String>
         switch first {
         case .collection(let source): paths = [source]
@@ -210,12 +209,27 @@ public struct LibrarySidebar: View {
         if let importDrop {
             row.onDrop(of: [CollectionDrag.contentType, .folder, .image, .fileURL, .url, .text, .data],
                        isTargeted: nil) { providers in
-                guard let source = providers.first(where: {
+                let internalProviders = providers.filter {
                     $0.hasItemConformingToTypeIdentifier(CollectionDrag.contentType.identifier)
-                }) else { return importDrop(providers, path) }
-                _ = source.loadTransferable(type: CollectionDrag.self) { result in
-                    guard let value = try? result.get() else { return }
-                    Task { @MainActor in _ = accept([value], at: path) }
+                }
+                guard !internalProviders.isEmpty else { return importDrop(providers, path) }
+                let count = internalProviders.count
+                let (results, channel) = AsyncStream<CollectionDrag?>.makeStream()
+                for provider in internalProviders {
+                    _ = provider.loadTransferable(type: CollectionDrag.self) { result in
+                        channel.yield(try? result.get())
+                    }
+                }
+                Task { @MainActor in
+                    var remaining = count
+                    var values = [CollectionDrag]()
+                    for await value in results {
+                        if let value { values.append(value) }
+                        remaining -= 1
+                        if remaining == 0 { break }
+                    }
+                    channel.finish()
+                    if values.count == count { _ = accept(values, at: path) }
                 }
                 return true
             }

@@ -631,3 +631,7 @@
 "Ungroup Pins" = "Gruppierung aufheben";
 "Group with Another Pin" = "Mit einem weiteren Pin gruppieren";
 "Tap another pin to group it" = "Tippe auf einen weiteren Pin, um ihn zu gruppieren";
+"Open in Default App" = "In Standard-App öffnen";
+"Open With…" = "Öffnen mit…";
+"Could Not Open File" = "Datei konnte nicht geöffnet werden";
+"This file is currently unavailable." = "Diese Datei ist derzeit nicht verfügbar.";

@@ -86,6 +86,7 @@ private struct PinFolderMenu: ViewModifier {
     @State private var renameSelection = [Clip]()
     @State private var transfer: [Clip]?
     @State private var captureWebsite = false
+    @State private var openAttachmentError: String?
 
     private func copy(_ text: String) {
         NSPasteboard.general.clearContents()
@@ -103,6 +104,14 @@ private struct PinFolderMenu: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .alert("Could Not Open File", isPresented: Binding(
+                get: { openAttachmentError != nil },
+                set: { if !$0 { openAttachmentError = nil } }
+            )) {
+                Button("Done", role: .cancel) { openAttachmentError = nil }
+            } message: {
+                Text(verbatim: openAttachmentError ?? "")
+            }
             .contextMenu {
                 DownloadButton(store: store, media: clip.media)
                 if let url = BasicClipsShortcut.webURL(for: clip) {
@@ -119,6 +128,7 @@ private struct PinFolderMenu: ViewModifier {
                     if let url = BasicClipsShortcut.webURL(for: clip) {
                         ShareLink(item: url) { Text("Share Link") }
                     }
+                    OpenAttachment(store: store, media: clip.media.first) { openAttachmentError = $0 }
                     RotationActions(store: store, pins: store.transferSelection(for: clip))
                     LinkCardMenu(clip: clip, store: store, capture: $captureWebsite)
                     if !clip.media.isEmpty {

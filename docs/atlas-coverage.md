@@ -1,4 +1,4 @@
-# Atlas workflow coverage in myPins 0.6.50
+# Atlas workflow coverage in myPins 0.6.51
 
 This is a release checklist for the [Atlas feature overview](https://atlasformac.com/) and [release notes](https://atlasformac.com/release-notes). See the [myPins guide](setup.md) for controls and setup.
 
@@ -74,11 +74,15 @@ Mac Settings and mobile Tools include Version History. Releases show the install
 
 If the saved Mac library is on an unavailable drive or cloud folder, myPins waits for the existing library. Retry checks immediately. myPins reconnects automatically and leaves the configured folder untouched while it is unavailable.
 
-Dragging a Mac gallery pin to Finder offers a copy of its first attachment, a web location for a link, or a plain-text file for a note. A collection drop receives only the pin reference. Dragging several selected pins together still moves their references within the library. Provider tests verify exported bytes and the internal reference. Finder pointer gestures need a live UI check.
+Dragging a Mac gallery pin to Finder offers a copy of its first attachment, a web location for a link, or a plain-text file for a note. A collection drop receives only the pin reference. Dragging several selected pins together still moves their references within the library. On macOS 26 and later, dragging a gallery selection offers files separately; older systems can drag a single file or move a group between collections. Provider tests verify exported bytes and the internal references. Finder pointer gestures need a live UI check.
 
 Mac gallery videos pause when myPins leaves the foreground. Previously playing previews resume when you return if they are still visible.
 
 ## Library controls
+
+Expand a version in Version History to read its release notes in myPins. On Mac, each older compatible stable version has a rollback control. It uses the same installer verification and confirmation as Roll Back and respects the current library's compatibility floor.
+
+On Mac, a pin's More menu can open its first supported attachment in the default or a chosen app. myPins opens a temporary copy.
 
 On Mac, Escape closes settings or a pin, clears the gallery selection, or goes up a stack or collection before leaving full screen. Left and right step between open pins when the active control leaves those keys available. Closing a pin clears the selection and remembers the gallery position for the arrow keys. Window → Fill and Window → Center use the current display.
 

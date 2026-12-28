@@ -1476,6 +1476,30 @@ final class MyPinsCoreTests: XCTestCase {
     }
 
     @MainActor
+    func testBatchGalleryExportsKeepIndependentFilesAndPinReferences() async throws {
+        let store = try ClipStore(appSupportDirectory: makeTempDir(), keyStore: MemoryKeyStore())
+        await store.refreshStateFromVault()
+        let pins = [
+            Clip(url: Clip.clipboardTextURL, title: "First", postText: "One"),
+            Clip(url: Clip.clipboardTextURL, title: "Second", postText: "Two"),
+        ]
+        var references = [CollectionDrag]()
+        for pin in pins {
+            let provider = NSItemProvider()
+            let item = store.galleryDragItem(for: pin)
+            provider.register(item)
+            let reference: CollectionDrag = try await withCheckedThrowingContinuation { continuation in
+                _ = provider.loadTransferable(type: CollectionDrag.self) { continuation.resume(with: $0) }
+            }
+            references.append(reference)
+            let file = try await readGalleryExport(provider, type: "public.data")
+            XCTAssertEqual(file, Data(pin.postText.utf8))
+        }
+        XCTAssertEqual(CollectionDrag.combinedPinIDs(references), Set(pins.map(\.id)))
+        XCTAssertNil(CollectionDrag.combinedPinIDs(references + [.collection("Untrusted mixed drop")]))
+    }
+
+    @MainActor
     private func readGalleryExport(_ provider: NSItemProvider, type: String) async throws -> Data {
         try await withCheckedThrowingContinuation { continuation in
             _ = provider.loadFileRepresentation(forTypeIdentifier: type) { url, error in

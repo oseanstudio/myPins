@@ -4,8 +4,14 @@ import SwiftUI
 
 public struct ReleaseHistoryButton: View {
     private let includeBeta: Bool
-    public init(includeBeta: Bool = false) {
+    private let rollbackMinimum: AppVersion?
+    private let rollBack: ((AppUpdateRelease) -> Void)?
+
+    public init(includeBeta: Bool = false, rollbackMinimum: AppVersion? = nil,
+                onRollback: ((AppUpdateRelease) -> Void)? = nil) {
         self.includeBeta = includeBeta
+        self.rollbackMinimum = rollbackMinimum
+        self.rollBack = onRollback
     }
 
     @State private var showing = false
@@ -13,7 +19,7 @@ public struct ReleaseHistoryButton: View {
     public var body: some View {
         Button("Version History", systemImage: "clock.arrow.circlepath") { showing = true }
             .sheet(isPresented: $showing) {
-                ReleaseHistoryView(includeBeta: includeBeta)
+                ReleaseHistoryView(includeBeta: includeBeta, rollbackMinimum: rollbackMinimum, rollBack: rollBack)
                     .id(includeBeta)
                     #if os(macOS)
                     .frame(minWidth: 400, idealWidth: 460, minHeight: 340, idealHeight: 480)
@@ -29,9 +35,14 @@ private struct ReleaseHistoryView: View {
     @State private var hasMore = true
     @State private var failed = false
     @State private var loading = false
+    @State private var expanded: String?
+    @State private var rollback: AppUpdateRelease?
+    @State private var confirmsRollback = false
 
     let includeBeta: Bool
-    private let installed = Bundle.main.infoDictionary.flatMap(AppVersion.packaged)?.description
+    let rollbackMinimum: AppVersion?
+    let rollBack: ((AppUpdateRelease) -> Void)?
+    private let installed = Bundle.main.infoDictionary.flatMap(AppVersion.packaged)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -46,6 +57,22 @@ private struct ReleaseHistoryView: View {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(releases) { release in
                         row(release)
+                        if expanded == release.id, let notes = release.notes {
+                            let formatted = try? AttributedString(markdown: notes, options: .init(
+                                interpretedSyntax: .inlineOnlyPreservingWhitespace
+                            ))
+                            Text(formatted ?? AttributedString(notes))
+                                .font(.callout)
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.bottom, 12)
+                                .environment(\.openURL, OpenURLAction { url in
+                                    guard url.scheme == "https", url.user == nil, url.password == nil else {
+                                        return .discarded
+                                    }
+                                    return .systemAction
+                                })
+                        }
                         Divider()
                     }
                     if failed {
@@ -67,23 +94,59 @@ private struct ReleaseHistoryView: View {
                 .padding(.horizontal)
             }
         }
+        .alert("Install Previous Version?", isPresented: $confirmsRollback, presenting: rollback) { release in
+            Button("Roll Back") {
+                rollBack?(release)
+                dismiss()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { release in
+            Text("myPins will restart with version \(release.version.description). Your library stays in place.")
+        }
     }
 
     private func row(_ release: AppReleaseHistoryPage.Entry) -> some View {
         HStack {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(verbatim: release.version.description)
-                    .font(.headline.monospacedDigit())
-                if let date = release.date { Text(date, format: .dateTime.year().month().day()).font(.caption) }
+            if release.notes != nil {
+                Button {
+                    expanded = expanded == release.id ? nil : release.id
+                } label: {
+                    HStack {
+                        Image(systemName: expanded == release.id ? "chevron.down" : "chevron.right")
+                            .font(.caption).foregroundStyle(.secondary)
+                        versionLabel(release)
+                    }
+                }
+                .buttonStyle(.plain)
+                .help("Release Notes")
+            } else {
+                versionLabel(release)
             }
-            if installed == release.version.description {
+            if installed == release.version {
                 Text("Installed Version").font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
             Link("Release Notes", destination: release.notesURL)
                 .accessibilityHint(Text(verbatim: release.version.description))
+            if rollBack != nil, let installed, let rollbackMinimum,
+               let candidate = release.rollback(before: installed, minimum: rollbackMinimum) {
+                Button("Roll Back", systemImage: "arrow.uturn.backward") {
+                    rollback = candidate
+                    confirmsRollback = true
+                }
+                .labelStyle(.iconOnly)
+                .help("Roll Back")
+                .accessibilityHint(Text(verbatim: release.version.description))
+            }
         }
         .padding(.vertical, 12)
+    }
+
+    private func versionLabel(_ release: AppReleaseHistoryPage.Entry) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(verbatim: release.version.description).font(.headline.monospacedDigit())
+            if let date = release.date { Text(date, format: .dateTime.year().month().day()).font(.caption) }
+        }
     }
 
     @MainActor private func load() async {

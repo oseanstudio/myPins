@@ -1839,9 +1839,31 @@ public final class ClipStore: ObservableObject {
 
     #if os(macOS)
     func galleryDragProvider(for clip: Clip) -> NSItemProvider {
+        let item = galleryDragItem(for: clip)
         let provider = NSItemProvider()
         provider.register(CollectionDrag.pin(clip.id))
-        guard isUnlocked, let vault else { return provider }
+        guard let file = item.file else { return provider }
+        provider.suggestedName = file.filename
+        provider.registerFileRepresentation(for: file.type, visibility: .all) { completion in
+            let reply = GalleryDragReply(complete: completion)
+            let progress = Progress(totalUnitCount: 1)
+            let task = Task { @MainActor in
+                do { reply.complete(try await file.write(), false, nil) }
+                catch { reply.complete(nil, false, error) }
+                progress.completedUnitCount = 1
+            }
+            progress.cancellationHandler = { task.cancel() }
+            return progress
+        }
+        return provider
+    }
+
+    func galleryDragItem(for clip: Clip) -> GalleryDragItem {
+        GalleryDragItem(id: clip.id, file: galleryDragFile(for: clip))
+    }
+
+    private func galleryDragFile(for clip: Clip) -> GalleryDragFile? {
+        guard isUnlocked, let vault else { return nil }
         let title = ArchivedMedia.validBase(clip.displayTitle) ? clip.displayTitle : "myPins-\(clip.id.uuidString.prefix(8))"
         let filename: String
         let mimeType: String
@@ -1872,34 +1894,21 @@ public final class ClipStore: ObservableObject {
                 return (data, "note-\(VaultCrypto.sha256Hex(data))")
             }
         } else {
-            return provider
+            return nil
         }
-        provider.suggestedName = filename
-        provider.registerFileRepresentation(for: type, visibility: .all) { [weak self, weak vault] completion in
-            let reply = GalleryDragReply(complete: completion)
-            let progress = Progress(totalUnitCount: 1)
-            let task = Task { @MainActor in
-                do {
-                    guard let self, let vault, self.vault === vault, self.isUnlocked else {
-                        throw EncryptedVaultError.vaultLocked
-                    }
-                    let asset = try await contents(self)
-                    try Task.checkCancellation()
-                    guard self.vault === vault, self.isUnlocked,
-                          let file = self.tempMediaURL(for: asset.bytes, mimeType: mimeType,
-                                                       cacheKey: asset.cacheKey, filename: filename) else {
-                        throw CocoaError(.fileReadNoPermission)
-                    }
-                    reply.complete(file, false, nil)
-                } catch {
-                    reply.complete(nil, false, error)
-                }
-                progress.completedUnitCount = 1
+        return GalleryDragFile(filename: filename, type: type) { [weak self, weak vault] in
+            guard let self, let vault, self.vault === vault, self.isUnlocked else {
+                throw EncryptedVaultError.vaultLocked
             }
-            progress.cancellationHandler = { task.cancel() }
-            return progress
+            let asset = try await contents(self)
+            try Task.checkCancellation()
+            guard self.vault === vault, self.isUnlocked,
+                  let file = self.tempMediaURL(for: asset.bytes, mimeType: mimeType,
+                                               cacheKey: asset.cacheKey, filename: filename) else {
+                throw CocoaError(.fileReadNoPermission)
+            }
+            return file
         }
-        return provider
     }
     #endif
 

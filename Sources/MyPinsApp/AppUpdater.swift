@@ -109,7 +109,7 @@ final class AppUpdater: ObservableObject {
     }
 
     func rollBack(to release: AppUpdateRelease, whileIdle store: ClipStore, draft: PinCaptureDraft) async {
-        guard supportsRollback else { return }
+        guard supportsRollback, !release.version.isBeta else { return }
         if store.hasSyncedCanvasGroups && release.version < AppUpdateRelease.minimumGroupedCanvasRollbackVersion {
             rollbackError = AppLanguage.text("No compatible previous release available.")
             return
@@ -136,6 +136,9 @@ final class AppUpdater: ObservableObject {
             do {
                 guard !store.isBusy, !draft.isSaving else {
                     throw InstallerError.command("Wait for myPins to finish saving before installing the update.")
+                }
+                if rollback, store.hasSyncedCanvasGroups, release.version < AppUpdateRelease.minimumGroupedCanvasRollbackVersion {
+                    throw InstallerError.command(AppLanguage.text("No compatible previous release available."))
                 }
                 exitLock = try installer.launchHelper()
             } catch {

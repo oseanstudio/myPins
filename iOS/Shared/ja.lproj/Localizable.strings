@@ -631,3 +631,7 @@
 "Ungroup Pins" = "ピンのグループ化を解除";
 "Group with Another Pin" = "別のピンとグループ化";
 "Tap another pin to group it" = "別のピンをタップしてグループ化";
+"Open in Default App" = "デフォルトのアプリで開く";
+"Open With…" = "このアプリケーションで開く…";
+"Could Not Open File" = "ファイルを開けませんでした";
+"This file is currently unavailable." = "このファイルは現在利用できません。";
