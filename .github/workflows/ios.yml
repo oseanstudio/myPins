@@ -51,7 +51,18 @@ jobs:
           persist-credentials: false
           ref: ${{ env.MYPINS_RELEASE_TAG != '' && format('refs/tags/{0}', env.MYPINS_RELEASE_TAG) || github.sha }}
       - name: Install XcodeGen
-        run: brew install xcodegen
+        run: |
+          set -euo pipefail
+          tools="$RUNNER_TEMP/mypins-tools"
+          mkdir -p "$tools"
+          curl --fail --silent --show-error --location --retry 2 --max-time 60 \
+            https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip \
+            --output "$tools/xcodegen.zip"
+          printf '%s  %s\n' 85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b "$tools/xcodegen.zip" \
+            | shasum -a 256 -c -
+          unzip -q "$tools/xcodegen.zip" -d "$tools"
+          "$tools/xcodegen/bin/xcodegen" --version
+          printf '%s\n' "$tools/xcodegen/bin" >> "$GITHUB_PATH"
       - name: Build and package
         run: |
           if [[ -n "$MYPINS_RELEASE_TAG" ]]; then
