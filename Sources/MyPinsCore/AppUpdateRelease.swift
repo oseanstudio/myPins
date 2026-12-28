@@ -4,20 +4,46 @@ import Foundation
 
 public struct AppVersion: Comparable, CustomStringConvertible, Sendable {
     private let components: [Int]
+    private let betaNumber: Int?
+    public var isBeta: Bool { betaNumber != nil }
+    public var marketingVersion: String { components.map(String.init).joined(separator: ".") }
 
     public init?(_ string: String) {
-        let parts = string.split(separator: ".", omittingEmptySubsequences: false)
+        let pieces = string.components(separatedBy: "-beta.")
+        guard pieces.count <= 2 else { return nil }
+        let parts = pieces[0].split(separator: ".", omittingEmptySubsequences: false)
         let numbers = parts.compactMap { Int($0) }
         guard parts.count == 3, numbers.count == 3,
               zip(parts, numbers).allSatisfy({ $0.1 >= 0 && String($0.1) == $0.0 }) else { return nil }
         components = numbers
+        if pieces.count == 2 {
+            guard let number = Int(pieces[1]), number > 0, String(number) == pieces[1] else { return nil }
+            betaNumber = number
+        } else {
+            betaNumber = nil
+        }
     }
 
-    public var description: String { components.map(String.init).joined(separator: ".") }
+    public var description: String {
+        if let betaNumber { return marketingVersion + "-beta.\(betaNumber)" }
+        return marketingVersion
+    }
+
+    public static func packaged(in info: [String: Any]) -> AppVersion? {
+        guard let marketing = info["CFBundleShortVersionString"] as? String,
+              let stable = AppVersion(marketing), !stable.isBeta else { return nil }
+        guard let suffix = info["myPinsReleaseVersion"] else { return stable }
+        guard let text = suffix as? String, let version = AppVersion(text),
+              version.marketingVersion == marketing else { return nil }
+        return version
+    }
 
     public static func < (lhs: Self, rhs: Self) -> Bool {
-        lhs.components.lexicographicallyPrecedes(rhs.components)
+        if lhs.components != rhs.components { return lhs.components.lexicographicallyPrecedes(rhs.components) }
+        guard let left = lhs.betaNumber else { return false }
+        return rhs.betaNumber.map { left < $0 } ?? true
     }
+
 }
 
 public enum AppUpdateError: LocalizedError {
@@ -88,7 +114,7 @@ public struct AppUpdateRelease: Sendable {
         let release = try JSONDecoder().decode(Release.self, from: data)
         guard !release.draft, !release.prerelease else { return nil }
         guard release.tag_name.hasPrefix("v"),
-              let version = AppVersion(String(release.tag_name.dropFirst())) else {
+              let version = AppVersion(String(release.tag_name.dropFirst())), !version.isBeta else {
             throw AppUpdateError.invalidRelease
         }
         guard version > current else { return nil }
@@ -99,7 +125,7 @@ public struct AppUpdateRelease: Sendable {
         let releases = try JSONDecoder().decode([Release].self, from: data)
         let candidates = releases.compactMap { release -> (AppVersion, Release)? in
             guard !release.draft, release.tag_name.hasPrefix("ios-v"),
-                  let version = AppVersion(String(release.tag_name.dropFirst(5))) else { return nil }
+                  let version = AppVersion(String(release.tag_name.dropFirst(5))), !version.isBeta else { return nil }
             return (version, release)
         }
         guard let (version, release) = candidates.max(by: { $0.0 < $1.0 }) else {
@@ -117,7 +143,7 @@ public struct AppUpdateRelease: Sendable {
         let candidates = releases.compactMap { release -> (AppVersion, Release)? in
             guard !release.draft, !release.prerelease, release.tag_name.hasPrefix("v"),
                   let version = AppVersion(String(release.tag_name.dropFirst())),
-                  version < current, version >= minimumRollbackVersion else { return nil }
+                  !version.isBeta, version < current, version >= minimumRollbackVersion else { return nil }
             return (version, release)
         }
         guard let (version, release) = candidates.max(by: { $0.0 < $1.0 }) else { return nil }
@@ -128,24 +154,24 @@ public struct AppUpdateRelease: Sendable {
         try parsePrevious(await releaseFeed(), before: current)
     }
 
-    public static func history(page: Int, mobile: Bool) async throws -> AppReleaseHistoryPage {
+    public static func history(page: Int, mobile: Bool, includeBeta: Bool = false) async throws -> AppReleaseHistoryPage {
         var components = URLComponents(url: releasesAPI, resolvingAgainstBaseURL: false)!
         components.queryItems = [
             URLQueryItem(name: "per_page", value: "16"),
             URLQueryItem(name: "page", value: String(page)),
         ]
         let (data, response) = try await fetchFeed(from: components.url!)
-        return try parseHistory(data, link: response.value(forHTTPHeaderField: "Link"), mobile: mobile)
+        return try parseHistory(data, link: response.value(forHTTPHeaderField: "Link"), mobile: mobile, includeBeta: includeBeta)
     }
 
-    static func parseHistory(_ data: Data, link: String?, mobile: Bool) throws -> AppReleaseHistoryPage {
+    static func parseHistory(_ data: Data, link: String?, mobile: Bool, includeBeta: Bool = false) throws -> AppReleaseHistoryPage {
         let releases = try JSONDecoder().decode([Release].self, from: data)
         let prefix = mobile ? "ios-v" : "v"
         let dates = ISO8601DateFormatter()
         let entries = releases.compactMap { release -> AppReleaseHistoryPage.Entry? in
-            guard !release.draft, (mobile || !release.prerelease),
-                  release.tag_name.hasPrefix(prefix),
+            guard !release.draft, release.tag_name.hasPrefix(prefix),
                   let version = AppVersion(String(release.tag_name.dropFirst(prefix.count))),
+                  mobile ? !version.isBeta : (release.prerelease == version.isBeta && (!version.isBeta || includeBeta)),
                   (try? validated(release, version: version, mobile: mobile)) != nil else { return nil }
             let notes = URL(string: "https://github.com/\(repository)/releases/tag/\(prefix)\(version)")!
             return AppReleaseHistoryPage.Entry(
@@ -182,6 +208,28 @@ public struct AppUpdateRelease: Sendable {
             throw AppUpdateError.invalidRelease
         }
         return Self(version: version, size: asset.size, digest: String(checksum), mobile: mobile)
+    }
+
+    static func parseBeta(_ data: Data, newerThan current: AppVersion) throws -> Self? {
+        let releases = try JSONDecoder().decode([Release].self, from: data)
+        return releases.compactMap { release -> Self? in
+            guard !release.draft, release.prerelease, release.tag_name.hasPrefix("v"),
+                  let version = AppVersion(String(release.tag_name.dropFirst())), version.isBeta,
+                  version > current else { return nil }
+            return try? validated(release, version: version, mobile: false)
+        }.max { $0.version < $1.version }
+    }
+
+    public static func latest(newerThan current: AppVersion, includeBeta: Bool) async throws -> Self? {
+        let stable = try await latest(newerThan: current)
+        guard includeBeta else { return stable }
+        do {
+            let beta = try parseBeta(await releaseFeed(), newerThan: stable?.version ?? current)
+            return beta ?? stable
+        } catch {
+            if let stable { return stable }
+            throw error
+        }
     }
 
     public static func latest(newerThan current: AppVersion) async throws -> Self? {

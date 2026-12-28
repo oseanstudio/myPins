@@ -29,7 +29,12 @@ struct AppServicesSettingsView: View {
             loginItem.refresh()
         }
         Section("Updates") {
-            ReleaseHistoryButton()
+            Toggle("Include Beta Updates", isOn: Binding(
+                get: { updater.includesBeta },
+                set: { value in Task { await updater.setIncludesBeta(value) } }
+            ))
+            .disabled(updater.isBusy || updater.currentVersion == nil)
+            ReleaseHistoryButton(includeBeta: updater.includesBeta)
             if updater.supportsRollback {
                 Button("Roll Back", systemImage: "arrow.uturn.backward") {
                     Task {

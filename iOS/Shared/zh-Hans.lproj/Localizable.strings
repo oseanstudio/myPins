@@ -624,3 +624,6 @@
 "Include App Diagnostics" = "包含应用诊断信息";
 "Waiting for Your Library" = "正在等待资料库";
 "myPins will reconnect when your saved drive or cloud folder becomes available." = "保存的磁盘或云文件夹可用后，myPins 会重新连接。";
+"Window" = "窗口";
+"Center" = "居中";
+"Include Beta Updates" = "包含测试版更新";

@@ -297,6 +297,7 @@ public struct PinGallery<Card: View>: View {
     @ObservedObject var store: ClipStore
     let mode: GalleryViewMode
     let size: Double
+    private let navigationAnchor: UUID?
     let card: (Clip, PinThumbnail) -> Card
     @AppStorage("galleryGap") private var gap = 10.0
     @AppStorage("gallerySurface") private var surface = 0
@@ -314,11 +315,12 @@ public struct PinGallery<Card: View>: View {
     @State private var ratios: [UUID: CGFloat] = [:]
     @State private var scrolling = false
 
-    public init(store: ClipStore, mode: GalleryViewMode, size: Double,
+    public init(store: ClipStore, mode: GalleryViewMode, size: Double, navigationAnchor: UUID? = nil,
                 @ViewBuilder card: @escaping (Clip, PinThumbnail) -> Card) {
         self.store = store
         self.mode = mode
         self.size = size
+        self.navigationAnchor = navigationAnchor
         self.card = card
     }
 
@@ -450,6 +452,11 @@ public struct PinGallery<Card: View>: View {
                 restored = nil
                 cursor = nil
                 anchor = nil
+                #if os(macOS)
+                if let navigationAnchor, clips.contains(where: { $0.id == navigationAnchor }) {
+                    galleryFocused = true
+                }
+                #endif
                 if store.collectionReveal == nil, let target = store.galleryMemory.anchor(in: scope, pins: clips) {
                     await Task.yield()
                     guard !Task.isCancelled, store.galleryScope == scope else { return }
@@ -476,7 +483,7 @@ public struct PinGallery<Card: View>: View {
                 guard !clips.isEmpty, press.modifiers.intersection([.command, .option, .control]).isEmpty else {
                     return .ignored
                 }
-                let from = cursor.flatMap { id in clips.firstIndex(where: { $0.id == id }) }
+                let from = (cursor ?? navigationAnchor).flatMap { id in clips.firstIndex(where: { $0.id == id }) }
                 let horizontal = press.key == .leftArrow || press.key == .rightArrow
                 let forward = press.key == .downArrow || press.key == .rightArrow
                 let next = GalleryNavigation.next(from: from, frames: frames, horizontal: horizontal, forward: forward)

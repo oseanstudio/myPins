@@ -4,13 +4,14 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 APP_NAME="myPins"
-APP_VERSION="${MYPINS_VERSION:-0.6.47}"
+APP_RELEASE_VERSION="${MYPINS_VERSION:-0.6.48}"
+APP_VERSION="${APP_RELEASE_VERSION%%-*}"
 APP_BUILD_NUMBER="${MYPINS_BUILD_NUMBER:-1}"
 DIST_DIR="$ROOT_DIR/dist"
 FINAL_APP="$DIST_DIR/${APP_NAME}.app"
 
-if [[ ! "$APP_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || ! "$APP_BUILD_NUMBER" =~ ^[0-9]+$ ]]; then
-    echo "Expected a numeric MAJOR.MINOR.PATCH version and a numeric build number." >&2
+if [[ ! "$APP_RELEASE_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-beta\.[1-9][0-9]*)?$ || ! "$APP_BUILD_NUMBER" =~ ^[0-9]+$ ]]; then
+    echo "Expected MAJOR.MINOR.PATCH, optionally followed by -beta.N, and a numeric build number." >&2
     exit 1
 fi
 
@@ -88,6 +89,8 @@ cat > "$APP_BUNDLE/Contents/Info.plist" << PLIST
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
     <string>$APP_VERSION</string>
+    <key>myPinsReleaseVersion</key>
+    <string>$APP_RELEASE_VERSION</string>
     <key>CFBundleVersion</key>
     <string>$APP_BUILD_NUMBER</string>
     <key>LSMinimumSystemVersion</key>

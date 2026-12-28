@@ -1,4 +1,4 @@
-# Atlas workflow coverage in myPins 0.6.47
+# Atlas workflow coverage in myPins 0.6.48
 
 This is a release checklist for the [Atlas feature overview](https://atlasformac.com/) and [release notes](https://atlasformac.com/release-notes). See the [myPins guide](setup.md) for controls and setup.
 
@@ -79,6 +79,12 @@ Dragging a Mac gallery pin to Finder offers a copy of its first attachment, a we
 Mac gallery videos pause when myPins leaves the foreground. Previously playing previews resume when you return if they are still visible.
 
 ## Library controls
+
+On Mac, Escape closes settings or a pin, clears the gallery selection, or goes up a stack or collection before leaving full screen. Left and right step between open pins when the active control leaves those keys available. Closing a pin clears the selection and remembers the gallery position for the arrow keys. Window → Fill and Window → Center use the current display.
+
+Include Beta Updates adds verified Mac prereleases to the regular update check and Version History. Stable releases remain eligible, and a stable release supersedes earlier betas of the same version. Roll Back continues to use stable builds. Explicit beta tags use the form v0.6.49-beta.1.
+
+Drop a single pin or selected pins onto an existing tag in the sidebar to apply it. The drop keeps existing collections and tags and supports Undo.
 
 Saved personal notes are visible on Mac pin details. Web links in those notes open directly. Details & Tools shows the editable note field.
 

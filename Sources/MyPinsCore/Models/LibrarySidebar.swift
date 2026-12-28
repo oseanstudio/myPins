@@ -107,17 +107,36 @@ public struct LibrarySidebar: View {
         Task { await store.changeCollections(action, selected: paths) }
     }
 
-    private func dropOnFilter(_ values: [CollectionDrag], filter: ClipFilter) -> Bool {
-        guard ![ClipFilter.colors, .links, .notes, .withMedia].contains(filter), let value = values.first else { return false }
-        let ids: Set<UUID>
-        switch value {
-        case .pin(let id): ids = [id]
-        case .pins(let group):
-            guard store.selecting, group.isSubset(of: store.selection) else { return false }
-            ids = group
-        default: return false
+    private func droppedPins(_ values: [CollectionDrag]) -> Set<UUID>? {
+        var ids = Set<UUID>()
+        for value in values {
+            switch value {
+            case .pin(let id): ids.insert(id)
+            case .pins(let group):
+                guard store.selecting, group.isSubset(of: store.selection) else { return nil }
+                ids.formUnion(group)
+            default: return nil
+            }
         }
-        guard !ids.isEmpty, ids.isSubset(of: Set(store.clips.map(\.id))) else { return false }
+        guard !ids.isEmpty, ids.isSubset(of: Set(store.clips.map(\.id))) else { return nil }
+        return ids
+    }
+
+    private func dropOnTag(_ values: [CollectionDrag], name: String) -> Bool {
+        guard let tag = store.sidebarCounts.tagNames[name], let ids = droppedPins(values) else { return false }
+        Task {
+            _ = await store.batch(Array(ids)) { _, pin in
+                if pin.trashedAt == nil, !pin.tags.contains(where: { $0.lowercased() == name }) {
+                    pin.tags.append(tag)
+                }
+            }
+        }
+        return true
+    }
+
+    private func dropOnFilter(_ values: [CollectionDrag], filter: ClipFilter) -> Bool {
+        guard ![ClipFilter.colors, .links, .notes, .withMedia].contains(filter),
+              let ids = droppedPins(values) else { return false }
         if filter == .trash {
             trashDrop = Array(ids)
             return true
@@ -341,6 +360,9 @@ public struct LibrarySidebar: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .dropDestination(for: CollectionDrag.self) { values, _ in
+            !group && dropOnTag(values, name: name)
+        }
         .id(row)
     }
 

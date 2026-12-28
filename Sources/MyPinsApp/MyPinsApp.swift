@@ -55,7 +55,7 @@ enum MyPinsEntryPoint {
             }
         }
         if args.first == "--version" {
-            print(Bundle.main.infoDictionary?["CFBundleShortVersionString"] ?? "development")
+            print(Bundle.main.infoDictionary.flatMap(AppVersion.packaged)?.description ?? "development")
             return
         }
         let application = NSApplication.shared
@@ -101,6 +101,14 @@ enum MyPinsEntryPoint {
         viewMenu.addItem(withTitle: AppLanguage.text("Rename") + "…", action: #selector(AppDelegate.renamePins(_:)), keyEquivalent: "")
         viewItem.submenu = viewMenu
         menu.addItem(viewItem)
+
+        let windowItem = NSMenuItem()
+        let windowMenu = NSMenu(title: AppLanguage.text("Window"))
+        windowMenu.addItem(withTitle: AppLanguage.text("Fill"), action: #selector(LibraryWindow.fillVisibleScreen(_:)), keyEquivalent: "")
+        windowMenu.addItem(withTitle: AppLanguage.text("Center"), action: #selector(LibraryWindow.centerOnScreen(_:)), keyEquivalent: "")
+        windowItem.submenu = windowMenu
+        menu.addItem(windowItem)
+
         return menu
     }
 }
@@ -565,12 +573,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if let mainWindow {
             window = mainWindow
         } else {
-            window = NSWindow(
+            let library = LibraryWindow(
                 contentRect: NSRect(x: 0, y: 0, width: 1280, height: 850),
                 styleMask: [.titled, .closable, .miniaturizable, .resizable],
                 backing: .buffered,
                 defer: false
             )
+            library.handleNavigationKey = { [weak self, weak library, weak store] event in
+                guard let self, let library, let store else { return false }
+                return self.handleLibraryKey(event, window: library, store: store)
+            }
+            window = library
             window.title = "myPins Library"
             window.isReleasedWhenClosed = false
             window.delegate = self
@@ -611,10 +624,66 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         window.makeKeyAndOrderFront(nil)
     }
 
+    private func handleLibraryKey(_ event: NSEvent, window: NSWindow, store: ClipStore) -> Bool {
+        switch event.keyCode {
+        case 53:
+            if event.isARepeat { return true }
+            if libraryNavigation.showSettings { libraryNavigation.showSettings = false }
+            else if libraryNavigation.selectedClip != nil { libraryNavigation.closePin(in: store) }
+            else if store.selecting { store.selecting = false }
+            else if !libraryNavigation.showCanvas && store.canGoBackInLibrary { store.goBackInLibrary() }
+            else if window.styleMask.contains(.fullScreen) { window.toggleFullScreen(nil) }
+            else { return false }
+            return true
+        case 123, 124:
+            guard store.isUnlocked, !libraryNavigation.showSettings else { return false }
+            return libraryNavigation.stepPin(in: store, offset: event.keyCode == 123 ? -1 : 1)
+        default:
+            return false
+        }
+    }
+
     func windowWillClose(_ notification: Notification) {
         guard let window = notification.object as? NSWindow, window === mainWindow else { return }
         mainWindow = nil
         if !UserDefaults.standard.bool(forKey: "keepDockIcon") { NSApp.setActivationPolicy(.accessory) }
+    }
+}
+
+@MainActor
+private final class LibraryWindow: NSWindow {
+    var handleNavigationKey: ((NSEvent) -> Bool)?
+
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown, event.keyCode == 53, canNavigate(with: event),
+           handleNavigationKey?(event) == true {
+            return
+        }
+        super.sendEvent(event)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if canNavigate(with: event), handleNavigationKey?(event) == true { return }
+        super.keyDown(with: event)
+    }
+
+    private func canNavigate(with event: NSEvent) -> Bool {
+        isKeyWindow && attachedSheet == nil && NSApp.modalWindow == nil
+            && (firstResponder as? NSTextView)?.isEditable != true
+            && event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty
+    }
+
+    @objc func fillVisibleScreen(_ sender: Any?) {
+        guard !styleMask.contains(.fullScreen), let area = screen?.visibleFrame else { return }
+        setFrame(area, display: true, animate: true)
+    }
+
+    @objc func centerOnScreen(_ sender: Any?) {
+        guard !styleMask.contains(.fullScreen), let area = screen?.visibleFrame else { return }
+        let width = min(frame.width, area.width)
+        let height = min(frame.height, area.height)
+        setFrame(NSRect(x: area.midX - width / 2, y: area.midY - height / 2,
+                        width: width, height: height), display: true, animate: true)
     }
 }
 

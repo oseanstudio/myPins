@@ -7,6 +7,7 @@ import SwiftUI
 @MainActor
 final class AppUpdater: ObservableObject {
     private static let lastCheckKey = "LastGitHubUpdateCheck"
+    private static let betaUpdatesKey = "IncludeBetaUpdates"
     private static let interval: TimeInterval = 24 * 60 * 60
 
     @Published private(set) var available: AppUpdateRelease?
@@ -15,6 +16,7 @@ final class AppUpdater: ObservableObject {
     @Published private(set) var isCurrent = false
     @Published private(set) var installing = false
     @Published private(set) var rollbackError: String?
+    @Published private(set) var includesBeta = UserDefaults.standard.bool(forKey: AppUpdater.betaUpdatesKey)
 
     var supportsRollback: Bool {
         guard AppUpdateInstaller.installedApp != nil, let currentVersion else { return false }
@@ -45,7 +47,7 @@ final class AppUpdater: ObservableObject {
         return isCurrent ? "Up to Date" : "Check for Updates"
     }
 
-    let currentVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String).flatMap(AppVersion.init)
+    let currentVersion = Bundle.main.infoDictionary.flatMap(AppVersion.packaged)
     private var lastCheck: Date?
     private var checkLoop: Task<Void, Never>?
     private var exitLock: FileHandle?
@@ -71,6 +73,17 @@ final class AppUpdater: ObservableObject {
         await check(showStatus: false)
     }
 
+    func setIncludesBeta(_ value: Bool) async {
+        guard !isBusy, includesBeta != value else { return }
+        includesBeta = value
+        UserDefaults.standard.set(value, forKey: Self.betaUpdatesKey)
+        UserDefaults.standard.removeObject(forKey: Self.lastCheckKey)
+        lastCheck = nil
+        available = nil
+        isCurrent = false
+        await check()
+    }
+
     func check(showStatus: Bool = true) async {
         guard !isBusy, let currentVersion else { return }
         isBusy = true
@@ -79,7 +92,7 @@ final class AppUpdater: ObservableObject {
         let now = Date()
         lastCheck = now
         do {
-            available = try await AppUpdateRelease.latest(newerThan: currentVersion)
+            available = try await AppUpdateRelease.latest(newerThan: currentVersion, includeBeta: includesBeta)
             UserDefaults.standard.set(available == nil ? now : nil, forKey: Self.lastCheckKey)
             if showStatus || available != nil { failure = nil }
             isCurrent = available == nil && (showStatus || isCurrent)

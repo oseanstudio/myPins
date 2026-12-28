@@ -69,7 +69,7 @@ jobs:
           set -euo pipefail
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then
             version="${GITHUB_REF_NAME#v}"
-            export MYPINS_VERSION="${version%%-*}"
+            export MYPINS_VERSION="$version"
           fi
           bash scripts/build-release.sh
           node scripts/package-browser.cjs
@@ -115,7 +115,7 @@ jobs:
           else
             release_flags=()
             if [[ "$tag" == *-* ]]; then
-              release_flags+=(--prerelease)
+              release_flags+=(--prerelease --latest=false)
             fi
             gh release create "$tag" "$asset" "$asset.sha256" myPins-Chrome.zip myPins-Firefox.zip --verify-tag --draft \
               --title "myPins ${tag#v}" --generate-notes "${release_flags[@]}" \

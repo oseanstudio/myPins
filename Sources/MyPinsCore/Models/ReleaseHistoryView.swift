@@ -3,14 +3,18 @@
 import SwiftUI
 
 public struct ReleaseHistoryButton: View {
-    public init() {}
+    private let includeBeta: Bool
+    public init(includeBeta: Bool = false) {
+        self.includeBeta = includeBeta
+    }
 
     @State private var showing = false
 
     public var body: some View {
         Button("Version History", systemImage: "clock.arrow.circlepath") { showing = true }
             .sheet(isPresented: $showing) {
-                ReleaseHistoryView()
+                ReleaseHistoryView(includeBeta: includeBeta)
+                    .id(includeBeta)
                     #if os(macOS)
                     .frame(minWidth: 400, idealWidth: 460, minHeight: 340, idealHeight: 480)
                     #endif
@@ -26,7 +30,8 @@ private struct ReleaseHistoryView: View {
     @State private var failed = false
     @State private var loading = false
 
-    private let installed = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+    let includeBeta: Bool
+    private let installed = Bundle.main.infoDictionary.flatMap(AppVersion.packaged)?.description
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -94,7 +99,7 @@ private struct ReleaseHistoryView: View {
         do {
             var page = nextPage
             repeat {
-                let result = try await AppUpdateRelease.history(page: page, mobile: mobile)
+                let result = try await AppUpdateRelease.history(page: page, mobile: mobile, includeBeta: includeBeta)
                 try Task.checkCancellation()
                 let seen = Set(releases.map(\.id))
                 let added = result.entries.filter { !seen.contains($0.id) }

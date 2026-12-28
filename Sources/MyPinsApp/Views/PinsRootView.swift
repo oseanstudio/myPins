@@ -11,7 +11,24 @@ final class PinsNavigation {
     var showSettings = false
     var showCanvas = false
     var selectedClip: Clip?
+    var browseAnchor: UUID?
     var renameSelection = [Clip]()
+
+    func closePin(in store: ClipStore) {
+        if let selectedClip { browseAnchor = selectedClip.id }
+        selectedClip = nil
+        if store.selecting { store.selecting = false }
+    }
+
+    func stepPin(in store: ClipStore, offset: Int) -> Bool {
+        guard let selectedClip, let current = store.clips.firstIndex(where: { $0.id == selectedClip.id }) else {
+            return false
+        }
+        let next = current + offset
+        if store.clips.indices.contains(next) { self.selectedClip = store.clips[next] }
+        return true
+    }
+
 }
 
 struct PinsRootView: View {
@@ -105,7 +122,7 @@ struct PinsRootView: View {
                 ClipDetailView(
                     store: store,
                     clip: clip,
-                    onBack: { navigation.selectedClip = nil },
+                    onBack: { navigation.closePin(in: store) },
                     onFilterByHandle: { handle in
                         navigation.selectedClip = nil
                         updateSearchQuery(handle)
@@ -131,6 +148,7 @@ struct PinsRootView: View {
             }
         }
         .onChange(of: store.selectedFolder) { _, _ in
+            navigation.browseAnchor = nil
             if !keepCollectionView { navigation.showCanvas = false; mode = .grid }
         }
         .onChange(of: store.collectionReveal) { _, id in
@@ -155,6 +173,7 @@ struct PinsRootView: View {
         .onChange(of: store.vaultStatus?.vaultURL) { _, _ in
             navigation.renameSelection = []
             navigation.selectedClip = nil
+            navigation.browseAnchor = nil
             draft.overrideFolder = false
             draft.folder = nil
         }
@@ -179,7 +198,6 @@ struct PinsRootView: View {
                     if navigation.selectedClip == nil && store.canGoBackInLibrary && !store.selecting {
                         Button("Back", systemImage: "chevron.left") { store.goBackInLibrary() }
                             .labelStyle(.iconOnly)
-                            .keyboardShortcut(.escape, modifiers: [])
                     }
                     Picker("View", selection: $navigation.showCanvas) {
                         Label("Library", systemImage: "square.grid.2x2").tag(false)
@@ -594,7 +612,7 @@ struct PinsRootView: View {
                     if overview && store.searchQuery.isEmpty && store.selectedFilter == .all && store.selectedFolder == nil {
                         LibraryOverview(store: store) { navigation.selectedClip = $0 }.padding(.horizontal, 12)
                     }
-                    PinGallery(store: store, mode: mode, size: thumbnailSize) { clip, thumbnail in
+                    PinGallery(store: store, mode: mode, size: thumbnailSize, navigationAnchor: navigation.browseAnchor) { clip, thumbnail in
                         if mode == .list {
                             ClipRowView(store: store, clip: clip, isCompact: true,
                                         onSelect: { navigation.selectedClip = clip },

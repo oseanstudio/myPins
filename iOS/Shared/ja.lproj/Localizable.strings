@@ -624,3 +624,6 @@
 "Include App Diagnostics" = "アプリの診断情報を含める";
 "Waiting for Your Library" = "ライブラリを待機中";
 "myPins will reconnect when your saved drive or cloud folder becomes available." = "保存したドライブまたはクラウドフォルダが利用可能になると、myPins が再接続します。";
+"Window" = "ウインドウ";
+"Center" = "中央に配置";
+"Include Beta Updates" = "ベータ版のアップデートを含める";

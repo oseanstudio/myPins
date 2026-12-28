@@ -19,6 +19,39 @@ final class AppUpdateReleaseTests: XCTestCase {
         XCTAssertNil(AppVersion("1.2.3-rc"))
     }
 
+    func testBetaRankingPreservesStableUpdatesAndChecksTheTag() throws {
+        let current = try XCTUnwrap(AppVersion("0.6.48"))
+        let beta = try XCTUnwrap(AppVersion("0.6.49-beta.10"))
+        let stable = try XCTUnwrap(AppVersion("0.6.49"))
+        XCTAssertLessThan(try XCTUnwrap(AppVersion("0.6.49-beta.2")), beta)
+        XCTAssertLessThan(beta, stable)
+        XCTAssertNil(AppVersion("0.6.49-beta.01"))
+        XCTAssertNil(AppVersion("0.6.49-beta.0"))
+        XCTAssertEqual(AppVersion.packaged(in: [
+            "CFBundleShortVersionString": "0.6.49", "myPinsReleaseVersion": "0.6.49-beta.10"
+        ]), beta)
+        XCTAssertNil(AppVersion.packaged(in: [
+            "CFBundleShortVersionString": "0.6.48", "myPinsReleaseVersion": "0.6.49-beta.10"
+        ]))
+        let items = try [
+            metadata(tag: "v0.6.49-beta.2", prerelease: true),
+            metadata(tag: "v0.6.49-beta.10", prerelease: true),
+            metadata(tag: "v9.0.0-beta.1", prerelease: true, digest: "bad"),
+            metadata(tag: "v8.0.0-beta.1", draft: true, prerelease: true),
+            metadata(tag: "v7.0.0-beta.1"),
+            metadata(tag: "ios-v9.0.0", prerelease: true),
+        ]
+        let data = try JSONSerialization.data(withJSONObject: items.map { try JSONSerialization.jsonObject(with: $0) })
+        let found = try XCTUnwrap(AppUpdateRelease.parseBeta(data, newerThan: current))
+        XCTAssertEqual(found.version, beta)
+        XCTAssertTrue(found.downloadURL.path.contains("/v0.6.49-beta.10/"))
+        XCTAssertNil(try AppUpdateRelease.parseBeta(data, newerThan: stable))
+        XCTAssertNil(try AppUpdateRelease.parse(metadata(tag: "v0.6.49-beta.10", prerelease: true), newerThan: current))
+        XCTAssertTrue(try AppUpdateRelease.parseHistory(data, link: nil, mobile: false).entries.isEmpty)
+        let visible = try AppUpdateRelease.parseHistory(data, link: nil, mobile: false, includeBeta: true)
+        XCTAssertEqual(Set(visible.entries.map(\.id)), ["0.6.49-beta.2", "0.6.49-beta.10"])
+    }
+
     func testRollbackOffersOnlyTheClosestCompatibleStableRelease() throws {
         func feed(_ entries: Data...) throws -> Data {
             try JSONSerialization.data(withJSONObject: entries.map { try JSONSerialization.jsonObject(with: $0) })

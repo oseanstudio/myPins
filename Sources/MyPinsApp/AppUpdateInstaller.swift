@@ -165,7 +165,7 @@ struct AppUpdateInstaller: Sendable {
         guard let info = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
               info["CFBundleIdentifier"] as? String == bundleIdentifier,
               info["CFBundleExecutable"] as? String == "myPins",
-              info["CFBundleShortVersionString"] as? String == version.description else {
+              AppVersion.packaged(in: info) == version else {
             throw InstallerError.command("The app bundle does not match the expected myPins version.")
         }
         try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", "-R", "=identifier = \"\(bundleIdentifier)\"", app.path],
