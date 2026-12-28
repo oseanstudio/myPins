@@ -1216,6 +1216,11 @@ public final class ClipStore: ObservableObject {
                     originalFilename: attachment.filename
                 )
                 pasted.createdAt = attachment.createdAt
+                if attachment.kind == .image, pasted.createdAt == nil {
+                    pasted.createdAt = await Task.detached(priority: .utility) {
+                        PinAttachment.photoDate(attachment.data)
+                    }.value
+                }
                 if attachment.kind == .video || attachment.kind == .audio,
                    let url = tempMediaURL(for: attachment.data, mimeType: attachment.mimeType,
                                           cacheKey: pasted.sha256, filename: attachment.filename) {

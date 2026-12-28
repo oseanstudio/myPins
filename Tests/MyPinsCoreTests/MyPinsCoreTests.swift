@@ -942,6 +942,35 @@ final class MyPinsCoreTests: XCTestCase {
     }
 
     @MainActor
+    func testPhotoCreationDatesHonorCameraOffsetAndHaveStableFallback() async throws {
+        let formatter = ISO8601DateFormatter()
+        let timestamp = "2026:01:02 15:20:00"
+        XCTAssertEqual(PinAttachment.photoDate(original: timestamp, offset: "+05:30"),
+                       formatter.date(from: "2026-01-02T09:50:00Z"))
+        XCTAssertEqual(PinAttachment.photoDate(original: timestamp, offset: "-04:00"),
+                       formatter.date(from: "2026-01-02T19:20:00Z"))
+        let noOffset = formatter.date(from: "2026-01-02T15:20:00Z")
+        XCTAssertEqual(PinAttachment.photoDate(original: timestamp, offset: nil), noOffset)
+        XCTAssertEqual(PinAttachment.photoDate(original: timestamp, offset: "+99:00"), noOffset)
+        XCTAssertNil(PinAttachment.photoDate(original: "2026:02:30 15:20:00", offset: "+02:00"))
+
+        let canvas = try XCTUnwrap(CGContext(data: nil, width: 32, height: 32, bitsPerComponent: 8,
+                                             bytesPerRow: 128, space: CGColorSpaceCreateDeviceRGB(),
+                                             bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        let bytes = NSMutableData()
+        let writer = try XCTUnwrap(CGImageDestinationCreateWithData(bytes, "public.jpeg" as CFString, 1, nil))
+        let camera = [kCGImagePropertyExifDateTimeOriginal as String: timestamp, kCGImagePropertyExifOffsetTimeOriginal as String: "+05:30"]
+        CGImageDestinationAddImage(writer, try XCTUnwrap(canvas.makeImage()), [
+            kCGImagePropertyExifDictionary as String: camera
+        ] as CFDictionary)
+        XCTAssertTrue(CGImageDestinationFinalize(writer))
+        let store = try ClipStore(appSupportDirectory: makeTempDir(), keyStore: MemoryKeyStore())
+        await store.refreshStateFromVault()
+        let pin = await store.savePost(rawURL: Clip.clipboardFileURL, attachedImageData: bytes as Data, attachedImageMime: "image/jpeg")
+        XCTAssertEqual(try XCTUnwrap(pin).creationDate, formatter.date(from: "2026-01-02T09:50:00Z"))
+    }
+
+    @MainActor
     func testImportedAttachmentKeepsDateAndCollectionMemberships() async throws {
         let store = try ClipStore(appSupportDirectory: makeTempDir(), keyStore: MemoryKeyStore())
         await store.refreshStateFromVault()

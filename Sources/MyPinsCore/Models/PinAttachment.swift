@@ -59,10 +59,24 @@ public struct PinAttachment: Sendable {
               let values = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any],
               let exif = values[kCGImagePropertyExifDictionary as String] as? [String: Any],
               let raw = exif[kCGImagePropertyExifDateTimeOriginal as String] as? String else { return nil }
+        return photoDate(original: raw, offset: exif[kCGImagePropertyExifOffsetTimeOriginal as String] as? String)
+    }
+
+    static func photoDate(original: String, offset: String?) -> Date? {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
         formatter.dateFormat = "yyyy:MM:dd HH:mm:ss"
-        return formatter.date(from: raw)
+        formatter.isLenient = false
+        // A camera without an offset records a wall-clock time. Use a stable
+        // zone so the same file sorts consistently on Macs and phones.
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        if let offset, offset.range(of: #"^[+-](?:0[0-9]|1[0-4]):[0-5][0-9]$"#, options: .regularExpression) != nil {
+            formatter.dateFormat += "XXXXX"
+            if let timestamp = formatter.date(from: original + offset) { return timestamp }
+            formatter.dateFormat = "yyyy:MM:dd HH:mm:ss"
+        }
+        return formatter.date(from: original)
     }
 }
 
