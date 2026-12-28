@@ -2605,6 +2605,17 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(GalleryNavigation.next(from: 0, frames: frames, horizontal: true, forward: false), 0)
     }
 
+    func testAuthorFiltersMatchFullHandlesWithoutSearchingOtherFields() {
+        let original = Clip(url: "https://example.org/one", uploaderHandle: "@maya", uploaderDisplayName: "Maya Green")
+        let similar = Clip(url: "https://example.org/two", uploaderHandle: "@mayart", uploaderDisplayName: "Mayart")
+        let mentioned = Clip(url: "https://example.org/three", title: "Art by @maya", uploaderHandle: "@other")
+        let pins = [original, similar, mentioned]
+        let handle = LibraryQuery("author:%40MAYA").apply(pins, folder: nil, filter: .all, sort: .newest, limit: 10)
+        XCTAssertEqual(handle.map(\.id), [original.id])
+        let name = LibraryQuery("by:Maya%20Green").apply(pins, folder: nil, filter: .all, sort: .newest, limit: 10)
+        XCTAssertEqual(name.map(\.id), [original.id])
+    }
+
     func testSmartRulesAndMetadataSort() throws {
         var media = ArchivedMedia(originalURL: "https://example.com/v", encryptedFilename: "x", mimeType: "video/mp4",
                                   kind: .video, byteSize: 2_000_000, sha256: "v")

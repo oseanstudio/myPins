@@ -157,7 +157,7 @@ struct PinsRootView: View {
                     onTrash: { navigation.requestTrash(clip, in: store) },
                     onFilterByHandle: { handle in
                         navigation.selectedClip = nil
-                        updateSearchQuery(handle)
+                        searchForAuthor(handle)
                     }
                 )
                 .id(clip.id)
@@ -685,7 +685,7 @@ struct PinsRootView: View {
                         if mode == .list {
                             ClipRowView(store: store, clip: clip, isCompact: true,
                                         onSelect: { navigation.selectedClip = clip },
-                                        onFilterByHandle: { updateSearchQuery($0) })
+                                        onFilterByHandle: searchForAuthor)
                         } else {
                             VStack(spacing: 0) {
                                 thumbnail
@@ -721,9 +721,15 @@ struct PinsRootView: View {
                 clip: clip,
                 isCompact: isCompact,
                 onSelect: { navigation.selectedClip = clip },
-                onFilterByHandle: { updateSearchQuery($0) }
+                onFilterByHandle: searchForAuthor
             )
         }
+    }
+
+    private func searchForAuthor(_ handle: String) {
+        guard let name = Clip.normalizeHandle(handle),
+              let term = name.addingPercentEncoding(withAllowedCharacters: .alphanumerics) else { return }
+        updateSearchQuery("author:" + term)
     }
 
     private func updateSearchQuery(_ query: String) {

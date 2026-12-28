@@ -222,7 +222,13 @@ struct LibraryQuery {
                         guard let duration = clip.playbackDuration else { return false }
                         return key == "longer" ? duration > threshold : duration < threshold
                     }
-                case "author", "by": return [clip.uploaderHandle,clip.uploaderDisplayName].contains { $0?.localizedCaseInsensitiveContains(value) == true }
+                case "author", "by":
+                    if value.hasPrefix("@") {
+                        return clip.uploaderHandle?.caseInsensitiveCompare(value) == .orderedSame
+                    }
+                    return [clip.uploaderHandle, clip.uploaderDisplayName].contains {
+                        $0?.localizedCaseInsensitiveContains(value) == true
+                    }
                 case "source": return PinSource.identify(clip)?.rawValue.lowercased() == value
                 case "site":
                     guard let host = URL(string: clip.url)?.host?.lowercased() else { return false }

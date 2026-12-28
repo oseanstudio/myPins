@@ -122,6 +122,13 @@ Date Created uses the photo's original camera timestamp for pasted images. The b
 
 Infinity remembers pan and zoom for each collection or search when Remember Scroll Position is enabled. Reset view clears the current viewport. The positions stay in memory and clear when the library locks.
 
+Click an author's handle on Mac to filter the current gallery to that exact account. Free-text author rules still find display names.
+
+## Remaining gaps
+
+- Collections have a manual sidebar order and canvas cards have freely placed layouts. Gallery pins still follow the chosen sort or shuffle. A separate custom order for gallery pins remains open.
+- A live drag between myPins and Finder needs a Mac session that allows the pointer gesture. Physical Pencil input and two-device ink sync need an iPad with a paired Apple Pencil.
+
 ## Device acceptance
 
 Use a disposable test library and two devices signed into the same iCloud account. Do not publish vault contents or identifiers in test logs.
