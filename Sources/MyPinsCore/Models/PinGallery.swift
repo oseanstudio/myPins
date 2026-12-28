@@ -567,6 +567,17 @@ public struct PinGallery<Card: View>: View {
             .focused($galleryFocused)
             .onKeyPress(characters: .lowercaseLetters, phases: .down, action: perform)
             .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow]) { press in
+                if press.modifiers == .option, press.key == .upArrow || press.key == .downArrow,
+                   scope.orderScope != nil, store.selecting, store.selection.count == 1,
+                   let id = store.selection.first, let index = clips.firstIndex(where: { $0.id == id }) {
+                    let adjacent = index + (press.key == .upArrow ? -1 : 1)
+                    if clips.indices.contains(adjacent) {
+                        Task {
+                            if await store.reorderGalleryPin(id, relativeTo: clips[adjacent].id) { proxy.scrollTo(id) }
+                        }
+                    }
+                    return .handled
+                }
                 guard !clips.isEmpty, press.modifiers.intersection([.command, .option, .control]).isEmpty else {
                     return .ignored
                 }
@@ -609,6 +620,12 @@ public struct PinGallery<Card: View>: View {
             #else
             .draggable(CollectionDrag.pin(clip.id))
             #endif
+            .dropDestination(for: CollectionDrag.self) { items, _ in
+                guard store.galleryScope.orderScope != nil, items.count == 1,
+                      case .pin(let source) = items[0], source != clip.id else { return false }
+                Task { _ = await store.reorderGalleryPin(source, relativeTo: clip.id) }
+                return true
+            }
             .allowsHitTesting(!store.selecting)
             .overlay {
                 if store.selecting {

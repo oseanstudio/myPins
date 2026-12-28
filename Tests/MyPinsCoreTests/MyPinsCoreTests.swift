@@ -1327,6 +1327,49 @@ final class MyPinsCoreTests: XCTestCase {
     }
 
     @MainActor
+    func testCustomGalleryOrderSurvivesReloadAndStaysInItsCollection() async throws {
+        let directory = try makeTempDir()
+        let keys = MemoryKeyStore()
+        let store = try ClipStore(appSupportDirectory: directory, keyStore: keys)
+        await store.refreshStateFromVault()
+        for title in ["Alpha", "Beta", "Gamma"] {
+            let attachment = PinAttachment(data: Data(title.utf8), mimeType: "text/plain", kind: .document, filename: title + ".txt")
+            let pin = await store.savePost(rawURL: Clip.clipboardFileURL, folder: "Reference", attachedFile: attachment)
+            XCTAssertNotNil(pin)
+        }
+        store.selectedFolder = "Reference"
+        try await store.reloadSearchResults()
+        let original = store.clips.map(\.id)
+        XCTAssertEqual(original.count, 3)
+        let first = try XCTUnwrap(original.first)
+        let last = try XCTUnwrap(original.last)
+        let expected = Array(original.dropFirst()) + [first]
+        let moved = await store.reorderGalleryPin(first, relativeTo: last)
+        XCTAssertTrue(moved)
+        XCTAssertEqual(store.sortMode, .custom)
+        XCTAssertEqual(store.clips.map(\.id), expected)
+        let firstOrder = GalleryOrder.moving(first, to: last, in: original)
+        XCTAssertEqual(firstOrder, expected)
+        XCTAssertNil(GalleryOrder.moving(first, to: UUID(), in: original))
+
+        let records = try FileManager.default.contentsOfDirectory(at: directory.appendingPathComponent("Gallery Order"),
+                                                                   includingPropertiesForKeys: nil)
+        let encrypted = try Data(contentsOf: XCTUnwrap(records.first))
+        XCTAssertNil(encrypted.range(of: Data(first.uuidString.utf8)))
+        let reopened = try ClipStore(appSupportDirectory: directory, keyStore: keys)
+        await reopened.refreshStateFromVault()
+        reopened.selectedFolder = "Reference"
+        try await reopened.reloadSearchResults()
+        XCTAssertEqual(reopened.clips.map(\.id), expected)
+        reopened.selectedFolder = nil
+        try await reopened.reloadSearchResults()
+        XCTAssertNotEqual(reopened.clips.map(\.id), expected)
+        reopened.searchQuery = "Alpha"
+        let movedInSearch = await reopened.reorderGalleryPin(first, relativeTo: last)
+        XCTAssertFalse(movedInSearch)
+    }
+
+    @MainActor
     func testCollectionRemovalOnlyOffersCurrentMembershipsForVisiblePins() async throws {
         let store = try ClipStore(appSupportDirectory: makeTempDir(), keyStore: MemoryKeyStore())
         await store.refreshStateFromVault()

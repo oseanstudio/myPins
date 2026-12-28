@@ -124,9 +124,10 @@ Infinity remembers pan and zoom for each collection or search when Remember Scro
 
 Click an author's handle on Mac to filter the current gallery to that exact account. Free-text author rules still find display names.
 
+Drag a gallery pin onto another pin in the grid, waterfall, justified rows or list. myPins switches to Custom Order and remembers that sequence for All, Inbox, the collection or the stack you are browsing. Select one pin and use Option–Up or Option–Down to move it by keyboard. The order is encrypted on this device. It survives sorting another way and reopening the app.
+
 ## Remaining gaps
 
-- Collections have a manual sidebar order and canvas cards have freely placed layouts. Gallery pins still follow the chosen sort or shuffle. A separate custom order for gallery pins remains open.
 - A live drag between myPins and Finder needs a Mac session that allows the pointer gesture. Physical Pencil input and two-device ink sync need an iPad with a paired Apple Pencil.
 
 ## Device acceptance

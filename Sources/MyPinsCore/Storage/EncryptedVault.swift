@@ -590,6 +590,24 @@ public actor EncryptedVault {
         return history
     }
 
+    func galleryOrders(at file: URL) throws -> [GalleryOrder] {
+        guard let masterKey else { throw EncryptedVaultError.vaultLocked }
+        do {
+            let data = try VaultCrypto.open(Data(contentsOf: file), using: masterKey)
+            return try decoder.decode([GalleryOrder].self, from: data)
+        } catch CocoaError.fileReadNoSuchFile { return [] }
+    }
+
+    func saveGalleryOrder(_ order: GalleryOrder, at file: URL) throws -> [GalleryOrder] {
+        guard let masterKey else { throw EncryptedVaultError.vaultLocked }
+        var orders = try galleryOrders(at: file)
+        orders.removeAll { $0.scope == order.scope }
+        orders.append(order)
+        try fileManager.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try VaultCrypto.seal(encoder.encode(orders), using: masterKey).write(to: file, options: .atomic)
+        return orders
+    }
+
     private var searchesURL: URL { vaultURL.appendingPathComponent("searches.enc") }
 
     func savedSearches() throws -> [String:String] {

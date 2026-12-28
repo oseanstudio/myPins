@@ -6,6 +6,30 @@ struct GalleryScope: Hashable, Sendable {
     var folders: Set<String> = []
     var stack: [String] = []
     var query = ""
+
+    var orderScope: GalleryOrder.Scope? {
+        guard query.isEmpty, folders.count <= 1, filter == .all || filter == .inbox else { return nil }
+        return .init(collection: folders.first, inbox: filter == .inbox, stack: stack)
+    }
+}
+
+struct GalleryOrder: Codable, Equatable, Sendable {
+    struct Scope: Codable, Hashable, Sendable {
+        let collection: String?
+        let inbox: Bool
+        let stack: [String]
+    }
+
+    let scope: Scope
+    let ids: [UUID]
+
+    static func moving(_ source: UUID, to target: UUID, in ids: [UUID]) -> [UUID]? {
+        guard source != target, let from = ids.firstIndex(of: source), let to = ids.firstIndex(of: target) else { return nil }
+        var reordered = ids
+        reordered.remove(at: from)
+        reordered.insert(source, at: to)
+        return reordered
+    }
 }
 
 /// Keep anchor identifiers in memory only. Scrolling never publishes store changes.

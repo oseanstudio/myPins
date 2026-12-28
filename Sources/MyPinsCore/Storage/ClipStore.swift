@@ -70,6 +70,13 @@ public final class ClipStore: ObservableObject {
             .appendingPathComponent(name)
     }
 
+    private func galleryOrderURL(for vault: EncryptedVault) -> URL {
+        let path = vault.vaultURL.standardizedFileURL.path
+        let name = VaultCrypto.sha256Hex(Data(path.utf8)) + ".enc"
+        return appSupportDirectory.appendingPathComponent("Gallery Order", isDirectory: true)
+            .appendingPathComponent(name)
+    }
+
     public func recordSearch(_ query: String) async {
         guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         await updateRecentSearches(query)
@@ -337,6 +344,8 @@ public final class ClipStore: ObservableObject {
         }
     }
     let galleryMemory = GalleryMemory()
+    private var galleryOrders = [GalleryOrder.Scope: [UUID]]()
+    private var reorderingGallery = false
     private var vaultRevision = 0
     private var pendingArchives = 0
 
@@ -510,6 +519,7 @@ public final class ClipStore: ObservableObject {
         folders = []
         searches = [:]
         recentSearches = []
+        galleryOrders.removeAll()
         searchQuery = ""
         selectedFolder = nil
         history = LibraryHistory()
@@ -569,8 +579,12 @@ public final class ClipStore: ObservableObject {
                 guard self.vault === vault, revision == vaultRevision else { return }
                 if !self.isUnlocked {
                     let history = try? await vault.searchHistory(at: searchHistoryURL(for: vault))
+                    let orders = try? await vault.galleryOrders(at: galleryOrderURL(for: vault))
                     guard self.vault === vault, revision == vaultRevision else { return }
-                    if !self.isUnlocked { recentSearches = history ?? [] }
+                    if !self.isUnlocked {
+                        recentSearches = history ?? []
+                        galleryOrders = Dictionary((orders ?? []).map { ($0.scope, $0.ids) }, uniquingKeysWith: { _, last in last })
+                    }
                 }
                 self.isUnlocked = true
                 try await reloadLibrary(for: vault)
@@ -614,6 +628,7 @@ public final class ClipStore: ObservableObject {
             self.folders = []
             self.searches = [:]
             self.recentSearches = []
+            galleryOrders.removeAll()
             self.searchQuery = ""
             self.selectedFolder = nil
             let status = await vault.status(clipCount: 0, lastSyncedAt: nil)
@@ -882,7 +897,13 @@ public final class ClipStore: ObservableObject {
             }
             if nextScope != galleryScope { isShuffled = false; originalOrder = [] }
             galleryScope = nextScope
-            clips = isShuffled ? Self.preservingOrder(normal, ids: clips.map(\.id)) : normal
+            if isShuffled {
+                clips = Self.preservingOrder(normal, ids: clips.map(\.id))
+            } else if sortMode == .custom, let key = nextScope.orderScope, let ids = galleryOrders[key] {
+                clips = Self.preservingOrder(normal, ids: ids)
+            } else {
+                clips = normal
+            }
             if let started { searchTiming.record(started.duration(to: .now)) }
             if let request = pendingReveal {
                 pendingReveal = nil
@@ -918,6 +939,33 @@ public final class ClipStore: ObservableObject {
         vaultStatus = status
         let counts = await searchIndex.sidebarCounts()
         if self.vault === vault, revision == vaultRevision, counts != sidebarCounts { sidebarCounts = counts }
+    }
+
+    func reorderGalleryPin(_ sourceID: UUID, relativeTo targetID: UUID) async -> Bool {
+        guard isUnlocked, !reorderingGallery, !selecting || selection == [sourceID],
+              let vault, let key = galleryScope.orderScope,
+              galleryScope.query == searchQuery, galleryScope.filter == selectedFilter, galleryScope.folders == folderSelection,
+              galleryScope.stack == stackPath, let ids = GalleryOrder.moving(sourceID, to: targetID, in: clips.map(\.id)) else { return false }
+        reorderingGallery = true
+        defer { reorderingGallery = false }
+        do {
+            let order = GalleryOrder(scope: key, ids: ids)
+            let stored = try await vault.saveGalleryOrder(order, at: galleryOrderURL(for: vault))
+            guard self.vault === vault, isUnlocked else { return false }
+            galleryOrders = Dictionary(stored.map { ($0.scope, $0.ids) }, uniquingKeysWith: { _, last in last })
+            if galleryScope.orderScope == key, searchQuery.isEmpty, galleryScope.filter == selectedFilter,
+               galleryScope.folders == folderSelection, galleryScope.stack == stackPath {
+                resetShuffle()
+                preferences.sortMode = .custom
+                appearance.set(SortMode.custom.rawValue, forKey: "browseSort")
+                savePreferences()
+                try await reloadSearchResults()
+            }
+            return true
+        } catch {
+            if self.vault === vault, isUnlocked { lastError = error.localizedDescription }
+            return false
+        }
     }
 
     public func setSortMode(_ mode: SortMode) {

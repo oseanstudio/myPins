@@ -20,17 +20,18 @@ public enum SortMode: String, Codable, Sendable, CaseIterable, Identifiable {
     case duration = "Longest First"
     case largest = "Largest"
     case random = "Shuffle"
+    case custom = "Custom Order"
     case mostMedia = "Most Media"
     /// Weighted lexical relevance when a search is active.
     case relevance = "Relevance"
 
-    public static let browseModes: [Self] = [.smart, .newest, .oldest, .nameAscending, .nameDescending, .mostMedia, .largest, .created, .duration, .random]
+    public static let browseModes: [Self] = [.smart, .newest, .oldest, .nameAscending, .nameDescending, .mostMedia, .largest, .created, .duration, .random, .custom]
     public var id: String { rawValue }
     public var title: String { AppLanguage.text(self == .smart ? "Recommended" : rawValue) }
 
     public var explanation: String {
         switch self {
-        case .oldest, .nameDescending, .nameAscending, .largest, .created, .duration, .random: title
+        case .oldest, .nameDescending, .nameAscending, .largest, .created, .duration, .random, .custom: title
         case .smart: AppLanguage.text("Boosts favorites, recently saved pins, and pins with media.")
         case .newest: AppLanguage.text("Shows recently saved pins first.")
         case .mostMedia: AppLanguage.text("Shows pins with the most attachments first.")
@@ -41,6 +42,7 @@ public enum SortMode: String, Codable, Sendable, CaseIterable, Identifiable {
     public var systemImage: String {
         switch self {
         case .random: return "shuffle"
+        case .custom: return "arrow.up.arrow.down"
         case .oldest: return "clock.arrow.circlepath"
         case .created: return "calendar"
         case .duration: return "timer"
@@ -638,7 +640,7 @@ public actor SearchIndex {
             case .smart, .relevance:
                 orderBy = smartOrder
             case .oldest: orderBy = "c.saved_at ASC, c.id ASC"
-            case .largest, .created, .duration, .nameAscending, .nameDescending, .random: orderBy = newestOrder
+            case .largest, .created, .duration, .nameAscending, .nameDescending, .random, .custom: orderBy = newestOrder
             case .newest:
                 orderBy = newestOrder
             case .mostMedia:
