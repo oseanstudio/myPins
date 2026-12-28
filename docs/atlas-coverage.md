@@ -1,4 +1,4 @@
-# Atlas workflow coverage in myPins 0.6.49
+# Atlas workflow coverage in myPins 0.6.50
 
 This is a release checklist for the [Atlas feature overview](https://atlasformac.com/) and [release notes](https://atlasformac.com/release-notes). See the [myPins guide](setup.md) for controls and setup.
 
@@ -85,6 +85,8 @@ On Mac, Escape closes settings or a pin, clears the gallery selection, or goes u
 Include Beta Updates adds verified Mac prereleases to the regular update check and Version History. Stable releases remain eligible, and a stable release supersedes earlier betas of the same version. Roll Back continues to use stable builds. Explicit beta tags use the form v0.6.49-beta.1.
 
 On the Mac canvas, select pins and choose Group Pins from Arrange Selection. On a touch canvas, choose Group with Another Pin and tap a second card. A group moves together, keeps its spacing, and stays clear of the other groups when dropped. Groups belong to the current canvas. Ungroup Pins dissolves the group without moving cards. When a library contains groups, rollback offers only versions that can preserve them.
+
+Drop a Finder file, folder, or browser link directly onto an existing Mac sidebar collection to import it at that destination. The collection you are browsing and your capture draft stay in place.
 
 Drop a single pin or selected pins onto an existing tag in the sidebar to apply it. The drop keeps existing collections and tags and supports Undo.
 

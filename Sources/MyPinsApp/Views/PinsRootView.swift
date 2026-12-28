@@ -56,8 +56,8 @@ struct PinsRootView: View {
 
     private var isCompact: Bool { presentation == .popover }
 
-    private func acceptCaptureDrop(_ providers: [NSItemProvider]) -> Bool {
-        guard store.isUnlocked, !navigation.showSettings else { return false }
+    private func acceptCaptureDrop(_ providers: [NSItemProvider], into collection: String? = nil) -> Bool {
+        guard store.isUnlocked, !navigation.showSettings, !draft.isSaving else { return false }
         let files = providers.filter {
             !$0.hasItemConformingToTypeIdentifier(CollectionDrag.contentType.identifier)
         }
@@ -79,9 +79,12 @@ struct PinsRootView: View {
             }
             channel.finish()
             let decoded = items.compactMap { $0 }
-            guard !decoded.isEmpty, store.vaultStatus?.vaultURL == library, !navigation.showSettings,
-                  draft.drop(decoded) else { return }
-            navigation.selectedClip = nil
+            guard !decoded.isEmpty, store.vaultStatus?.vaultURL == library, !navigation.showSettings else { return }
+            if let collection {
+                _ = draft.drop(decoded, into: collection)
+            } else if draft.drop(decoded) {
+                navigation.selectedClip = nil
+            }
         }
         return true
     }
@@ -160,7 +163,7 @@ struct PinsRootView: View {
         .onDrop(of: [.folder, .image, .fileURL, .url, .text, .data], isTargeted: Binding(
             get: { isDropTargeted },
             set: { isDropTargeted = $0 && store.isUnlocked && !navigation.showSettings }
-        ), perform: acceptCaptureDrop)
+        )) { acceptCaptureDrop($0) }
         .overlay {
             if isDropTargeted {
                 RoundedRectangle(cornerRadius: 8)
@@ -280,7 +283,7 @@ struct PinsRootView: View {
             } else {
                 HStack(spacing: 0) {
                     if !isCompact && store.showsSidebar {
-                        LibrarySidebar(store: store)
+                        LibrarySidebar(store: store) { acceptCaptureDrop($0, into: $1) }
                         Divider()
                     }
                     clipsFeedSection

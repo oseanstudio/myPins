@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import SwiftUI
+import UniformTypeIdentifiers
 #if os(macOS)
 import AppKit
 #endif
@@ -24,6 +25,7 @@ enum SidebarRow: Hashable {
 public struct LibrarySidebar: View {
     @ObservedObject var store: ClipStore
     let compact: Bool
+    private let importDrop: (([NSItemProvider], String) -> Bool)?
     @AppStorage("collectionSidebarWidth") private var width = 238.0
     @GestureState private var resize: CGFloat = 0
     @AppStorage("sidebarAlphabetical") private var alphabetical = false
@@ -48,9 +50,10 @@ public struct LibrarySidebar: View {
     @State private var transfer: EncryptedVault.BranchTransfer?
     @FocusState private var focused: Bool
 
-    public init(store: ClipStore, compact: Bool = false) {
+    public init(store: ClipStore, compact: Bool = false, importDrop: (([NSItemProvider], String) -> Bool)? = nil) {
         self.store = store
         self.compact = compact
+        self.importDrop = importDrop
     }
 
     private var visible: [String] {
@@ -202,12 +205,31 @@ public struct LibrarySidebar: View {
         }
     }
 
+    @ViewBuilder
+    private func collectionDropSurface(_ row: some View, path: String) -> some View {
+        if let importDrop {
+            row.onDrop(of: [CollectionDrag.contentType, .folder, .image, .fileURL, .url, .text, .data],
+                       isTargeted: nil) { providers in
+                guard let source = providers.first(where: {
+                    $0.hasItemConformingToTypeIdentifier(CollectionDrag.contentType.identifier)
+                }) else { return importDrop(providers, path) }
+                _ = source.loadTransferable(type: CollectionDrag.self) { result in
+                    guard let value = try? result.get() else { return }
+                    Task { @MainActor in _ = accept([value], at: path) }
+                }
+                return true
+            }
+        } else {
+            row.dropDestination(for: CollectionDrag.self) { values, _ in accept(values, at: path) }
+        }
+    }
+
     private func row(_ path: String, branch: Bool) -> some View {
         let selected = store.folderSelection.contains(path)
         let sources: Set<String> = selected ? store.folderSelection : [path]
         let components = path.split(separator: "/")
         let title = String(components.last ?? "")
-        return HStack(spacing: 4) {
+        let surface = HStack(spacing: 4) {
             if branch {
                 Button {
                     if !collapsed.insert(path).inserted { collapsed.remove(path) }
@@ -230,7 +252,7 @@ public struct LibrarySidebar: View {
         .contentShape(Rectangle())
         .contextMenu { actions(sources) }
         .draggable(CollectionDrag.folders(sources))
-        .dropDestination(for: CollectionDrag.self) { values, _ in accept(values, at: path) }
+        return collectionDropSurface(surface, path: path)
         .overlay(alignment: .top) {
             Color.clear.frame(height: 5).contentShape(Rectangle())
                 .dropDestination(for: CollectionDrag.self) { values, _ in accept(values, at: path, before: true) }

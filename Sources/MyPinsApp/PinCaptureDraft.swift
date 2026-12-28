@@ -173,7 +173,7 @@ final class PinCaptureDraft: ObservableObject {
         guard canReceiveDrop() else { return false }
         guard !items.isEmpty else { return false }
         if items.count > 1 || items.contains(where: { if case .folder = $0 { return true }; return false }) {
-            importDrop(items)
+            importDrop(items, target: destination)
             return true
         }
         guard paste(items) else { return false }
@@ -184,12 +184,20 @@ final class PinCaptureDraft: ObservableObject {
     func drop(urls: [URL]) -> Bool {
         guard canReceiveDrop(), !urls.isEmpty,
               urls.allSatisfy({ $0.isFileURL || ["http", "https"].contains($0.scheme?.lowercased() ?? "") }) else { return false }
-        importDrop([], urls: urls)
+        importDrop([], urls: urls, target: destination)
         return true
     }
 
-    private func importDrop(_ items: [PastedPinContent], urls: [URL] = []) {
-        let target = destination
+    func drop(_ items: [PastedPinContent], into collection: String) -> Bool {
+        guard !items.isEmpty, store.isUnlocked, !isSaving, !store.isBusy, store.folders.contains(collection) else {
+            return false
+        }
+        importDrop(items, target: collection, requiresExistingCollection: true)
+        return true
+    }
+
+    private func importDrop(_ items: [PastedPinContent], urls: [URL] = [], target: String?,
+                            requiresExistingCollection: Bool = false) {
         let root = store.vaultStatus?.vaultURL
         isSaving = true
         Task {
@@ -198,6 +206,10 @@ final class PinCaptureDraft: ObservableObject {
             let duplicates = DuplicateSession(multiple: items.count + urls.count > 1)
             for index in 0..<(items.count + urls.count) {
                 guard store.isUnlocked, store.vaultStatus?.vaultURL == root else { break }
+                if requiresExistingCollection, let target, !store.folders.contains(target) {
+                    failures += items.count + urls.count - index
+                    break
+                }
                 do {
                     let item: PastedPinContent
                     if index < items.count { item = items[index] }
