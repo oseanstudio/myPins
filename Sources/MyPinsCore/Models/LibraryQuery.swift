@@ -131,6 +131,51 @@ struct SidebarCounts: Equatable, Sendable {
     }
 }
 
+public enum LibraryFilterPreset: String, CaseIterable, Identifiable, Sendable {
+    case image, video, gif, square, favorite, link, note, pdf, audio, document
+
+    public var id: Self { self }
+    public static let common: [Self] = [.image, .video, .gif, .square, .favorite]
+
+    public var title: String {
+        switch self {
+        case .gif: AppLanguage.text("GIF")
+        case .pdf: AppLanguage.text("PDF")
+        case .square: AppLanguage.text("Square")
+        case .favorite: AppLanguage.text("Favorites")
+        default: AppLanguage.text(rawValue.capitalized)
+        }
+    }
+
+    private var token: String {
+        switch self {
+        case .square: "shape:square"
+        case .favorite: "is:favorite"
+        default: "type:" + rawValue
+        }
+    }
+
+    public func isApplied(to query: String) -> Bool {
+        query.split(whereSeparator: \.isWhitespace).contains { matches($0) }
+    }
+
+    public func toggled(in query: String) -> String {
+        let active = isApplied(to: query)
+        let words = query.split(whereSeparator: \.isWhitespace).filter { word in
+            if active || self == .favorite { return !matches(word) }
+            let parts = word.split(separator: ":", maxSplits: 1)
+            guard parts.count == 2 else { return true }
+            return parts[0].lowercased() != (self == .square ? "shape" : "type")
+        }
+        return ((active ? [] : [token]) + words.map(String.init)).joined(separator: " ")
+    }
+
+    private func matches(_ word: Substring) -> Bool {
+        let spelling = word.lowercased()
+        return (spelling.removingPercentEncoding ?? spelling) == token
+    }
+}
+
 struct LibraryQuery {
     var text = ""
     var groups = [String:Set<String>]()

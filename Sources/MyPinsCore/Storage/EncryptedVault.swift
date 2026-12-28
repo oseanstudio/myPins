@@ -562,6 +562,34 @@ public actor EncryptedVault {
         return (Array(inkCache.values), downloadsPending)
     }
 
+    func searchHistory(at file: URL) throws -> [String] {
+        guard let masterKey else { throw EncryptedVaultError.vaultLocked }
+        do {
+            let encrypted = try Data(contentsOf: file)
+            let stored = try decoder.decode([String].self, from: VaultCrypto.open(encrypted, using: masterKey))
+            return Array(stored.prefix(3))
+        } catch CocoaError.fileReadNoSuchFile {
+            return []
+        }
+    }
+
+    func updateSearchHistory(_ submitted: String?, at file: URL) throws -> [String] {
+        guard let masterKey else { throw EncryptedVaultError.vaultLocked }
+        guard let submitted else {
+            do { try fileManager.removeItem(at: file) } catch CocoaError.fileNoSuchFile {}
+            return []
+        }
+        let query = String(submitted.trimmingCharacters(in: .whitespacesAndNewlines).prefix(512))
+        var history = try searchHistory(at: file)
+        guard !query.isEmpty else { return history }
+        history.removeAll { $0.compare(query, options: .caseInsensitive) == .orderedSame }
+        history.insert(query, at: 0)
+        history = Array(history.prefix(3))
+        try fileManager.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try VaultCrypto.seal(encoder.encode(history), using: masterKey).write(to: file, options: .atomic)
+        return history
+    }
+
     private var searchesURL: URL { vaultURL.appendingPathComponent("searches.enc") }
 
     func savedSearches() throws -> [String:String] {

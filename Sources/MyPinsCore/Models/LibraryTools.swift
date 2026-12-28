@@ -599,6 +599,33 @@ public struct PinEditor: View {
     }
 }
 
+public struct RecentSearchMenu: View {
+    @ObservedObject var store: ClipStore
+    let select: (String) -> Void
+
+    public init(store: ClipStore, select: @escaping (String) -> Void) {
+        self.store = store
+        self.select = select
+    }
+
+    public var body: some View {
+        if store.isUnlocked, !store.recentSearches.isEmpty {
+            Menu("Recent Searches", systemImage: "clock.arrow.circlepath") {
+                ForEach(store.recentSearches, id: \.self) { term in
+                    Button(term) {
+                        select(term)
+                        Task { await store.recordSearch(term) }
+                    }
+                }
+                Divider()
+                Button("Clear Recent Searches", role: .destructive) {
+                    Task { await store.clearRecentSearches() }
+                }
+            }
+        }
+    }
+}
+
 struct LibraryCommands: View {
     @ObservedObject var store: ClipStore
     @Environment(\.dismiss) private var dismiss
@@ -631,7 +658,13 @@ struct LibraryCommands: View {
         Task { try? await store.reloadSearchResults() }
     }
     var actions: [Action] {
-        var result = [
+        var result = store.recentSearches.map { term in
+            Action(term, "clock.arrow.circlepath", detail: AppLanguage.text("Recent Searches")) {
+                browse(.all, search: term)
+                Task { await store.recordSearch(term) }
+            }
+        }
+        result += [
             Action("Select Pins", "checkmark.circle") { store.selecting = true },
             Action("Select All Results", "checkmark.square") {
                 store.selecting = true; store.selection = Set(store.clips.map(\.id))
@@ -666,10 +699,18 @@ struct LibraryCommands: View {
             result = result.filter { $0.title.localizedCaseInsensitiveContains(query) }
             if matchedQuery == query {
                 for pin in hits {
-                    result.append(Action(pin.title, "pin", detail: pin.detail) { requested = pin.id })
+                    let submitted = query
+                    result.append(Action(pin.title, "pin", detail: pin.detail) {
+                        requested = pin.id
+                        Task { await store.recordSearch(submitted) }
+                    })
                 }
             }
-            result.append(Action("Search for “" + query + "”", "magnifyingglass") { browse(.all, search: query) })
+            let submitted = query
+            result.append(Action("Search for “" + submitted + "”", "magnifyingglass") {
+                browse(.all, search: submitted)
+                Task { await store.recordSearch(submitted) }
+            })
         }
         return result
     }

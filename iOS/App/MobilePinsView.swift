@@ -147,6 +147,11 @@ struct MobilePinsView: View {
                             TextField("Search pins", text: $store.searchQuery)
                                 .focused($searchFocused).submitLabel(.search)
                                 .autocorrectionDisabled()
+                                .onSubmit {
+                                    let query = store.searchQuery
+                                    searchFocused = false
+                                    Task { await store.recordSearch(query) }
+                                }
                                 .onAppear { searchFocused = true }
                             Button("Close", systemImage: "xmark.circle.fill") {
                                 store.clearSearch()
@@ -295,17 +300,22 @@ struct MobilePinsView: View {
     private var searchShortcuts: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ForEach(["image","video","link","note","pdf","audio","gif","document"], id: \.self) { type in
+                RecentSearchMenu(store: store) { query in
+                    store.searchQuery = query
+                    searchFocused = false
+                }.buttonStyle(.bordered)
+                ForEach(LibraryFilterPreset.allCases) { preset in
                     Button {
-                        let terms = store.searchQuery.split(whereSeparator: \.isWhitespace)
-                            .filter { !$0.hasPrefix("type:") }.map(String.init)
-                        store.searchQuery = (["type:" + type] + terms).joined(separator: " ")
+                        store.searchQuery = preset.toggled(in: store.searchQuery)
                         searchFocused = false
                     } label: {
-                        Text(LocalizedStringKey(type == "pdf" || type == "gif" ? type.uppercased() : type.capitalized))
+                        Text(preset.title)
                             .font(.subheadline.weight(.medium)).padding(.horizontal, 16).frame(minHeight: 44)
                             .background(.regularMaterial, in: Capsule())
-                    }.buttonStyle(.plain)
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(preset.isApplied(to: store.searchQuery) ? Color.accentColor : Color.primary)
+                    .accessibilityAddTraits(preset.isApplied(to: store.searchQuery) ? .isSelected : [])
                 }
                 Button("Search by Meaning") {
                     store.searchQuery = "similar:" + store.searchQuery

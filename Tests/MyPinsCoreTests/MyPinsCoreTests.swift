@@ -1351,6 +1351,40 @@ final class MyPinsCoreTests: XCTestCase {
         }
     }
 
+    func testQuickFiltersToggleWithoutDroppingOtherSearchRules() {
+        let query = "Lighting type:video is:untagged shape:landscape"
+        let image = LibraryFilterPreset.image.toggled(in: query)
+        XCTAssertEqual(image, "type:image Lighting is:untagged shape:landscape")
+        let square = LibraryFilterPreset.square.toggled(in: image)
+        XCTAssertEqual(square, "shape:square type:image Lighting is:untagged")
+        let favorite = LibraryFilterPreset.favorite.toggled(in: square)
+        XCTAssertTrue(LibraryFilterPreset.favorite.isApplied(to: favorite))
+        XCTAssertEqual(LibraryFilterPreset.favorite.toggled(in: favorite), square)
+        XCTAssertEqual(LibraryFilterPreset.image.toggled(in: "TYPE:%69mage Ink"), "Ink")
+    }
+
+    func testRecentSearchesKeepThreeEncryptedQueriesAcrossReopen() async throws {
+        let root = try makeTempDir()
+        let record = try makeTempDir().appendingPathComponent("history.enc")
+        let keyStore = MemoryKeyStore()
+        let vault = try EncryptedVault(vaultURL: root, keyStore: keyStore)
+        for query in ["Studio", "Copper", "Ink samples", "Lighting", "  COPPER  "] {
+            _ = try await vault.updateSearchHistory(query, at: record)
+        }
+        let expected = ["COPPER", "Lighting", "Ink samples"]
+        let data = try Data(contentsOf: record)
+        for term in expected { XCTAssertNil(data.range(of: Data(term.utf8))) }
+
+        let reopened = try EncryptedVault(vaultURL: root, keyStore: keyStore)
+        let restored = try await reopened.searchHistory(at: record)
+        XCTAssertEqual(restored, expected)
+        let cleared = try await reopened.updateSearchHistory(nil, at: record)
+        XCTAssertTrue(cleared.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: record.path))
+        let missing = try await reopened.searchHistory(at: record)
+        XCTAssertTrue(missing.isEmpty)
+    }
+
     func testDeviceImportPreservesInkPressureAndPropagatesErasures() async throws {
         let source = try EncryptedVault(vaultURL: makeTempDir(), keyStore: MemoryKeyStore())
         let destination = try EncryptedVault(vaultURL: makeTempDir(), keyStore: MemoryKeyStore())

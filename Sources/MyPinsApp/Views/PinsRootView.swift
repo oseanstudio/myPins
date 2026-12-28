@@ -501,6 +501,12 @@ struct PinsRootView: View {
                     text: Binding(get: { store.searchQuery }, set: { updateSearchQuery($0) })
                 )
                 .textFieldStyle(.plain)
+                .onSubmit {
+                    let query = store.searchQuery
+                    Task { await store.recordSearch(query) }
+                }
+                RecentSearchMenu(store: store, select: updateSearchQuery)
+                    .labelStyle(.iconOnly).menuStyle(.borderlessButton).menuIndicator(.hidden)
                 if !store.searchQuery.isEmpty {
                     Button {
                         store.clearSearch()
@@ -516,6 +522,7 @@ struct PinsRootView: View {
                         Picker("Filter", selection: $store.selectedFilter) {
                             ForEach(ClipFilter.allCases) { filter in Text(filter.localizedTitle).tag(filter) }
                         }
+                        quickMediaFilters
                         Picker("Folder", selection: $store.selectedFolder) {
                             Text("All Folders").tag(nil as String?)
                             ForEach(store.folders, id: \.self) { Text($0).tag($0 as String?) }
@@ -531,6 +538,7 @@ struct PinsRootView: View {
                         }
                     } label: {
                         Image(systemName: store.selectedFolder != nil || store.selectedFilter != .all
+                                  || LibraryFilterPreset.common.contains { $0.isApplied(to: store.searchQuery) }
                               ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
                     }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
@@ -545,13 +553,18 @@ struct PinsRootView: View {
 
             if !isCompact {
                 HStack(spacing: 12) {
-                    Picker("Filter pins", selection: $store.selectedFilter) {
-                        ForEach(ClipFilter.allCases) { filter in
-                            Text(filter.localizedTitle).tag(filter)
+                    Menu {
+                        Picker("Filter pins", selection: $store.selectedFilter) {
+                            ForEach(ClipFilter.allCases) { filter in
+                                Text(filter.localizedTitle).tag(filter)
+                            }
                         }
+                        quickMediaFilters
+                    } label: {
+                        Label(store.selectedFilter.localizedTitle,
+                              systemImage: LibraryFilterPreset.common.contains { $0.isApplied(to: store.searchQuery) }
+                                  ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
                     }
-                    .labelsHidden()
-                    .pickerStyle(.menu)
                     .fixedSize()
                     .onChange(of: store.selectedFilter) { _, _ in reloadSearchResults() }
 
@@ -569,6 +582,19 @@ struct PinsRootView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 9)
+    }
+
+    private var quickMediaFilters: some View {
+        Section {
+            ForEach(LibraryFilterPreset.common) { preset in
+                Button {
+                    updateSearchQuery(preset.toggled(in: store.searchQuery))
+                } label: {
+                    if preset.isApplied(to: store.searchQuery) { Label(preset.title, systemImage: "checkmark") }
+                    else { Text(preset.title) }
+                }
+            }
+        }
     }
 
     private var browseSortMenu: some View {

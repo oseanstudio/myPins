@@ -61,6 +61,32 @@ public final class ClipStore: ObservableObject {
     let snapshots = SnapshotQueue()
     let previewPlayback = PreviewPlayback()
     @Published private(set) var searches: [String:String] = [:]
+    @Published public private(set) var recentSearches: [String] = []
+
+    private func searchHistoryURL(for vault: EncryptedVault) -> URL {
+        let path = vault.vaultURL.standardizedFileURL.path
+        let name = VaultCrypto.sha256Hex(Data(path.utf8)) + ".enc"
+        return appSupportDirectory.appendingPathComponent("Search History", isDirectory: true)
+            .appendingPathComponent(name)
+    }
+
+    public func recordSearch(_ query: String) async {
+        guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        await updateRecentSearches(query)
+    }
+
+    public func clearRecentSearches() async { await updateRecentSearches(nil) }
+
+    private func updateRecentSearches(_ query: String?) async {
+        guard let vault, isUnlocked else { return }
+        do {
+            let history = try await vault.updateSearchHistory(query, at: searchHistoryURL(for: vault))
+            if self.vault === vault, isUnlocked { recentSearches = history }
+        } catch {
+            if self.vault === vault, isUnlocked { lastError = error.localizedDescription }
+        }
+    }
+
     func saveSearch(_ name: String, query: String?) async {
         guard let vault, isUnlocked else { return }
         do {
@@ -482,6 +508,7 @@ public final class ClipStore: ObservableObject {
         recentClips = []
         folders = []
         searches = [:]
+        recentSearches = []
         selectedFolder = nil
         history = LibraryHistory()
         tagFolders = TagFolders()
@@ -538,6 +565,11 @@ public final class ClipStore: ObservableObject {
                 guard self.vault === vault, revision == vaultRevision else { return }
                 try await searchIndex.replaceAll(with: allClips, rebuild: rebuild)
                 guard self.vault === vault, revision == vaultRevision else { return }
+                if !self.isUnlocked {
+                    let history = try? await vault.searchHistory(at: searchHistoryURL(for: vault))
+                    guard self.vault === vault, revision == vaultRevision else { return }
+                    if !self.isUnlocked { recentSearches = history ?? [] }
+                }
                 self.isUnlocked = true
                 try await reloadLibrary(for: vault)
                 guard self.vault === vault, revision == vaultRevision else { return }
@@ -578,6 +610,7 @@ public final class ClipStore: ObservableObject {
             self.recentClips = []
             self.folders = []
             self.searches = [:]
+            self.recentSearches = []
             self.selectedFolder = nil
             let status = await vault.status(clipCount: 0, lastSyncedAt: nil)
             guard self.vault === vault else { return }
