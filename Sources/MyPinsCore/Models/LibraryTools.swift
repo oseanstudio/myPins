@@ -224,26 +224,31 @@ struct LibraryTools: View {
 }
 
 public extension View {
-    func trashRequest(_ pending: Binding<[UUID]>, store: ClipStore,
+    func trashRequest(_ pending: Binding<[UUID]>, store: ClipStore, offerCollectionRemoval: Bool = false,
                       finished: @escaping @MainActor ([UUID]) -> Void = { _ in }) -> some View {
-        modifier(TrashRequest(pending: pending, store: store, finished: finished))
+        modifier(TrashRequest(pending: pending, store: store, offerCollectionRemoval: offerCollectionRemoval, finished: finished))
     }
 }
 
 private struct TrashRequest: ViewModifier {
     @Binding var pending: [UUID]
     let store: ClipStore
+    let offerCollectionRemoval: Bool
     let finished: @MainActor ([UUID]) -> Void
     @State private var confirmation = false
+    @State private var collections = Set<String>()
     @State private var targets = [UUID]()
     @State private var targetVault: URL?
 
-    @MainActor private func move(_ ids: [UUID], from vault: URL?) {
+    @MainActor private func move(_ ids: [UUID], from vault: URL?, removing memberships: Set<String> = []) {
         guard !ids.isEmpty, let vault else { return }
         Task {
-            guard store.isUnlocked, store.vaultStatus?.vaultURL == vault else { return }
+            guard store.isUnlocked, store.vaultStatus?.vaultURL == vault,
+                  memberships.isEmpty || store.removableCollectionMemberships(for: ids) == memberships else { return }
             if await store.batch(ids, edit: { _, pin in
-                if pin.trashedAt == nil { pin.trashedAt = Date() }
+                guard pin.trashedAt == nil else { return }
+                if memberships.isEmpty { pin.trashedAt = Date() }
+                else { pin.removeMemberships(memberships) }
             }), store.isUnlocked, store.vaultStatus?.vaultURL == vault { finished(ids) }
         }
     }
@@ -251,13 +256,18 @@ private struct TrashRequest: ViewModifier {
         content.onChange(of: pending) { _, ids in
             guard !ids.isEmpty else { return }
             pending = []
-            if store.appearance.bool(forKey: "askBeforeTrash") {
+            collections = offerCollectionRemoval ? store.removableCollectionMemberships(for: ids) : []
+            if !collections.isEmpty || store.appearance.bool(forKey: "askBeforeTrash") {
                 targets = ids
                 targetVault = store.vaultStatus?.vaultURL
                 confirmation = true
             } else { move(ids, from: store.vaultStatus?.vaultURL) }
         }
-        .confirmationDialog("Move to Trash", isPresented: $confirmation, titleVisibility: .visible) {
+        .confirmationDialog(collections.isEmpty ? "Move to Trash" : "Remove from Current Collections",
+                            isPresented: $confirmation, titleVisibility: .visible) {
+            if !collections.isEmpty {
+                Button("Remove from Current Collections") { move(targets, from: targetVault, removing: collections) }
+            }
             Button("Move to Trash", role: .destructive) { move(targets, from: targetVault) }
             Button("Cancel", role: .cancel) {}
         }

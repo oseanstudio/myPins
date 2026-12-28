@@ -4,9 +4,9 @@ import SwiftUI
 /// Appearance is local to this device. Defaults never contain the library path.
 enum LibraryAppearance {
     static let keys = ["previewOnHover", "previewAlways", "previewScrubOnHover", "previewSound", "hideIdleVideoTools", "linkAppearance", "linkSiteBadge",
-                       "galleryMode", "keepCollectionView", "gallerySize", "galleryCaptions", "galleryDetail", "galleryGap", "galleryRadius",
+                       "galleryMode", "keepCollectionView", "rememberGalleryPosition", "gallerySize", "galleryCaptions", "galleryDetail", "galleryGap", "galleryRadius",
                        "pictureOpenMode", "sidebarIncludesSources", "sidebarIncludesCollections", "sidebarIncludesTags", "sidebarTags", "openOnClick", "selectionTint", "rawDevelop", "libraryTheme", "readFinderTags", "gallerySurface", "mobileGalleryMode", "mobileThumbnailSize", "mobileCanvas",
-                       "showCollectionBar", "showLibraryOverview", "inkColor", "inkWidth", "drawWithFinger"]
+                       "showCollectionBar", "showLibraryOverview", "showOpenPinInfo", "inkColor", "inkWidth", "drawWithFinger"]
 
     static func name(for url: URL) -> String {
         "org.mypins.library." + VaultCrypto.sha256Hex(Data(url.standardizedFileURL.path.utf8))
@@ -46,3 +46,10 @@ public extension View {
         modifier(AppearanceScope(store: store))
     }
 }
+#if os(macOS)
+public extension ClipStore {
+    func toggleOpenPinInfo() {
+        appearance.set(!appearance.bool(forKey: "showOpenPinInfo"), forKey: "showOpenPinInfo")
+    }
+}
+#endif

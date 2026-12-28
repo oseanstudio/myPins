@@ -1,4 +1,4 @@
-# Atlas workflow coverage in myPins 0.6.58
+# Atlas workflow coverage in myPins 0.6.59
 
 This is a release checklist for the [Atlas feature overview](https://atlasformac.com/) and [release notes](https://atlasformac.com/release-notes). See the [myPins guide](setup.md) for controls and setup.
 
@@ -7,6 +7,10 @@ On iPhone the collection name opens the sidebar. The bottom bar puts search, can
 Press Return or tap Search to remember the last three submitted queries. Use Recent Searches next to the search field, or open Quick Actions. History is encrypted for the current library and stored on this device. Clear it from the same menu.
 
 Use the Mac Filter menu or the search shortcuts on iPhone and iPad to toggle images, videos, GIFs, square media, and favorites. The shortcuts keep typed text and unrelated rules in the search. Renaming a collection updates the affected search records without rebuilding the full index.
+
+Open a pin on Mac and use **Info** to show its resizable details sidebar. It follows you between open pins and stays out of the gallery. The library remembers your choice. Use **Show Info on Open** in Settings or the configured Info shortcut, I by default. **Remember Scroll Position** controls whether the grid, waterfall, justified rows and list restore your position when you switch views.
+
+Press Delete on an open Mac pin from a collection to choose between removing its membership and moving it to Trash. Removing it keeps other collection memberships and sends a pin with no memberships to Inbox. The gallery opens the next remaining pin and Undo restores the removed memberships.
 
 ### Measuring library speed
 

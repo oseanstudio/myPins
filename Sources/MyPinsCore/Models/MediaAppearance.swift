@@ -98,6 +98,10 @@ struct GalleryOptions: View {
     @AppStorage("gallerySurface") private var surface = 0
     @AppStorage("libraryTheme") private var theme = 0
     @AppStorage("keepCollectionView") private var keep = true
+    @AppStorage("rememberGalleryPosition") private var rememberPosition = true
+    #if os(macOS)
+    @AppStorage("showOpenPinInfo") private var openPinInfo = false
+    #endif
     var body: some View {
         #if os(iOS)
         if search.matches("Website Icons", "favicon site link") {
@@ -131,6 +135,14 @@ struct GalleryOptions: View {
             Picker("Background", selection: $surface) {
                 Text("System").tag(0); Text("Light").tag(1); Text("Dark").tag(2)
             }
+        }
+        #if os(macOS)
+        if search.matches("Show Info on Open", "details inspector sidebar pin expanded") {
+            Toggle("Show Info on Open", isOn: $openPinInfo)
+        }
+        #endif
+        if search.matches("Remember Scroll Position", "gallery scroll location collection") {
+            Toggle("Remember Scroll Position", isOn: $rememberPosition)
         }
         if search.matches("Keep View When Switching Collections", "remember folder layout") {
             Toggle("Keep View When Switching Collections", isOn: $keep)

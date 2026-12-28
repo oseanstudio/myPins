@@ -625,6 +625,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     private func handleLibraryKey(_ event: NSEvent, window: NSWindow, store: ClipStore) -> Bool {
+        if store.isUnlocked, !libraryNavigation.showSettings, libraryNavigation.selectedClip != nil,
+           let key = galleryInfoKey(), event.charactersIgnoringModifiers?.lowercased() == key {
+            if !event.isARepeat { store.toggleOpenPinInfo() }
+            return true
+        }
         switch event.keyCode {
         case 53:
             if event.isARepeat { return true }
@@ -641,7 +646,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                   let selected = libraryNavigation.selectedClip else { return false }
             let pin = store.clips.first(where: { $0.id == selected.id }) ?? selected
             guard pin.trashedAt == nil else { return false }
-            if !event.isARepeat, !store.isBusy { libraryNavigation.requestTrash(pin, in: store) }
+            if !event.isARepeat, !store.isBusy {
+                libraryNavigation.requestTrash(pin, in: store, offerCollectionRemoval: true)
+            }
             return true
         case 123, 124:
             guard store.isUnlocked, !libraryNavigation.showSettings else { return false }
@@ -663,7 +670,8 @@ private final class LibraryWindow: NSWindow {
     var handleNavigationKey: ((NSEvent) -> Bool)?
 
     override func sendEvent(_ event: NSEvent) {
-        if event.type == .keyDown, event.keyCode == 53, canNavigate(with: event),
+        if event.type == .keyDown, canNavigate(with: event),
+           event.keyCode == 53 || event.charactersIgnoringModifiers?.lowercased() == galleryInfoKey(),
            handleNavigationKey?(event) == true {
             return
         }

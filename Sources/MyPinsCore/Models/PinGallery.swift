@@ -322,6 +322,7 @@ public struct PinGallery<Card: View>: View {
     let mode: GalleryViewMode
     let size: Double
     private let navigationAnchor: UUID?
+    @AppStorage("rememberGalleryPosition") private var rememberPosition = true
     private let importDrop: (([NSItemProvider], String) -> Bool)?
     let card: (Clip, PinThumbnail) -> Card
     @AppStorage("galleryGap") private var gap = 10.0
@@ -493,6 +494,7 @@ public struct PinGallery<Card: View>: View {
             let keys = groups.keys.sorted()
             ScrollViewReader { proxy in
             ScrollView {
+                Color.clear.frame(height: 0).id(scrollSpace)
                 if mode != .list && store.hasGalleryGroups {
                     GalleryGroups(store: store, size: size, spacing: gap, importDrop: importDrop)
                 }
@@ -536,10 +538,13 @@ public struct PinGallery<Card: View>: View {
                     galleryFocused = true
                 }
                 #endif
-                if store.collectionReveal == nil, let target = store.galleryMemory.anchor(in: scope, pins: clips) {
-                    await Task.yield()
-                    guard !Task.isCancelled, store.galleryScope == scope else { return }
-                    proxy.scrollTo(target, anchor: .top)
+                if store.collectionReveal == nil {
+                    let target = rememberPosition ? store.galleryMemory.anchor(in: scope, pins: clips) : navigationAnchor ?? scrollSpace
+                    if let target {
+                        await Task.yield()
+                        guard !Task.isCancelled, store.galleryScope == scope else { return }
+                        proxy.scrollTo(target, anchor: !rememberPosition && navigationAnchor == target ? .center : .top)
+                    }
                 }
                 await Task.yield()
                 if !Task.isCancelled { restored = scope }
@@ -549,9 +554,12 @@ public struct PinGallery<Card: View>: View {
                 proxy.scrollTo(id, anchor: .center)
                 store.didRevealInCollection(id)
             }
+            .onChange(of: rememberPosition) { _, enabled in
+                if !enabled { store.galleryMemory.clear() }
+            }
             .onPreferenceChange(TopPin.self) { item in
                 Task { @MainActor in
-                    guard let item, restored == scope, store.galleryScope == scope else { return }
+                    guard rememberPosition, let item, restored == scope, store.galleryScope == scope else { return }
                     store.galleryMemory.remember(item.id, in: scope)
                 }
             }

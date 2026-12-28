@@ -14,6 +14,7 @@ final class PinsNavigation {
     var browseAnchor: UUID?
     var renameSelection = [Clip]()
     var pendingTrash = [UUID]()
+    var offersCollectionRemoval = false
     private var trashContinuation: (pin: UUID, neighbors: [UUID])?
 
     func closePin(in store: ClipStore) {
@@ -31,7 +32,8 @@ final class PinsNavigation {
         return true
     }
 
-    func requestTrash(_ pin: Clip, in store: ClipStore) {
+    func requestTrash(_ pin: Clip, in store: ClipStore, offerCollectionRemoval: Bool = false) {
+        offersCollectionRemoval = offerCollectionRemoval
         var neighbors = [UUID]()
         if let index = store.clips.firstIndex(where: { $0.id == pin.id }) {
             for candidate in [index + 1, index - 1] where store.clips.indices.contains(candidate) {
@@ -150,6 +152,7 @@ struct PinsRootView: View {
                 ClipDetailView(
                     store: store,
                     clip: clip,
+                    isCompact: isCompact,
                     onBack: { navigation.closePin(in: store) },
                     onTrash: { navigation.requestTrash(clip, in: store) },
                     onFilterByHandle: { handle in
@@ -199,7 +202,8 @@ struct PinsRootView: View {
             }
         }
         .renamePinsSheet(Binding(get: { navigation.renameSelection }, set: { navigation.renameSelection = $0 }), store: store)
-        .trashRequest(Binding(get: { navigation.pendingTrash }, set: { navigation.pendingTrash = $0 }), store: store) { moved in
+        .trashRequest(Binding(get: { navigation.pendingTrash }, set: { navigation.pendingTrash = $0 }),
+                      store: store, offerCollectionRemoval: navigation.offersCollectionRemoval) { moved in
             navigation.finishTrash(moved, in: store)
         }
         .onChange(of: store.vaultStatus?.vaultURL) { _, _ in

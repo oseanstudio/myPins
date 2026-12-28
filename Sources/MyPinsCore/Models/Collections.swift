@@ -224,6 +224,18 @@ public struct CollectionBar: View {
     }
 }
 
+extension ClipStore {
+    func removableCollectionMemberships(for ids: [UUID]) -> Set<String> {
+        guard !folderSelection.isEmpty, selectedFilter == .all else { return [] }
+        let targets = Set(ids)
+        let pins = clips.filter { targets.contains($0.id) && $0.trashedAt == nil }
+        guard !pins.isEmpty, pins.count == targets.count, pins.allSatisfy({ pin in
+            pin.paths.contains { path in folderSelection.contains { path == $0 || path.hasPrefix($0 + "/") } }
+        }) else { return [] }
+        return folderSelection
+    }
+}
+
 extension Clip {
     mutating func removeMemberships(_ folders: Set<String>) {
         let remaining = paths.filter { path in !folders.contains { path == $0 || path.hasPrefix($0 + "/") } }

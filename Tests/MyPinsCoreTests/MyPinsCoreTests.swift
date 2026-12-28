@@ -1273,6 +1273,28 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(restored.first?.paths, pin.paths)
     }
 
+    @MainActor
+    func testCollectionRemovalOnlyOffersCurrentMembershipsForVisiblePins() async throws {
+        let store = try ClipStore(appSupportDirectory: makeTempDir(), keyStore: MemoryKeyStore())
+        await store.refreshStateFromVault()
+        let ink = PinAttachment(data: Data("Ink study fixture".utf8), mimeType: "text/plain", kind: .document, filename: "Ink.txt")
+        let artist = PinAttachment(data: Data("Artist fixture".utf8), mimeType: "text/plain", kind: .document, filename: "Artist.txt")
+        let first = await store.savePost(rawURL: Clip.clipboardFileURL, folder: "Art/Ink", attachedFile: ink, importedCollections: ["Reference"])
+        let second = await store.savePost(rawURL: Clip.clipboardFileURL, folder: "Artist", attachedFile: artist)
+        let related = try XCTUnwrap(first)
+        let unrelated = try XCTUnwrap(second)
+        store.selectedFolder = "Art"
+        try await store.reloadSearchResults()
+        XCTAssertEqual(store.removableCollectionMemberships(for: [related.id]), ["Art"])
+        XCTAssertTrue(store.removableCollectionMemberships(for: [unrelated.id]).isEmpty)
+        let removed = await store.batch([related.id]) { _, pin in pin.removeMemberships(["Art"]) }
+        XCTAssertTrue(removed)
+        let edited = await store.linkedPin(related.id)
+        XCTAssertEqual(edited?.paths, ["Reference"])
+        XCTAssertNil(edited?.trashedAt)
+        XCTAssertTrue(store.removableCollectionMemberships(for: [related.id]).isEmpty)
+    }
+
     func testRemoveMembershipAndRestoreToFolder() {
         var pin = Clip(url: "https://example.org", folder: "Art/Ink")
         pin.additionalFolders = ["Artist", "Design", "Art/Sketch"]

@@ -32,6 +32,12 @@ enum GalleryAction: String, CaseIterable, Identifiable {
     }
 }
 
+public func galleryInfoKey(in defaults: UserDefaults = .standard) -> String? {
+    let keys = GalleryAction.bindings(defaults.string(forKey: "galleryKeys") ?? GalleryAction.defaults)
+    guard let key = keys.first, key != "-" else { return nil }
+    return String(key)
+}
+
 struct GalleryKeySettings: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage("galleryKeys") private var mapping = GalleryAction.defaults

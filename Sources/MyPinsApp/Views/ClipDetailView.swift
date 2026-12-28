@@ -14,6 +14,10 @@ struct ClipDetailView: View {
 
     @State private var expanded: ArchivedMedia?
     @State private var tools = false
+    @AppStorage("showOpenPinInfo") private var openPinInfo = false
+    let isCompact: Bool
+
+    private var showsInfo: Bool { isCompact ? tools : openPinInfo }
     @State private var editing = false
     let onBack: () -> Void
     let onTrash: () -> Void
@@ -22,12 +26,14 @@ struct ClipDetailView: View {
     init(
         store: ClipStore,
         clip: Clip,
+        isCompact: Bool,
         onBack: @escaping () -> Void,
         onTrash: @escaping () -> Void,
         onFilterByHandle: @escaping (String) -> Void
     ) {
         self.store = store
         self.clip = clip
+        self.isCompact = isCompact
         self._tagsText = State(initialValue: clip.tags.joined(separator: ", "))
         self._handleText = State(initialValue: clip.uploaderHandle ?? "")
         self._notesText = State(initialValue: clip.notes)
@@ -69,6 +75,15 @@ struct ClipDetailView: View {
                 DownloadButton(store: store, media: clip.media)
                     .buttonStyle(.borderless)
                     .fixedSize()
+                if !isCompact {
+                    Button { openPinInfo.toggle() } label: {
+                        Label("Info", systemImage: openPinInfo ? "sidebar.right" : "info.circle")
+                            .labelStyle(.iconOnly)
+                            .foregroundStyle(openPinInfo ? Color.accentColor : Color.primary)
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Details & Tools")
+                }
                 Menu {
                     if let url = BasicClipsShortcut.webURL(for: clip) {
                         Link("Open Original", destination: url)
@@ -80,7 +95,7 @@ struct ClipDetailView: View {
                     }
                     RotationActions(store: store, pins: [clip])
                     Button("Edit Pin", systemImage: "pencil") { editing = true }
-                    Toggle("Details & Tools", isOn: $tools)
+                    if isCompact { Toggle("Details & Tools", isOn: $tools) }
                     Divider()
                     Button(LocalizedStringKey(clip.isArchived ? "Unarchive" : "Archive"), systemImage: "archivebox") {
                         Task { await store.toggleArchived(clip) }
@@ -101,87 +116,20 @@ struct ClipDetailView: View {
 
             Divider()
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    if !clip.media.isEmpty {
-                        VStack(alignment: .leading, spacing: 8) {
-                            ForEach(clip.media) { item in
-                                ArchivedMediaDetailCard(store: store, pinID: clip.id, media: item, tools: tools, expanded: $expanded)
-                            }
+            if isCompact {
+                pinContent
+            } else {
+                HSplitView {
+                    pinContent.frame(minWidth: 300, maxWidth: .infinity)
+                    if showsInfo {
+                        ScrollView {
+                            infoContent.padding(14)
                         }
-                    }
-
-                    if !clip.postText.isEmpty && (clip.url == Clip.clipboardTextURL || clip.postText != clip.displayTitle) {
-                        LinkedText(store.clips.first { $0.id == clip.id }?.postText ?? clip.postText)
-                            .font(.body)
-                            .textSelection(.enabled)
-                    }
-
-                    if !tools, !clip.notes.isEmpty, clip.notes != clip.postText {
-                        LinkedText(clip.notes)
-                            .textSelection(.enabled)
-                    }
-
-                    if tools {
-                        HStack(spacing: 6) {
-                            if let handle = clip.uploaderHandle {
-                                Button {
-                                    onFilterByHandle(handle)
-                                } label: {
-                                    Text(handle)
-                                        .font(.caption.weight(.semibold))
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 3)
-                                        .background(Color.accentColor.opacity(0.15))
-                                        .foregroundStyle(Color.accentColor)
-                                        .clipShape(Capsule())
-                                }
-                                .buttonStyle(.plain)
-                            }
-                            if let displayName = clip.uploaderDisplayName, !displayName.isEmpty {
-                                Text(displayName)
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Text(clip.platform)
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-
-                        PinInfo(clip, store: store)
-                        GroupBox("Metadata & Notes") {
-                            VStack(alignment: .leading, spacing: 8) {
-                                TextField("@username", text: $handleText)
-                                    .textFieldStyle(.roundedBorder)
-                                TextField("Tags (comma-separated)", text: $tagsText)
-                                    .textFieldStyle(.roundedBorder)
-                                TextField("Personal notes…", text: $notesText, axis: .vertical)
-                                    .lineLimit(2...5)
-                                    .textFieldStyle(.roundedBorder)
-
-                                Button("Save Changes") {
-                                    Task { await saveEdits() }
-                                }
-                                .buttonStyle(.borderedProminent)
-                                .controlSize(.small)
-                            }
-                            .padding(4)
-                        }
-
-                        if clip.url != Clip.clipboardTextURL, !clip.rawExtractedText.isEmpty {
-                            DisclosureGroup("Full Offline Text Snapshot", isExpanded: $showFullArchiveText) {
-                                Text(clip.rawExtractedText)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .textSelection(.enabled)
-                                    .padding(.top, 4)
-                            }
-                            .font(.caption.weight(.semibold))
-                        }
+                        .frame(minWidth: 270, idealWidth: 310, maxWidth: 460)
+                        .background(.regularMaterial)
+                        .accessibilityIdentifier("openPinInspector")
                     }
                 }
-                .padding(12)
             }
         }
         .expandedPictures($expanded, pin: clip, store: store)
@@ -189,6 +137,102 @@ struct ClipDetailView: View {
         .onChange(of: clip.uploaderHandle) { old, new in
             if handleText == (old ?? "") { handleText = new ?? "" }
         }
+        .onChange(of: clip.tags) { old, new in
+            if tagsText == old.joined(separator: ", ") { tagsText = new.joined(separator: ", ") }
+        }
+        .onChange(of: clip.notes) { old, new in
+            if notesText == old { notesText = new }
+        }
+    }
+
+    private var pinContent: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                if !clip.media.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(clip.media) { item in
+                            ArchivedMediaDetailCard(store: store, pinID: clip.id, media: item, tools: showsInfo, expanded: $expanded)
+                        }
+                    }
+                }
+
+                if !clip.postText.isEmpty && (clip.url == Clip.clipboardTextURL || clip.postText != clip.displayTitle) {
+                    LinkedText(clip.postText)
+                        .font(.body)
+                        .textSelection(.enabled)
+                }
+
+                if (!isCompact || !tools), !clip.notes.isEmpty, clip.notes != clip.postText {
+                    LinkedText(clip.notes)
+                        .textSelection(.enabled)
+                }
+                if isCompact && tools { infoContent }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var infoContent: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 6) {
+                if let handle = clip.uploaderHandle {
+                    Button {
+                        onFilterByHandle(handle)
+                    } label: {
+                        Text(handle)
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(Color.accentColor.opacity(0.15))
+                            .foregroundStyle(Color.accentColor)
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+                if let displayName = clip.uploaderDisplayName, !displayName.isEmpty {
+                    Text(displayName)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Text(clip.platform)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+
+            PinInfo(clip, store: store)
+            GroupBox("Metadata & Notes") {
+                VStack(alignment: .leading, spacing: 8) {
+                    TextField("@username", text: $handleText)
+                        .textFieldStyle(.roundedBorder)
+                    TextField("Tags (comma-separated)", text: $tagsText)
+                        .textFieldStyle(.roundedBorder)
+                    TextField("Personal notes…", text: $notesText, axis: .vertical)
+                        .lineLimit(2...5)
+                        .textFieldStyle(.roundedBorder)
+
+                    Button("Save Changes") {
+                        Task { await saveEdits() }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                }
+                .padding(4)
+            }
+
+            if clip.url != Clip.clipboardTextURL, !clip.rawExtractedText.isEmpty {
+                DisclosureGroup("Full Offline Text Snapshot", isExpanded: $showFullArchiveText) {
+                    Text(clip.rawExtractedText)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                        .padding(.top, 4)
+                }
+                .font(.caption.weight(.semibold))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func saveEdits() async {
@@ -199,10 +243,13 @@ struct ClipDetailView: View {
             .filter { !$0.isEmpty }
         let notes = notesText
         let handleChanged = handle != clip.uploaderHandle
+        let tagsChanged = tags != clip.tags
+        let notesChanged = notes != clip.notes
+        guard handleChanged || tagsChanged || notesChanged else { return }
         await store.editClip(id: clip.id) { pin in
             if handleChanged { pin.uploaderHandle = handle }
-            pin.tags = tags
-            pin.notes = notes
+            if tagsChanged { pin.tags = tags }
+            if notesChanged { pin.notes = notes }
         }
     }
 }
