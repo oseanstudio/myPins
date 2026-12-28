@@ -61,6 +61,7 @@ struct PlaybackOptions: View {
     var search = SettingSearch()
     @AppStorage("previewOnHover") private var previews = true
     @AppStorage("previewAlways") private var always = false
+    @AppStorage("previewScrubOnHover") private var scrubOnHover = true
     @AppStorage("previewSound") private var sound = false
     @AppStorage("hideIdleVideoTools") private var hideIdleTools = false
     var body: some View {
@@ -73,6 +74,11 @@ struct PlaybackOptions: View {
         if search.matches("Always Play Videos and GIFs", "autoplay preview") {
             Toggle("Always Play Videos and GIFs", isOn: $always)
         }
+        #if os(macOS)
+        if search.matches("Scrub Videos and GIFs on Hover", "pointer seek frames") {
+            Toggle("Scrub Videos and GIFs on Hover", isOn: $scrubOnHover).disabled(!previews && !always)
+        }
+        #endif
         if search.matches("Hide Video Tools When Idle", "controls playback pointer") {
             Toggle("Hide Video Tools When Idle", isOn: $hideIdleTools)
         }

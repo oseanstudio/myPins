@@ -100,17 +100,20 @@ public struct MoviePreview: View {
     let mediaID: UUID
     let url: URL
     let audible: Bool
+    let hoverPosition: CGFloat?
     @State private var player = AVQueuePlayer()
     @State private var looper: AVPlayerLooper?
     #if os(macOS)
     @State private var resumeOnActivation = false
+    @State private var holdingPreview = false
     #endif
 
-    public init(store: ClipStore, mediaID: UUID, url: URL, audible: Bool) {
+    public init(store: ClipStore, mediaID: UUID, url: URL, audible: Bool, hoverPosition: CGFloat? = nil) {
         playback = store.previewPlayback
         self.mediaID = mediaID
         self.url = url
         self.audible = audible
+        self.hoverPosition = hoverPosition
     }
 
     public var body: some View {
@@ -134,6 +137,14 @@ public struct MoviePreview: View {
                 #endif
             }
             #if os(macOS)
+            .task(id: hoverPosition) {
+                guard let hoverPosition else {
+                    if holdingPreview && NSApplication.shared.isActive { player.play() }
+                    holdingPreview = false
+                    return
+                }
+                await seekPreview(hoverPosition)
+            }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
                 guard looper != nil else { return }
                 resumeOnActivation = player.timeControlStatus != .paused
@@ -153,6 +164,22 @@ public struct MoviePreview: View {
                 looper = nil
             }
     }
+    #if os(macOS)
+    private func seekPreview(_ fraction: CGFloat) async {
+        guard let item = player.currentItem, NSApplication.shared.isActive else { return }
+        player.pause()
+        holdingPreview = true
+        let duration = item.duration.seconds
+        let length = duration.isFinite ? duration : (try? await item.asset.load(.duration).seconds) ?? 0
+        guard !Task.isCancelled, item === player.currentItem, length.isFinite, length > 0 else { return }
+        item.cancelPendingSeeks()
+        let seconds = min(max(0, length - 0.001), max(0, min(1, fraction)) * length)
+        let tolerance = CMTime(seconds: min(0.08, length * 0.01), preferredTimescale: 600)
+        await player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600),
+                    toleranceBefore: tolerance, toleranceAfter: tolerance)
+    }
+    #endif
+
 }
 
 #if os(iOS)

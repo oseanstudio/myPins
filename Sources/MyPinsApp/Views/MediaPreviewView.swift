@@ -159,6 +159,7 @@ struct VaultMediaPreviewView: View {
 /// Plays animated GIFs continuously using AppKit's `NSImageView.animates = true`.
 struct AnimatedGIFView: NSViewRepresentable {
     let data: Data
+    var hoverPosition: CGFloat? = nil
 
     func makeNSView(context: Context) -> NSImageView {
         let imageView = NSImageView()
@@ -171,9 +172,21 @@ struct AnimatedGIFView: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: NSImageView, context: Context) {
-        nsView.animates = true
         if nsView.image == nil {
             nsView.image = NSImage(data: data)
+        }
+        guard let hoverPosition, let image = nsView.image,
+              let bitmap = image.representations.compactMap({ $0 as? NSBitmapImageRep }).first,
+              let count = bitmap.value(forProperty: .frameCount) as? Int, count > 1 else {
+            nsView.animates = true
+            return
+        }
+        nsView.animates = false
+        let frame = min(count - 1, Int(hoverPosition * CGFloat(count)))
+        if bitmap.value(forProperty: .currentFrame) as? Int != frame {
+            bitmap.setProperty(.currentFrame, withValue: frame)
+            image.recache()
+            nsView.needsDisplay = true
         }
     }
 }
@@ -187,6 +200,10 @@ struct HoverMovie: ViewModifier {
     @AppStorage("previewOnHover") private var previews = true
     @AppStorage("previewAlways") private var always = false
     @AppStorage("previewSound") private var sound = false
+    @AppStorage("previewScrubOnHover") private var scrubOnHover = true
+    @State private var width: CGFloat = 0
+    @State private var hoverX: CGFloat?
+    @State private var hoverPosition: CGFloat?
     @State private var animation: Data?
     @State private var hovered = false
     @State private var file: URL?
@@ -197,12 +214,30 @@ struct HoverMovie: ViewModifier {
             content
                 .overlay {
                     if let animation, active {
-                        AnimatedGIFView(data: animation).allowsHitTesting(false)
+                        AnimatedGIFView(data: animation, hoverPosition: scrubOnHover ? hoverPosition : nil)
+                            .allowsHitTesting(false)
                     } else if let file, active {
-                        MoviePreview(store: store, mediaID: video.id, url: file, audible: sound && hovered).id(file)
+                        MoviePreview(store: store, mediaID: video.id, url: file, audible: sound && hovered,
+                                     hoverPosition: scrubOnHover ? hoverPosition : nil).id(file)
                     }
                 }
-                .onHover { hovered = $0 }
+                .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width = $0 }
+                .onContinuousHover { hover in
+                    switch hover {
+                    case .active(let point):
+                        hovered = true
+                        if scrubOnHover, let last = hoverX, abs(last - point.x) >= 3, width > 0 {
+                            hoverPosition = max(0, min(1, point.x / width))
+                            hoverX = point.x
+                        } else if hoverX == nil {
+                            hoverX = point.x
+                        }
+                    case .ended:
+                        hovered = false
+                        hoverX = nil
+                        hoverPosition = nil
+                    }
+                }
                 .task(id: active ? video.sha256 : nil) {
                     file = nil
                     animation = nil
@@ -218,7 +253,13 @@ struct HoverMovie: ViewModifier {
                           !Task.isCancelled, store.isUnlocked else { return }
                     file = url
                 }
-                .onDisappear { hovered = false; file = nil; animation = nil }
+                .onDisappear {
+                    hovered = false
+                    hoverX = nil
+                    hoverPosition = nil
+                    file = nil
+                    animation = nil
+                }
         } else {
             content
         }
