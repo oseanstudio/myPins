@@ -203,6 +203,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 self.libraryNavigation.selectedClip = pin
                 return self.libraryNavigation.selectedClip?.id == pin.id
             }
+            store.assistant.showGallery = { [weak self] in
+                guard let self, self.mainWindow?.attachedSheet == nil,
+                      NSApp.modalWindow == nil, !self.libraryNavigation.showSettings else { return false }
+                self.openMainWindow()
+                guard self.mainWindow?.isVisible == true else { return false }
+                self.libraryNavigation.selectedClip = nil
+                self.libraryNavigation.browseAnchor = nil
+                self.libraryNavigation.showCanvas = false
+                return true
+            }
             cloudRefresh = Task { [weak store] in
                 while !Task.isCancelled {
                     guard let store else { return }

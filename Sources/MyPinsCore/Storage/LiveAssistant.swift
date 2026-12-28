@@ -3,6 +3,7 @@
 import Foundation
 import Combine
 import Darwin
+import ImageIO
 import UniformTypeIdentifiers
 
 // The socket name and the bearer secret are independent. No pin contents,
@@ -131,6 +132,7 @@ enum LocalBridge {
     private var listener: DispatchSourceRead?
     private var expiry: Task<Void,Never>?
     public var reveal: ((Clip) -> Bool)?
+    public var showGallery: (() -> Bool)?
     private weak var store: ClipStore?
     private var processing = false
     var edits = Set<UUID>()
@@ -222,6 +224,24 @@ enum LocalBridge {
         let reply = try JSONDecoder().decode(LocalBridge.Reply.self, from: LocalBridge.read(fd))
         guard let data = reply.data else { throw LiveIssue.message(reply.error ?? "Session unavailable.") }
         return data
+    }
+}
+
+enum LiveImagePreview {
+    static func jpeg(_ bytes: Data) -> Data? {
+        guard let source = CGImageSourceCreateWithData(bytes as CFData, nil),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 768
+              ] as CFDictionary) else { return nil }
+        let output = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(output, UTType.jpeg.identifier as CFString, 1, nil) else {
+            return nil
+        }
+        CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: 0.83] as CFDictionary)
+        guard CGImageDestinationFinalize(destination), output.length <= 1_000_000 else { return nil }
+        return Data(referencing: output)
     }
 }
 

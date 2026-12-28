@@ -783,11 +783,15 @@ public final class ClipStore: ObservableObject {
 
     public func commitBoard(_ layout: PinBoard, changed: Set<UUID>) {
         guard let vault, isUnlocked, !changed.isEmpty else { return }
+        let revision = queueBoard(layout, changed: changed)
+        Task { await flushBoard(vault, revision: revision) }
+    }
+
+    private func queueBoard(_ layout: PinBoard, changed: Set<UUID>) -> Int {
         boardRevision += 1
-        let revision = boardRevision
         libraryBoard.commit(layout, changed: changed, path: canvasCollection)
         pendingBoardChanges[canvasCollection ?? "", default: []].formUnion(changed)
-        Task { await flushBoard(vault, revision: revision) }
+        return boardRevision
     }
 
     private func flushBoard(_ vault: EncryptedVault, revision: Int) async {
@@ -2241,6 +2245,62 @@ extension ClipStore {
             try check()
             return try json(pins.dropFirst(offset).map { LiveArguments.fields($0, full: false) })
         case "list_collections": return try json(folders)
+        case "open_collection":
+            if let folder = input.folder, !folders.contains(folder) { throw invalid }
+            guard assistant.showGallery?() == true else { throw LiveIssue.message("The Mac gallery is unavailable.") }
+            openGalleryCollection(input.folder)
+            try await reloadSearchResults()
+            try check()
+            return try json(["opened": input.folder as Any? ?? NSNull()])
+        case "select_pins":
+            guard let ids = input.ids, (1...100).contains(ids.count),
+                  Set(ids).count == ids.count, selectedFilter != .trash else { throw invalid }
+            let visible = Set(clips.filter { $0.trashedAt == nil }.map(\.id))
+            guard Set(ids).isSubset(of: visible) else {
+                throw LiveIssue.message("Open the collection containing these pins first.")
+            }
+            guard assistant.showGallery?() == true else { throw LiveIssue.message("The Mac gallery is unavailable.") }
+            selecting = true
+            selection = Set(ids)
+            collectionReveal = ids.first
+            return try json(["selected": ids.map(\.uuidString)])
+        case "read_canvas":
+            let offset = input.offset ?? 0
+            guard (0...100_000).contains(offset), selectedFilter != .trash else { throw invalid }
+            let placements = board.placements
+            let rows = canvasItems.lazy.dropFirst(offset).prefix(100).compactMap { item -> [String:Any]? in
+                guard let placement = placements[item.id], placement.removed != true else { return nil }
+                var fields: [String:Any] = ["id": item.id.uuidString, "pin": item.pin.id.uuidString,
+                    "x": placement.center.x, "y": placement.center.y, "scale": placement.scale, "angle": placement.angle]
+                if let group = placement.group { fields["group"] = group.uuidString }
+                return fields
+            }
+            return try json(["collection": canvasCollection as Any? ?? NSNull(), "placements": Array(rows)])
+        case "arrange_canvas":
+            guard let ids = input.ids, (2...100).contains(ids.count), Set(ids).count == ids.count,
+                  let name = input.name, let arrangement = PinBoard.Arrangement(rawValue: name),
+                  selectedFilter != .trash else { throw invalid }
+            let scope = galleryScope
+            try await drainBoard(vault)
+            try check()
+            guard scope == galleryScope else { throw conflict }
+            let visible = Set(canvasItems.map(\.id))
+            guard Set(ids).isSubset(of: visible), ids.allSatisfy({ id in
+                guard let placement = board.placements[id] else { return false }
+                return placement.removed != true && placement.group == nil
+            }) else { throw LiveIssue.message("Choose visible, ungrouped canvas cards.") }
+            let original = board
+            var proposal = original
+            proposal.arrange(ids, as: arrangement)
+            let changed = ids.filter { proposal.placements[$0] != original.placements[$0] }
+            if !changed.isEmpty {
+                let revision = queueBoard(proposal, changed: Set(changed))
+                await flushBoard(vault, revision: revision)
+                try check()
+                guard revision == boardRevision else { throw conflict }
+                if boardError != nil { throw LiveIssue.message("Canvas edits are waiting to sync.") }
+            }
+            return try json(["changed": changed.map(\.uuidString)])
         case "list_tags":
             let pins = try await searchIndex.search(query: "", limit: -1)
             try check()
@@ -2336,6 +2396,20 @@ extension ClipStore {
         if tool == "open_pin" {
             guard assistant.reveal?(first) == true else { throw LiveIssue.message("The Mac library could not open this pin.") }
             return try json(["opened": first.id.uuidString])
+        }
+        if tool == "read_pin_preview" {
+            let index = input.index ?? first.media.firstIndex(where: { $0.kind == .image }) ?? -1
+            guard first.media.indices.contains(index), first.media[index].kind == .image else { throw invalid }
+            let media = first.media[index]
+            guard (1...32_000_000).contains(media.byteSize),
+                  let original = try await vault.residentMedia(media), original.count <= 32_000_000 else {
+                throw LiveIssue.message("This preview needs a locally available image up to 32 MB.")
+            }
+            try check()
+            let jpeg = await Task.detached(priority: .utility) { LiveImagePreview.jpeg(original) }.value
+            try check()
+            guard let jpeg else { throw LiveIssue.message("The attachment could not be rendered as a still image.") }
+            return try json(["type":"image","mimeType":"image/jpeg","data":jpeg.base64EncodedString()])
         }
         if tool == "read_pin" || tool == "read_note" {
             guard tool != "read_note" || first.url == Clip.clipboardTextURL else { throw invalid }

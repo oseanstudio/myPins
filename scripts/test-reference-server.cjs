@@ -54,7 +54,10 @@ try {
   });
   assert.equal(live.status,0,live.stderr);
   const [schema,denied]=live.stdout.trim().split('\n').map(line=>JSON.parse(line));
-  assert(schema.result.tools.some(t=>t.name==='update_pins' && !t.annotations.readOnlyHint));
+  for (const name of ['update_pins', 'open_collection', 'select_pins', 'arrange_canvas']) {
+    assert(schema.result.tools.some(t=>t.name===name && !t.annotations.readOnlyHint));
+  }
+  assert(schema.result.tools.some(t=>t.name==='read_pin_preview' && t.annotations.readOnlyHint));
   assert(denied.result.isError);
   assert(command('--live','get_release_notes').releases.endsWith('/myPins/releases'));
   assert(rpc('--mcp','update_pins',{ids:[]}).error);

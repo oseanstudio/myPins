@@ -1537,6 +1537,47 @@ final class MyPinsCoreTests: XCTestCase {
 
     #if os(macOS)
     @MainActor
+    func testLiveSessionReturnsOnlyBoundedRenderedPreviews() async throws {
+        let store = try ClipStore(appSupportDirectory: makeTempDir(), keyStore: MemoryKeyStore())
+        await store.refreshStateFromVault()
+        let canvas = try XCTUnwrap(CGContext(data: nil, width: 1280, height: 32, bitsPerComponent: 8,
+                                             bytesPerRow: 5120, space: CGColorSpaceCreateDeviceRGB(),
+                                             bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        canvas.setFillColor(red: 0.8, green: 0.4, blue: 0.1, alpha: 1)
+        canvas.fill(CGRect(x: 0, y: 0, width: 1280, height: 32))
+        let sourceBytes = NSMutableData()
+        let image = try XCTUnwrap(canvas.makeImage())
+        let writer = try XCTUnwrap(CGImageDestinationCreateWithData(sourceBytes, "public.png" as CFString, 1, nil))
+        CGImageDestinationAddImage(writer, image, nil)
+        XCTAssertTrue(CGImageDestinationFinalize(writer))
+        let saved = await store.savePost(rawURL: Clip.clipboardFileURL, attachedImageData: sourceBytes as Data)
+        let pin = try XCTUnwrap(saved)
+        try store.assistant.start(store)
+        defer { store.assistant.stop() }
+        let key = try XCTUnwrap(store.assistant.credential)
+        let arguments = try JSONEncoder().encode(["id":pin.id.uuidString])
+        let data = try await Task.detached {
+            try LiveAssistant.call(credential: key, tool: "read_pin_preview", arguments: arguments)
+        }.value
+        let result = try JSONDecoder().decode([String:String].self, from: data)
+        XCTAssertEqual(result["type"], "image")
+        XCTAssertEqual(result["mimeType"], "image/jpeg")
+        let encoded = try XCTUnwrap(result["data"])
+        let bytes = try XCTUnwrap(Data(base64Encoded: encoded))
+        XCTAssertNotEqual(bytes, sourceBytes as Data)
+        let decoded = try XCTUnwrap(CGImageSourceCreateWithData(bytes as CFData, nil))
+        XCTAssertEqual(CGImageSourceGetType(decoded) as String?, "public.jpeg")
+        XCTAssertEqual(CGImageSourceCreateImageAtIndex(decoded, 0, nil)?.width, 768)
+        store.assistant.stop()
+        do {
+            _ = try await Task.detached {
+                try LiveAssistant.call(credential: key, tool: "read_pin_preview", arguments: arguments)
+            }.value
+            XCTFail("Revoked session returned an image.")
+        } catch {}
+    }
+
+    @MainActor
     func testLiveSessionEditsAndRevocation() async throws {
         let store = try ClipStore(appSupportDirectory: makeTempDir(), keyStore: MemoryKeyStore())
         await store.refreshStateFromVault()
@@ -1578,6 +1619,34 @@ final class MyPinsCoreTests: XCTestCase {
         XCTAssertEqual(read["tags"] as? [String], ["Art"])
         XCTAssertEqual(read["context"] as? String, "Mood")
         XCTAssertEqual(read["collections"] as? [String], ["Test/Sub"])
+        store.assistant.showGallery = { true }
+        do { _ = try await call("open_collection", ["folder":"Missing"]); XCTFail() } catch {}
+        XCTAssertNil(store.selectedFolder)
+        let collection = try await call("open_collection", ["folder":"Test/Sub"])
+        XCTAssertEqual(collection["opened"] as? String, "Test/Sub")
+        do { _ = try await call("select_pins", ["ids":[id, UUID().uuidString]]); XCTFail() } catch {}
+        XCTAssertTrue(store.selection.isEmpty)
+        let selected = try await call("select_pins", ["ids":[id]])
+        XCTAssertEqual(selected["selected"] as? [String], [id])
+        XCTAssertTrue(store.selecting)
+        XCTAssertEqual(store.selection.first?.uuidString, id)
+        let all = try await call("open_collection", [:])
+        XCTAssertTrue(all["opened"] is NSNull)
+        XCTAssertFalse(store.selecting)
+        let secondNote = try await call("create_note", ["title":"Board mate","body":"Second body"])
+        let boardMate = try XCTUnwrap(secondNote["id"] as? String)
+        await store.refreshStateFromVault()
+        let openedBoard = try await call("read_canvas", [:])
+        let originalRows = try XCTUnwrap(openedBoard["placements"] as? [[String:Any]])
+        XCTAssertEqual(Set(originalRows.compactMap { $0["id"] as? String }), [id, boardMate])
+        do { _ = try await call("arrange_canvas", ["ids":[id, UUID().uuidString],"name":"Column"]); XCTFail() } catch {}
+        let arranged = try await call("arrange_canvas", ["ids":[id,boardMate],"name":"Column"])
+        XCTAssertEqual(arranged["changed"] as? [String], [id,boardMate])
+        await store.refreshStateFromVault()
+        let updatedBoard = try await call("read_canvas", [:])
+        let movedRows = try XCTUnwrap(updatedBoard["placements"] as? [[String:Any]])
+        XCTAssertEqual(Set(movedRows.compactMap { $0["x"] as? Double }).count, 1)
+        XCTAssertEqual(Set(movedRows.compactMap { $0["y"] as? Double }).count, 2)
         _ = try await call("create_tag_folder", ["folder":"Work"])
         _ = try await call("move_tag", ["tag":"Art","parent":"Work"])
         XCTAssertEqual(store.tagFolders.groups["Work"], ["art"])

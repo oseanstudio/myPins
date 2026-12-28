@@ -154,7 +154,12 @@ enum ReferenceServer {
             ("search_pins","Find active pins using myPins query syntax. Pages of 50.",[],["query","folder","offset"]),
             ("get_release_notes","Read recent myPins changes bundled with this build.",[],[]),
             ("open_pin","Show a pin in the Mac library window.",["id"],[]),
+            ("open_collection","Show a nested collection in the Mac gallery. Omit folder to show All.",[],["folder"]),
+            ("select_pins","Select 1–100 pin IDs already in the current Mac gallery.",["ids"],[]),
+            ("read_canvas","Read visible canvas placements in the current view. Pages of up to 100 and optional offset.",[],["offset"]),
+            ("arrange_canvas","Arrange 2–100 visible, ungrouped canvas cards in the given order as Grid, Row, Column or Stack.",["ids","name"],[]),
             ("read_pin","Read a pin including notes, context and sources.",["id"],[]),
+            ("read_pin_preview","View a small JPEG of an available image attachment. Index is the optional zero-based attachment index.",["id"],["index"]),
             ("read_note","Read a standalone note.",["id"],[]),
             ("list_collections","List nested collection paths.",[],[]),
             ("list_tags","List tags on active pins.",[],[]),
@@ -203,6 +208,9 @@ enum ReferenceServer {
     static func live(_ name: String, _ input: Data) throws -> Data {
         if name == "get_release_notes" {
             return try JSONEncoder().encode([
+                "0.6.59":"Use the Mac Info sidebar, remove pins from a collection with Delete, and control gallery scroll memory.",
+                "0.6.58":"Recall recent searches and refine them with quick media filters.",
+                "0.6.56":"Drop files into Mac collections and preserve Apple Pencil ink when transferring libraries.",
                 "0.6.22":"Share selected pins, copy structured agent references and see browser download results.",
                 "0.6.21":"Save cropped and full-page screenshots with source URLs from the browser.",
                 "0.6.20":"Find pins in Quick Actions and remember appearance settings per library.",
@@ -248,8 +256,16 @@ enum ReferenceServer {
             case "tools/call" where session:
                 do {
                     let args = try JSONSerialization.data(withJSONObject: params["arguments"] as? Object ?? [:])
-                    let reply = try live(params["name"] as? String ?? "", args)
-                    response["result"] = ["content":[["type":"text","text":String(decoding: reply, as: UTF8.self)]]]
+                    let tool = params["name"] as? String ?? ""
+                    let reply = try live(tool, args)
+                    if tool == "read_pin_preview" {
+                        guard let image = try JSONSerialization.jsonObject(with: reply) as? Object,
+                              image["type"] as? String == "image", image["mimeType"] as? String == "image/jpeg",
+                              image["data"] as? String != nil else { throw CocoaError(.fileReadCorruptFile) }
+                        response["result"] = ["content":[image]]
+                    } else {
+                        response["result"] = ["content":[["type":"text","text":String(decoding: reply, as: UTF8.self)]]]
+                    }
                 } catch {
                     response["result"] = ["isError":true,"content":[["type":"text","text":"Check MYPINS_SESSION and arguments. " + error.localizedDescription]]] as Object
                 }

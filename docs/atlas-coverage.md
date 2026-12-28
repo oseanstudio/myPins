@@ -114,6 +114,10 @@ Shuffle temporarily rearranges results. Reset Shuffle returns to the saved sort.
 
 Enable Ask Before Moving to Trash for an extra confirmation on single and batch moves. On iPhone hold a pin to move it to Trash or restore it. Details & Tools can copy its myPins link or attachment filename.
 
+## Live assistant tools on main
+
+An authorized Mac session can open a collection, select pins in the current gallery, read visible canvas placements and arrange ungrouped cards. Runtime checks reject missing collections, hidden pins and revoked credentials. A session can view a bounded JPEG of an already downloaded image. The preview strips the original metadata and leaves the original file in the vault.
+
 ## Device acceptance
 
 Use a disposable test library and two devices signed into the same iCloud account. Do not publish vault contents or identifiers in test logs.
